@@ -21,9 +21,9 @@ const subject = () => rt.env.PUBLIC_URL || getMeta('public_origin') || 'https://
 
 export function addSubscription(sub) {
   if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) throw new Error('abonnement invalide');
-  // HTTPS obligatoire ; un récepteur local en HTTP n'est accepté que pour les tests (ALLOW_INSECURE_PUSH=1).
+  // HTTPS obligatoire ; un récepteur local en HTTP n'est accepté que pour les tests (ALLOW_LOCAL_HTTP=1).
   const secure = /^https:\/\//.test(sub.endpoint);
-  const local = rt.env.ALLOW_INSECURE_PUSH === '1' && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(sub.endpoint);
+  const local = rt.env.ALLOW_LOCAL_HTTP === '1' && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(sub.endpoint);
   if (!secure && !local) throw new Error('abonnement invalide');
   db().prepare(`INSERT INTO push_subs(endpoint,p256dh,auth,created_at) VALUES(?,?,?,?)
     ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh, auth=excluded.auth`).run(sub.endpoint, sub.keys.p256dh, sub.keys.auth, Math.floor(Date.now() / 1000));

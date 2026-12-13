@@ -3,12 +3,12 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { call, uploadDraft, siteUrl, hasToken } from './moodle.mjs';
-import { startSync, isSyncing, lastSync, syncSubmission } from './sync.mjs';
+import { startSync, requestTasks, isSyncing, lastSync, syncSubmission } from './sync.mjs';
 import { isEcampusFile, serveFile, fetchFile } from './files.mjs';
 import { cleanHtml, withProxy } from './html.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabel, defaultName, hasAlias } from './names.mjs';
-import { upcomingExams, icalUrl } from './ical.mjs';
+import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal } from './ical.mjs';
 import { tokenFromCredentials, SsoError } from './sso.mjs';
 import { latestBulletin, scodocStatus, saveCredentials, forgetCredentials, query as scodocQuery, AuthError as ScodocAuthError } from './scodoc.mjs';
 import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscription, subscriptionCount, pushAll, pushOne } from './notify.mjs';
@@ -124,18 +124,23 @@ export function createApp() {
     clearFailures('sso_fail');
     return saveToken(c, token);
   });
-  // Lien iCal de l'emploi du temps, saisi dans l'appli (vide : retire le lien).
+  // Lien iCal de l'emploi du temps, saisi dans l'appli (vide : retire le lien). « webcal(s):// » est converti en https, et le lien
+  // est vérifié (il doit renvoyer un calendrier) avant d'être gardé.
   app.put('/api/settings/ical', async (c) => {
-    const raw = String((await body(c)).url ?? '').trim();
-    if (raw) {
-      let u;
-      try { u = new URL(raw); } catch { return err(c, 400, 'Adresse invalide.'); }
-      if (u.protocol !== 'https:' || raw.length > 2000) return err(c, 400, 'Le lien doit commencer par https://');
+    const raw = normalizeIcalUrl((await body(c)).url);
+    if (!raw) {
+      setMeta('ical_url', ''); setMeta('ical_error', '');
+      rt.db.exec('DELETE FROM timetable');
+      return c.json({ ok: true, configured: !!icalUrl() });
     }
+    let u;
+    try { u = new URL(raw); } catch { return err(c, 400, 'Adresse invalide.'); }
+    const localHttp = rt.env.ALLOW_LOCAL_HTTP === '1' && u.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname);
+    if ((u.protocol !== 'https:' && !localHttp) || raw.length > 2000) return err(c, 400, 'Le lien doit commencer par https:// (ou webcals://).');
+    try { await checkIcal(raw); } catch (e) { return err(c, 400, e.message); }
     setMeta('ical_url', raw);
-    if (!raw) rt.db.exec('DELETE FROM timetable');
-    if (raw && startSync('ical')) rt.kick();
-    return c.json({ ok: true, configured: !!icalUrl() });
+    requestTasks('ical', ['ical']) && rt.kick();
+    return c.json({ ok: true, configured: true });
   });
 
   // Notes (bulletin ScoDoc) : identifiant et mot de passe de l'établissement, vérifiés puis gardés chiffrés (le mot de passe
@@ -154,7 +159,7 @@ export function createApp() {
     }
     clearFailures('scodoc_fail');
     await saveCredentials(user, password);
-    if (startSync('notes')) rt.kick();
+    requestTasks('notes', ['scodoc']) && rt.kick();
     return c.json({ ok: true });
   });
   app.delete('/api/settings/scodoc', (c) => { forgetCredentials(); return c.json({ ok: true }); });
@@ -169,7 +174,7 @@ export function createApp() {
     const courses = rt.db.prepare('SELECT id, fullname, shortname FROM courses ORDER BY fullname').all().map((x) => ({ ...x, name: courseLabel(x.id, x.fullname) }));
     return c.json({
       now,
-      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), scodoc: scodocStatus().configured, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
+      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
       sync: { ...lastSync(), running: isSyncing(), everyMinutes: syncMinutes() },
       courses,
       assignments: rows.map((r) => ({

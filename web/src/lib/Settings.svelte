@@ -80,7 +80,7 @@
     <button class="btn" onclick={() => { onclose?.(); ui.token = true; }}>{app.data?.setup?.tokenSet ? 'Remplacer' : 'Saisir'}</button>
   </div>
   <div class="setrow">
-    <span class="lb">Emploi du temps<span class="hint" class:on={app.data?.setup?.ical}>{app.data?.setup?.ical ? `Lien enregistré · ${app.data.setup.icalEvents} séances` : 'Pas de lien : agenda sans cours'}</span></span>
+    <span class="lb">Emploi du temps<span class="hint" class:on={app.data?.setup?.ical && !app.data?.setup?.icalError}>{app.data?.setup?.icalError ? `Erreur : ${app.data.setup.icalError}` : app.data?.setup?.ical ? `Lien enregistré · ${app.data.setup.icalEvents} séances` : 'Pas de lien : agenda sans cours'}</span></span>
     <button class="btn" onclick={() => { onclose?.(); ui.ical = true; }}>{app.data?.setup?.ical ? 'Modifier' : 'Ajouter'}</button>
   </div>
   <div class="setrow">

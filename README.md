@@ -134,7 +134,7 @@ Entre l'identifiant et le mot de passe de ton établissement, ceux que tu utilis
 - Après ta connexion, le serveur d'identité de l'établissement affiche une page de **consentement** (transmission de ton identité à eCampus). La connexion automatique la valide à ta place, avec les choix par défaut et **sans mémoriser** ta réponse : tu retrouverais la même page dans ton navigateur.
 - Si ton établissement active la double authentification, ou si la page de connexion change, la connexion automatique échoue avec un message : utilise alors la méthode manuelle.
 - Cette connexion cherche, sur la page d'eCampus, le lien de connexion dont le nom contient « Versailles » ou « UVSQ ». Pour un autre établissement, règle `SSO_IDP` (une expression régulière sur le nom, par exemple `Paris-Saclay`).
-- **État des tests** : elle est testée contre un faux eCampus qui reproduit l'enchaînement (page de connexion, serveur d'identité, CAS, consentement, passerelle SAML, retour du token). Un premier essai avec un vrai compte a montré la page de consentement, d'où sa prise en charge. Si elle échoue chez toi, **le message affiché décrit les étapes parcourues** (sans donnée personnelle) : copie-le dans une issue, et passe à la méthode manuelle.
+- **État des tests** : testée avec un vrai compte de l'IUT de Vélizy (page de connexion d'eCampus, serveur d'identité Shibboleth, CAS, page de consentement, retour du token), depuis un Worker Cloudflare gratuit, et contre un faux eCampus qui reproduit l'enchaînement. Si elle échoue chez toi, **le message affiché décrit les étapes parcourues** (sans donnée personnelle) : copie-le dans une issue, et passe à la méthode manuelle.
 
 ### Méthode manuelle
 
@@ -150,9 +150,9 @@ Le token est stocké dans la base de ton Worker ou de ton serveur et n'est **jam
 
 L'agenda de l'appli affiche tes cours à partir d'un **lien iCal** (un fichier calendrier public), et repère les **DS et soutenances** pour les afficher dans « À rendre » avec leur rappel.
 
-**Où trouver le lien, IUT de Vélizy** : ouvre [celcat.iut-velizy.uvsq.fr/cal/groups.aspx](https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx), choisis ta classe, et copie le lien obtenu. **Pour un autre IUT ou un autre établissement**, utilise le site d'emploi du temps de ton établissement et cherche son lien iCal (ou ICS) : il faut une adresse en `https://`.
+**Où trouver le lien, IUT de Vélizy** : ouvre [celcat.iut-velizy.uvsq.fr/cal/groups.aspx](https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx), choisis ta classe, et copie le lien obtenu, **tel quel**. Il commence par `webcals://` (lien d'abonnement d'agenda) : l'appli le convertit en `https://`. Le même flux est servi par `celcat.iut-velizy.uvsq.fr` et par `celcat.rambouillet.iut-velizy.uvsq.fr` ; si l'un des deux est refusé, essaie l'autre. **Pour un autre IUT ou un autre établissement**, utilise le site d'emploi du temps de ton établissement et cherche son lien iCal (ou ICS) : il faut une adresse en `https://`.
 
-**Où le coller** : dans l'appli, Réglages, Emploi du temps, Ajouter. Il est vérifié (https obligatoire) puis la synchro le lit. Tu peux le remplacer ou le retirer au même endroit. Autre possibilité : la variable `ICAL_URL` (sur Cloudflare : `npx wrangler secret put ICAL_URL`). Le lien saisi dans l'appli l'emporte sur la variable.
+**Où le coller** : dans l'appli, Réglages, Emploi du temps, Ajouter. Il est vérifié (il doit renvoyer un calendrier, en `https://`) puis lu tout de suite. Tu peux le remplacer ou le retirer au même endroit. Autre possibilité : la variable `ICAL_URL` (sur Cloudflare : `npx wrangler secret put ICAL_URL`). Le lien saisi dans l'appli l'emporte sur la variable.
 
 Ce que l'appli attend du fichier (c'est le format du Celcat de l'IUT de Vélizy) :
 - Les intitulés ressemblent à `R1.04 - Titre du cours; DS`, avec le **type** (`DS`, `Soutenance`, `TD`…) après le point-virgule. Seuls `DS` et `Soutenance` sont traités comme des épreuves.
@@ -170,7 +170,7 @@ L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes pa
 - **Ce mot de passe ouvre tout ton compte universitaire.** N'active les notes que si tu en as besoin.
 - Le chiffrement (AES-256-GCM) utilise une clé dérivée de `APP_PASSWORD`, qui n'est pas dans la base : une copie de la base seule ne livre pas le mot de passe. Si tu changes `APP_PASSWORD`, ressaisis tes identifiants pour les notes. Sans `APP_PASSWORD` (usage local), la clé est gardée dans la base : protection plus faible.
 - Le site des bulletins par défaut est celui de l'IUT de Vélizy (`https://bulletins.iut-velizy.uvsq.fr`). Pour un autre IUT, définis `SCODOC_URL`, si son ScoDoc utilise la même passerelle et un CAS compatible (non testé).
-- Sur Cloudflare, la connexion au site des bulletins n'a pas été testée avec un vrai compte.
+- Testé avec un vrai compte de l'IUT de Vélizy depuis un Worker Cloudflare gratuit : le bulletin se synchronise.
 - Alternative par configuration : `UVSQ_USER` et `UVSQ_PASSWORD_B64` (mot de passe encodé en base64). macOS et Linux : `printf '%s' 'mon mot de passe' | base64`. PowerShell : `[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('mon mot de passe'))`. Sur Cloudflare, ce sont des **secrets** (`npx wrangler secret put UVSQ_PASSWORD_B64`). Les identifiants saisis dans l'appli l'emportent.
 
 ## Notifications
@@ -239,7 +239,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **Les devoirs d'un autre groupe de TP apparaissent (ou les miens sont masqués).** L'appli lit tes groupes sur eCampus et masque les devoirs dont l'intitulé vise un autre groupe (`A1` à `D9`). Si tes groupes ne sont pas renseignés sur eCampus, tout s'affiche.
 
-**L'emploi du temps est vide.** Vérifie le lien (Réglages, Emploi du temps : « N séances »). S'il affiche une erreur, ouvre le lien dans un navigateur : il doit télécharger un fichier calendrier.
+**L'emploi du temps est vide.** Réglages, Emploi du temps affiche le nombre de séances ou l'erreur rencontrée. Le lien doit renvoyer un fichier calendrier : ouvre-le dans un navigateur pour le vérifier. Les DS et soutenances n'apparaissent dans « À rendre » que si leur intitulé indique le type après un point-virgule (`…; DS`, `…; Soutenance`).
 
 ## Questions fréquentes
 
@@ -260,9 +260,9 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 ## Limites connues
 
 - **Cloudflare, plan gratuit** : l'appli découpe la synchro en tranches pour rester sous le plafond d'appels par exécution. Testé sur un compte gratuit, avec un faux eCampus (15 cours, 30 devoirs : environ 30 secondes) puis avec un vrai compte étudiant (environ 45 secondes), sans dépasser de limite. Les quotas gratuits sont largement suffisants pour une personne ; les limites évoluent, vérifie-les sur la page des tarifs de Cloudflare.
-- **Emploi du temps depuis Cloudflare** : testé avec le Celcat de l'IUT de Vélizy, ça fonctionne. Si le serveur de ton établissement n'envoie pas son certificat intermédiaire et que Cloudflare refuse de s'y connecter, l'agenda affiche une erreur et le reste fonctionne ; Docker contourne le problème avec le dossier `certs/` (ajoute-y le certificat intermédiaire au format `.pem`).
+- **Emploi du temps depuis Cloudflare** : testé avec le Celcat de l'IUT de Vélizy, ça fonctionne (159 séances lues, DS et soutenances repérés). Si le serveur de ton établissement n'envoie pas son certificat intermédiaire et que Cloudflare refuse de s'y connecter, l'agenda affiche une erreur et le reste fonctionne ; Docker contourne le problème avec le dossier `certs/` (ajoute-y le certificat intermédiaire au format `.pem`).
 - **Dépôt de fichiers** : 50 Mo par dépôt (`MAX_UPLOAD_MB`) ; sur Cloudflare, la mémoire d'un Worker est limitée, donc les très gros fichiers ne passent pas.
-- **Connexion automatique** : pas encore éprouvée avec un vrai compte. **Notes depuis Cloudflare** : non testées avec un vrai compte.
+- **Connexion automatique et notes** : éprouvées avec un seul compte réel (IUT de Vélizy). D'autres établissements peuvent avoir une page de connexion différente : voir `SSO_IDP` et la méthode manuelle.
 - **Notifications sur iPhone** : non testées sur un vrai appareil.
 - **Langue** : interface en français.
 - Les groupes de TP sont reconnus dans les intitulés (`A1` à `D9`).

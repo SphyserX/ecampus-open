@@ -49,6 +49,22 @@ export function startSync(reason = 'manual') {
   return true;
 }
 
+// Demande des tâches précises (relire l'emploi du temps ou les notes après un réglage). Si une synchro est en cours, elles passent
+// en tête de sa file ; sinon une file minimale est créée. Rend false sans token.
+export function requestTasks(reason, tasks) {
+  const st = loadState();
+  if (st) {
+    for (const t of [...tasks].reverse()) if (!st.queue.includes(t)) st.queue.unshift(t);
+    saveState(st);
+    return true;
+  }
+  if (!hasToken()) return false;
+  const t0 = nowSec();
+  saveState({ t0, reason, queue: [...tasks, 'done'], userid: null, courses: [], groups: {}, events: [], calErrors: 0, stats: { errors: 0 } });
+  setMeta('sync_started', t0);
+  return true;
+}
+
 const TASKS = {
   async base(st) {
     const info = await call('core_webservice_get_site_info');
@@ -207,6 +223,8 @@ const TASKS = {
 
   async ical(st) { st.stats.timetable = (await syncTimetable()).events ?? 0; },
   async scodoc(st) { st.stats.scodoc = (await syncScodoc()).semestres ?? 0; },
+
+  async done(st) { endSync(st); },
 
   async finish(st) {
     setMeta('sync_finished', nowSec());

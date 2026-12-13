@@ -106,15 +106,64 @@ test('connexion automatique : refus clair, puis blocage après cinq échecs', as
   await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif' }), cookie); // remet un token valide
 });
 
-test('lien iCal : https seulement, enregistré, retirable', async () => {
+test('lien iCal : webcals:// converti, calendrier vérifié, DS et soutenances dans « À rendre », lien retirable', async () => {
+  rt.env.ALLOW_LOCAL_HTTP = '1';
   const put = (url) => req('/api/settings/ical', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) }, cookie);
-  assert.equal((await put('http://exemple.test/cal.ics')).status, 400);
+  const feed = `${mock.url}/cal/ical/G1-FICTIF/schedule.ics`;
+  assert.equal((await put('http://exemple.test/cal.ics')).status, 400, 'http distant refusé');
   assert.equal((await put('pas une adresse')).status, 400);
-  assert.equal((await put('https://exemple.test/cal.ics')).status, 200);
-  assert.equal(getMeta('ical_url'), 'https://exemple.test/cal.ics');
-  assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.ical, true);
+  const page = await put(`${mock.url}/cal/page.html`);
+  assert.equal(page.status, 400);
+  assert.match((await page.json()).error, /ne renvoie pas un calendrier/);
+  const dead = await put('https://celcat.invalide.test/cal/x.ics');
+  assert.equal(dead.status, 400, 'adresse injoignable refusée avec un message');
+  assert.equal(getMeta('ical_url'), null, 'rien d’enregistré après un refus');
+  // le lien d'abonnement d'agenda « webcals:// » est du https
+  const { normalizeIcalUrl } = await import('../src/ical.mjs');
+  assert.equal(normalizeIcalUrl(' webcals://celcat.exemple.test/cal/ical/G1/schedule.ics '), 'https://celcat.exemple.test/cal/ical/G1/schedule.ics');
+  assert.equal(normalizeIcalUrl('WEBCAL://a.test/x.ics'), 'https://a.test/x.ics');
+  assert.equal(normalizeIcalUrl('<https://a.test/x.ics>'), 'https://a.test/x.ics');
+  assert.equal((await put(feed)).status, 200);
+  assert.equal(getMeta('ical_url'), feed);
+  while (!(await sync.stepSync()).done);
+  const ov = await (await req('/api/overview', {}, cookie)).json();
+  assert.equal(ov.setup.ical, true);
+  assert.equal(ov.setup.icalError, null);
+  assert.equal(ov.setup.icalEvents, 3);
+  assert.deepEqual(ov.exams.map((e) => e.kind), ['DS', 'Soutenance'], 'la soutenance figure dans « À rendre », le TD non');
+  assert.equal(ov.exams[0].name, 'Fondamentaux', 'sans cours eCampus de ce code (3 cours dans ce test), le titre de l’emploi du temps sert de nom');
+  const cal = await (await req('/api/calendar', {}, cookie)).json();
+  assert.equal(cal.filter((e) => e.kind === 'edt').length, 3);
   assert.equal((await put('')).status, 200);
   assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.ical, false);
+});
+
+test('lien iCal enregistré pendant une synchro en cours : l’emploi du temps est quand même relu', async () => {
+  const { startSync, requestTasks } = await import('../src/sync.mjs');
+  rt.db.prepare("DELETE FROM meta WHERE key IN ('ical_url','sync_state')").run();
+  rt.db.exec('DELETE FROM timetable');
+  assert.equal(startSync('longue'), true);
+  // La synchro a déjà dépassé l'étape « ical » quand le lien arrive : la file reçoit la tâche en tête.
+  const st = JSON.parse(getMeta('sync_state')); st.queue = ['finish']; (await import('../src/db.mjs')).setMeta('sync_state', JSON.stringify(st));
+  (await import('../src/db.mjs')).setMeta('ical_url', `${mock.url}/cal/ical/G1-FICTIF/schedule.ics`);
+  assert.equal(requestTasks('ical', ['ical']), true);
+  assert.deepEqual(JSON.parse(getMeta('sync_state')).queue, ['ical', 'finish']);
+  assert.equal(requestTasks('ical', ['ical']), true);
+  assert.deepEqual(JSON.parse(getMeta('sync_state')).queue, ['ical', 'finish'], 'pas de doublon');
+  while (!(await sync.stepSync()).done);
+  assert.equal(rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n, 3);
+});
+
+test('emploi du temps injoignable : l’erreur est visible dans les réglages, le reste continue', async () => {
+  const { setMeta } = await import('../src/db.mjs');
+  setMeta('ical_url', 'https://celcat.invalide.test/cal/x.ics');
+  const { requestTasks } = await import('../src/sync.mjs');
+  rt.db.prepare("DELETE FROM meta WHERE key = 'sync_state'").run();
+  requestTasks('ical', ['ical']);
+  while (!(await sync.stepSync()).done);
+  const ov = await (await req('/api/overview', {}, cookie)).json();
+  assert.match(ov.setup.icalError, /iCal/);
+  setMeta('ical_url', '');
 });
 
 test('notes (ScoDoc) : identifiants vérifiés, mot de passe chiffré en base, synchro, puis oubli', async () => {

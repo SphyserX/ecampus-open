@@ -70,21 +70,30 @@ await step('saisie manuelle du token : explications dépliables, faux token refu
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
 });
-await step('emploi du temps : lien enregistré depuis les réglages, https exigé', async () => {
+await step('emploi du temps : lien refusé s’il n’est pas un calendrier, webcals:// accepté, lien enregistré', async () => {
   await openSettings();
   await page.click('dialog[open] .setrow:has-text("Emploi du temps") button');
-  await page.waitForSelector('dialog[open] input[type=url]');
+  await page.waitForSelector('dialog[open] input[inputmode=url]');
   assert.match(await page.textContent('dialog[open]'), /IUT de Vélizy/);
-  await page.fill('dialog[open] input[type=url]', 'http://exemple.test/x.ics');
-  await page.click('dialog[open] button:has-text("Enregistrer")');
-  await page.waitForSelector('dialog[open] .banner.err');
-  await page.fill('dialog[open] input[type=url]', 'https://exemple.test/x.ics');
+  assert.match(await page.textContent('dialog[open]'), /webcals:\/\//);
+  for (const bad of ['http://exemple.test/x.ics', 'webcals://celcat.invalide.test/cal/ical/G1/schedule.ics']) {
+    await page.fill('dialog[open] input[inputmode=url]', bad);
+    await page.click('dialog[open] button:has-text("Enregistrer")');
+    await page.waitForSelector('dialog[open] .banner.err[role=alert]');
+  }
+  await page.fill('dialog[open] input[inputmode=url]', 'http://127.0.0.1:8788/cal/ical/G1-FICTIF/schedule.ics');
   await page.click('dialog[open] button:has-text("Enregistrer")');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   await openSettings();
-  await page.waitForFunction(() => /Lien enregistré/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
+  await page.waitForFunction(() => /Lien enregistré · 3 séances/.test(document.querySelector('dialog[open]')?.textContent ?? ''), null, { timeout: 30000 }).catch(async () => {
+    await page.keyboard.press('Escape'); await page.waitForSelector('dialog[open]', { state: 'detached' }); await openSettings();
+    await page.waitForFunction(() => /Lien enregistré · 3 séances/.test(document.querySelector('dialog[open]')?.textContent ?? ''), null, { timeout: 30000 });
+  });
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.waitForFunction(() => /Soutenance/.test(document.body.innerText), null, { timeout: 30000 });
+  await page.screenshot({ path: `${out}/7-soutenance.png` });
 });
 await step('notes : activées avec identifiant et mot de passe, puis oubliées', async () => {
   await openSettings();

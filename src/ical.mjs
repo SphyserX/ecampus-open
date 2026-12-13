@@ -5,7 +5,7 @@ import { getMeta, setMeta } from './db.mjs';
 const MAX_BYTES = 5 * 1024 * 1024;
 
 // Node peut fournir un fetch avec une autorité de certification en plus (serveur qui n'envoie pas son certificat intermédiaire).
-async function download(url) {
+export async function download(url) {
   let res;
   try { res = await (rt.fetchExtra ?? fetch)(url, { signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Error(`iCal : ${e.code || e.cause?.code || e.name}`); }
   rt.calls++;
@@ -62,9 +62,26 @@ export function parseIcs(text) {
 // Le lien saisi dans l'appli l'emporte sur la variable ICAL_URL.
 export const icalUrl = () => getMeta('ical_url') || rt.env.ICAL_URL || '';
 
+// Les pages d'emploi du temps donnent souvent un lien « webcal:// » ou « webcals:// » (abonnement d'agenda) : c'est du https.
+export const normalizeIcalUrl = (raw) => String(raw ?? '').trim().replace(/^["'<]+|["'>]+$/g, '').replace(/^webcals?:\/\//i, 'https://');
+
+// Vérifie qu'une adresse renvoie bien un calendrier ; rend le texte, ou lève une erreur compréhensible.
+export async function checkIcal(url) {
+  let text;
+  try { text = await download(url); } catch (e) {
+    throw new Error(`${e.message}. Vérifie le lien en l'ouvrant dans un navigateur : il doit télécharger un fichier calendrier.`);
+  }
+  if (!/BEGIN:VCALENDAR/.test(text)) throw new Error("Ce lien ne renvoie pas un calendrier iCal (c'est une page web ?). Copie le lien d'abonnement, qui se termine souvent par .ics.");
+  return text;
+}
+
 export async function syncTimetable() {
   const url = icalUrl();
-  if (!url) return { skipped: true };
+  if (!url) { setMeta('ical_error', ''); return { skipped: true }; }
+  try { return await readTimetable(url); } catch (e) { setMeta('ical_error', e.message); throw e; }
+}
+
+async function readTimetable(url) {
   const events = parseIcs(await download(url));
   if (!events.length) throw new Error('iCal vide : emploi du temps conservé');
   const ins = rt.db.prepare('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)');
@@ -73,6 +90,7 @@ export async function syncTimetable() {
     for (const e of events) ins.run(e.uid, e.start, e.end, e.code, e.title, e.type, e.location, e.teacher, e.grp);
   });
   setMeta('ical_synced', Math.floor(Date.now() / 1000));
+  setMeta('ical_error', '');
   return { events: events.length };
 }
 

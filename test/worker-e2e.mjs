@@ -46,7 +46,7 @@ const pushServer = createServer((req, res) => {
   req.on('end', () => { pushes.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); });
 }).listen(PUSH_PORT, '127.0.0.1');
 
-writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nPAUSE_MS=0\nALLOW_INSECURE_PUSH=1\nSCODOC_URL=${MOCK}/scodoc\n`);
+writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
 spawnLogged('node', ['scripts/mock-moodle.mjs'], { env: { ...process.env, MOCK_PORT: '8798', MOCK_COURSES: '15', MOCK_ASSIGN: '3' } });
 const wr = spawnLogged('npx', ['wrangler', 'dev', '--port', '8797', '--test-scheduled', '--persist-to', join(tmp, 'state'), '--env-file', join(tmp, '.dev.vars')]);
 
@@ -99,9 +99,16 @@ try {
   });
 
   await step('lien iCal et notes (identifiants chiffrés) enregistrés depuis l’appli', async () => {
-    assert.equal((await jpost('/api/settings/ical', { url: 'http://exemple.test/x.ics' }, 'PUT')).status, 400);
-    assert.equal((await jpost('/api/settings/ical', { url: 'https://exemple.test/x.ics' }, 'PUT')).status, 200);
-    assert.equal((await (await api('/api/overview')).json()).setup.ical, true);
+    assert.equal((await jpost('/api/settings/ical', { url: 'http://exemple.test/x.ics' }, 'PUT')).status, 400, 'http distant refusé');
+    assert.equal((await jpost('/api/settings/ical', { url: 'https://celcat.invalide.test/x.ics' }, 'PUT')).status, 400, 'adresse injoignable refusée');
+    assert.equal((await jpost('/api/settings/ical', { url: `${MOCK}/cal/page.html` }, 'PUT')).status, 400, 'page web refusée');
+    assert.equal((await jpost('/api/settings/ical', { url: `${MOCK}/cal/ical/G1-FICTIF/schedule.ics` }, 'PUT')).status, 200);
+    const ovx = await until(async () => {
+      const o = await (await api('/api/overview')).json();
+      return !o.sync.running && o.setup.icalEvents > 0 ? o : null;
+    }, 60000, 'emploi du temps relu');
+    assert.equal(ovx.setup.icalEvents, 3);
+    assert.deepEqual(ovx.exams.map((e) => e.kind), ['DS', 'Soutenance'], 'DS et soutenance dans « À rendre »');
     assert.equal((await jpost('/api/settings/ical', { url: '' }, 'PUT')).status, 200);
     assert.equal((await jpost('/api/settings/scodoc', { username: 'etudiant', password: 'mauvais' }, 'PUT')).status, 400);
     assert.equal((await jpost('/api/settings/scodoc', { username: 'etudiant', password: 'mot-de-passe-fictif' }, 'PUT')).status, 200);

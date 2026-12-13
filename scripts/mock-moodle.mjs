@@ -117,6 +117,13 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       if (q === 'semestresEtudiant') return Response.json([{ formsemestre_id: 101, titre_num: 'Semestre 1 (fictif)', date_debut: '2026-09-01' }]);
       return Response.json({ 'relevé': { publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' } }, ues: {}, ressources: { R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', coef: '1', note: { value: '14.00' } }] } }, saes: {} } });
     }
+    // ---- Faux flux iCal de classe (DS, soutenance et TD à venir) ----
+    if (url.pathname === '/cal/ical/G1-FICTIF/schedule.ics') {
+      const at = (h) => new Date(Date.now() + h * 3600e3).toISOString().replace(/[-:]|\.\d{3}/g, '');
+      const ev = (uid, h, summary, desc) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${at(h)}\r\nDTEND:${at(h + 1.5)}\r\nSUMMARY:${summary}\r\nLOCATION:Amphi C\r\nDESCRIPTION:${desc}\r\nEND:VEVENT\r\n`;
+      return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
+    }
+    if (url.pathname === '/cal/page.html') return new Response('<html>pas un calendrier</html>', { headers: { 'content-type': 'text/html' } });
     if (url.pathname === '/__stats') return Response.json({ calls: state.calls, byFunction: state.byFunction, saved: state.saved.length });
     const bad = (errorcode) => Response.json({ exception: 'moodle_exception', errorcode, message: errorcode });
     if (url.pathname === '/webservice/rest/server.php' && request.method === 'POST') {
