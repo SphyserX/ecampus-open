@@ -266,6 +266,7 @@ async function runSteps(st, { budget = Infinity } = {}) {
     const used = rt.calls - start;
     if (used > 0 && used + (COST[name] ?? 1) > budget) break;
     const task = st.queue.shift();
+    if (rt.env.SYNC_TRACE === '1') console.warn(`trace tâche ${name}`);
     try {
       await TASKS[name](st, ...args);
     } catch (e) {

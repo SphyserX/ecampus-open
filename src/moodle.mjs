@@ -26,6 +26,9 @@ export async function call(wsfunction, params = {}, override = {}) {
   if (!token) throw Object.assign(new Error(`${wsfunction}: token manquant`), { errorcode: 'invalidtoken' });
   const body = flatten({ ...params, wstoken: token, wsfunction, moodlewsrestformat: 'json' });
   rt.calls++;
+  // SYNC_TRACE=1 : nom des fonctions appelées et durée, aucun paramètre (diagnostic).
+  const trace = rt.env.SYNC_TRACE === '1' ? Date.now() : 0;
+  if (trace) console.warn(`trace appel ${wsfunction}`);
   let res;
   try {
     res = await fetch(`${url}/webservice/rest/server.php`, {
@@ -35,8 +38,10 @@ export async function call(wsfunction, params = {}, override = {}) {
       signal: AbortSignal.timeout(30000),
     });
   } catch (e) {
+    if (trace) console.warn(`trace échec ${wsfunction} (${e.name}) après ${Date.now() - trace} ms`);
     throw new Error(`${wsfunction}: réseau (${e.name})`);
   }
+  if (trace) console.warn(`trace réponse ${wsfunction} HTTP ${res.status} en ${Date.now() - trace} ms`);
   if (!res.ok) throw new Error(`${wsfunction}: HTTP ${res.status}`);
   const data = await res.json();
   if (data && data.exception) {

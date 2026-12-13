@@ -14,7 +14,8 @@ ok() { N=$((N + 1)); echo "ok   $*"; }
 fail() {
   echo "ÉCHEC : $*"
   echo "-- appels reçus par le faux eCampus : $(curl -s -m 5 http://127.0.0.1:8788/__stats)"
-  echo "-- journal du conteneur :"; $P logs --no-color 2>&1 | tail -12
+  echo "-- depuis le conteneur : $($P exec -T ecampus node -e 'const t=Date.now();fetch(process.env.ECAMPUS_URL+"/__stats").then(r=>r.text()).then(x=>console.log(x,Date.now()-t,"ms")).catch(e=>console.log("ERREUR",e.cause?.code||e.message))' </dev/null 2>&1 | head -2)"
+  echo "-- journal du conteneur :"; $P logs --no-color 2>&1 | tail -30
   exit 1
 }
 cleanup() { $P --profile tunnel down -v --rmi local >/dev/null 2>&1; [ -n "${MOCK_PID:-}" ] && kill "$MOCK_PID" 2>/dev/null; cd /; rm -rf "$WORK"; }
@@ -40,6 +41,7 @@ APP_PASSWORD=mdp-compose-check
 SCODOC_URL=http://$GW:8788/scodoc
 UVSQ_USER=etudiant
 MAX_UPLOAD_MB=7
+SYNC_TRACE=1
 PUBLIC_URL=https://ecampus.exemple.test
 ENV
 printf 'TUNNEL_TOKEN=jeton-du-tunnel-de-test\n' > tunnel.env
