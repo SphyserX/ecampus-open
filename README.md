@@ -106,7 +106,7 @@ Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **q
 
 ## Limites connues
 
-- **Cloudflare, plan gratuit** : l'appli découpe la synchro en tranches pour rester sous le plafond d'appels par exécution, donc une première synchro peut prendre une ou deux minutes. Les quotas gratuits sont largement suffisants pour une personne ; vérifie les limites actuelles sur la page des tarifs de Cloudflare.
+- **Cloudflare, plan gratuit** : l'appli découpe la synchro en tranches pour rester sous le plafond d'appels par exécution. Testé sur un compte gratuit avec un faux eCampus (15 cours, 30 devoirs) : synchro complète en une trentaine de secondes, sans dépasser de limite. Les quotas gratuits sont largement suffisants pour une personne ; les limites évoluent, vérifie-les sur la page des tarifs de Cloudflare.
 - **Cloudflare : emploi du temps et ScoDoc** : si le serveur de ton établissement n'envoie pas son certificat intermédiaire, Cloudflare ne peut pas s'y connecter (Node et Docker contournent le problème avec `certs/`). L'agenda de l'emploi du temps ou le bulletin affichent alors une erreur ; le reste fonctionne.
 - **Cloudflare : dépôt de fichiers** limité à 50 Mo par dépôt (réglable par `MAX_UPLOAD_MB` sur Node et Docker).
 - Les groupes de TP sont reconnus dans les intitulés (`A1` à `D9`) : un devoir visant un autre groupe que le tien est masqué.

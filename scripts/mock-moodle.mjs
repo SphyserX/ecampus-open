@@ -18,13 +18,14 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       { plugin: 'onlinetext', name: 'enabled', value: '0' },
     ],
   }));
-  const list = Array.from({ length: courses }, (_, i) => course(i + 1));
+  // Calculée à chaque appel : sur un Worker, Date.now() vaut 0 tant qu'aucune requête n'a commencé.
+  const getList = () => Array.from({ length: courses }, (_, i) => course(i + 1));
 
   const fns = {
     core_webservice_get_site_info: () => ({ userid: 42, sitename: 'Faux eCampus', release: '4.5 (fictif)', functions: [] }),
-    core_enrol_get_users_courses: () => list,
+    core_enrol_get_users_courses: () => getList(),
     core_group_get_course_user_groups: () => ({ groups: [{ name: 'Groupe B1' }] }),
-    mod_assign_get_assignments: (p) => ({ courses: list.map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })).filter((c) => Object.values(p).some((v) => String(v) === String(c.id)) || true) }),
+    mod_assign_get_assignments: () => ({ courses: getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })) }),
     mod_assign_get_submission_status: (p) => {
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
       const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 10, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
@@ -38,7 +39,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: Number(p.month) === new Date().getUTCMonth() + 1
       ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: now() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : [] }] }] }),
     gradereport_user_get_grade_items: () => ({ usergrades: [{ gradeitems: [] }] }),
-    mod_forum_get_forums_by_courses: () => list.slice(0, 2).map((c) => ({ id: 300 + c.id, type: 'news', numdiscussions: 1, course: c.id })),
+    mod_forum_get_forums_by_courses: () => getList().slice(0, 2).map((c) => ({ id: 300 + c.id, type: 'news', numdiscussions: 1, course: c.id })),
     mod_forum_get_forum_discussions: (p) => ({ discussions: [{ discussion: 900 + Number(p.forumid), name: 'Annonce fictive', message: '<p>Bonjour</p>', userfullname: 'Prof Fictif', created: now(), timemodified: now() }] }),
     message_popup_get_popup_notifications: () => ({ notifications: [] }),
     mod_assign_save_submission: (p) => { state.saved.push({ assign: Number(p.assignmentid), files: state.uploads.splice(0).map((u) => u.name) }); return []; },
