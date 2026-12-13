@@ -11,7 +11,12 @@ P="docker compose -p ecampuscheck"
 PORT="${CHECK_PORT:-3998}"
 N=0
 ok() { N=$((N + 1)); echo "ok   $*"; }
-fail() { echo "ÉCHEC : $*"; [ -f "$WORK/app.log" ] && tail -5 "$WORK/app.log"; $P logs --no-color 2>&1 | tail -8; exit 1; }
+fail() {
+  echo "ÉCHEC : $*"
+  echo "-- appels reçus par le faux eCampus : $(curl -s -m 5 http://127.0.0.1:8788/__stats)"
+  echo "-- journal du conteneur :"; $P logs --no-color 2>&1 | tail -12
+  exit 1
+}
 cleanup() { $P --profile tunnel down -v --rmi local >/dev/null 2>&1; [ -n "${MOCK_PID:-}" ] && kill "$MOCK_PID" 2>/dev/null; cd /; rm -rf "$WORK"; }
 trap cleanup EXIT
 json() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
