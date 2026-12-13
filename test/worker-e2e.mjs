@@ -78,6 +78,13 @@ try {
     assert.equal((await api('/api/overview')).status, 200);
   });
 
+  await step('variables internes : un client ne peut pas imposer ses propres secrets', async () => {
+    const forged = Buffer.from(JSON.stringify({ APP_PASSWORD: 'pirate' })).toString('base64');
+    const r = await fetch(`${WORKER}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ecampus-env': forged }, body: JSON.stringify({ password: 'pirate' }) });
+    assert.equal(r.status, 401, 'en-tête forgé ignoré');
+    assert.equal((await jpost('/api/auth/login', { password: PASSWORD })).status, 200, 'le vrai mot de passe fonctionne toujours');
+  });
+
   await step('token : faux refusé, bon accepté, jamais renvoyé', async () => {
     assert.equal((await jpost('/api/token', { value: 'f'.repeat(32) })).status, 400);
     assert.equal((await (await api('/api/overview')).json()).setup.tokenSet, false);

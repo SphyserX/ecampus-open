@@ -18,15 +18,20 @@ Ce fichier s'adresse à un assistant IA (Claude Code, Codex, Cursor…) à qui u
 
 Prérequis (mode Cloudflare) : Node.js 24 ou plus, un compte Cloudflare gratuit. Vérifie avec `node -v`.
 
+Astuce : `WRANGLER_HIDE_BANNER=true` devant les commandes `npx wrangler` supprime le bandeau publicitaire qui les encombre.
+
 1. `npm install`. Si npm signale des scripts bloqués (esbuild, workerd) : `npm install-scripts approve esbuild workerd`, puis `npm install` à nouveau.
-2. `npx wrangler login` : l'utilisateur s'authentifie dans le navigateur. Vérifie ensuite avec `npx wrangler whoami`.
+2. `npx wrangler whoami`. S'il affiche déjà un compte, **saute le login**. Sinon `npx wrangler login` : l'utilisateur s'authentifie dans le navigateur.
 3. Si l'eCampus de l'utilisateur n'est pas `https://ecampus.paris-saclay.fr`, change `ECAMPUS_URL` dans `wrangler.toml`.
-4. `npm run deploy`. La commande affiche l'adresse de l'appli (`https://ecampus.<sous-domaine>.workers.dev`).
+4. **Vérifie qu'aucun Worker du même nom n'existe déjà**, sinon le déploiement l'écraserait sans prévenir : `npx wrangler deployments list` (nom du dossier de config, `ecampus` par défaut). L'erreur « This Worker does not exist » (code 10007) est le bon résultat. Si un Worker existe, dis-le à l'utilisateur et change `name` dans `wrangler.toml` avec lui.
+5. `npm run deploy`. La commande affiche l'adresse de l'appli (`https://ecampus.<sous-domaine>.workers.dev`).
    - Erreur « You need to register a workers.dev subdomain » : l'utilisateur doit choisir un sous-domaine dans le tableau de bord Cloudflare (Workers & Pages). Conseille-lui de ne pas y mettre son nom, puis relance.
-5. Définis le mot de passe : `npx wrangler secret put APP_PASSWORD`, valeur lue sur l'entrée standard. L'appli le prend en compte après une dizaine de secondes : tant que `/api/auth/state` répond `"configured":false`, attends.
-6. Donne l'adresse à l'utilisateur. Il l'ouvre, entre le mot de passe de l'appli, puis se connecte à eCampus : connexion automatique (identifiant et mot de passe de l'établissement, utilisés une fois), ou méthode manuelle décrite dans le README, section « Se connecter à eCampus ».
-7. Optionnel, à proposer : le renouvellement automatique du token (case à cocher à la connexion, ou Réglages ; il garde les identifiants chiffrés, à ne cocher que si l'utilisateur le veut), l'emploi du temps (Réglages, Emploi du temps ; pour l'IUT de Vélizy le lien se trouve sur `https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx`) et les notes (Réglages, Notes). Les deux se règlent dans l'appli, rien à configurer en ligne de commande.
-8. Rappelle-lui d'activer la double authentification sur son compte Cloudflare et de ne pas mettre son nom dans le sous-domaine `workers.dev`.
+   - Si son sous-domaine existe déjà et contient son nom, dis-le-lui : il apparaît dans l'adresse de l'appli et se change dans le tableau de bord (Account details, Subdomain), en sachant que ça change toutes ses adresses `workers.dev`.
+6. **Mot de passe de l'appli.** Propose-lui le choix : (a) il le saisit lui-même, sans que tu le voies, en lançant dans ce terminal `! npx wrangler secret put APP_PASSWORD` (la commande le lui demande) ; (b) tu en génères un fort (24 caractères), tu l'enregistres par l'entrée standard (`npx wrangler secret put APP_PASSWORD < fichier`), tu supprimes le fichier, et tu le lui donnes une seule fois. Ne l'écris dans aucun fichier du projet.
+   L'appli prend le secret en compte à la requête suivante, en quelques secondes. Si `/api/auth/state` répond encore `"configured":false` après une minute, relance `npm run deploy` puis revérifie.
+7. Donne l'adresse à l'utilisateur. Il l'ouvre, entre le mot de passe de l'appli, puis se connecte à eCampus : connexion automatique (identifiant et mot de passe de l'établissement, utilisés une fois), ou méthode manuelle décrite dans le README, section « Se connecter à eCampus ».
+8. Optionnel, à proposer : le renouvellement automatique du token (case à cocher à la connexion, ou Réglages ; il garde les identifiants chiffrés, à ne cocher que si l'utilisateur le veut), l'emploi du temps (Réglages, Emploi du temps ; pour l'IUT de Vélizy le lien se trouve sur `https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx`) et les notes (Réglages, Notes). Tout se règle dans l'appli, rien à configurer en ligne de commande.
+9. Rappelle-lui d'activer la double authentification sur son compte Cloudflare.
 
 ## Vérifier
 

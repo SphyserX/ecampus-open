@@ -6,6 +6,7 @@ import { ensureSchema } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { tick } from '../src/sync.mjs';
 import { wrapStorage } from './sqldb.mjs';
+import { ENV_HEADER, encodeEnv, decodeEnv, syncEnv } from '../src/envheader.mjs';
 
 // Appels sortants par tranche : le plan gratuit en autorise 50 par invocation.
 const BUDGET = 40;
@@ -23,9 +24,14 @@ export class EcampusDO extends DurableObject {
     this.app = createApp();
   }
 
-  fetch(request) { return this.app.fetch(request); }
+  fetch(request) {
+    const fresh = request.headers.get(ENV_HEADER) && decodeEnv(request.headers.get(ENV_HEADER));
+    if (fresh) syncEnv(this.env, fresh);
+    return this.app.fetch(request);
+  }
 
-  async run() {
+  async run(vars) {
+    if (vars) syncEnv(this.env, vars);
     const minutes = Math.max(15, Number(this.env.SYNC_MINUTES) || 45);
     const r = await tick({ budget: BUDGET, minutes });
     // Il reste des tâches : la tranche suivante repart tout de suite, avec un nouveau quota d'appels.
@@ -36,8 +42,14 @@ export class EcampusDO extends DurableObject {
 }
 
 const stub = (env) => env.ECAMPUS.get(env.ECAMPUS.idFromName('main'));
+const stringVars = (env) => Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string'));
 
 export default {
-  fetch: (request, env) => stub(env).fetch(request),
-  scheduled: (event, env, ctx) => { ctx.waitUntil(stub(env).run()); },
+  fetch(request, env) {
+    // L'en-tête reçu est remplacé : un client ne peut pas imposer ses propres variables.
+    const headers = new Headers(request.headers);
+    headers.set(ENV_HEADER, encodeEnv(stringVars(env)));
+    return stub(env).fetch(new Request(request, { headers }));
+  },
+  scheduled: (event, env, ctx) => { ctx.waitUntil(stub(env).run(stringVars(env))); },
 };
