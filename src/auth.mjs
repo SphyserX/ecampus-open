@@ -19,8 +19,9 @@ function sessionKey() {
   if (!k) { k = b64u(globalThis.crypto.getRandomValues(new Uint8Array(32))); setMeta('session_key', k); }
   return k;
 }
+// La clé de signature mêle le secret gardé en base et APP_PASSWORD : changer le mot de passe invalide toutes les sessions ouvertes.
 const hmac = async (msg) => {
-  const key = await subtle.importKey('raw', enc.encode(sessionKey()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const key = await subtle.importKey('raw', enc.encode(`${sessionKey()}|${rt.env.APP_PASSWORD ?? ''}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return b64u(await subtle.sign('HMAC', key, enc.encode(msg)));
 };
 const same = (a, b) => {

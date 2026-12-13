@@ -16,5 +16,16 @@ services:
       COURSE_PREFIX: ${COURSE_PREFIX:-RT}
       SSO_IDP: ${SSO_IDP:-Versailles|UVSQ}
       SCODOC_URL: ${SCODOC_URL:-https://bulletins.iut-velizy.uvsq.fr}
+
+  # Exposition par Cloudflare Tunnel (conseillée, voir le README) : docker compose --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - ecampus
 volumes:
   ecampus-data:

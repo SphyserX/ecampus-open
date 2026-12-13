@@ -119,8 +119,22 @@ docker compose up -d --build
 
 - L'appli écoute sur le port **3000**. Pour un autre port, change `ports` dans `docker-compose.yml`.
 - Les données (base, clés des notifications) sont dans le volume Docker `ecampus-data`.
-- **HTTPS obligatoire** pour installer l'appli sur un téléphone et recevoir des notifications (les navigateurs l'exigent, sauf sur `localhost`). Place devant elle un reverse proxy (Caddy, Traefik, nginx) ou un tunnel (Cloudflare Tunnel, Tailscale Funnel). Sans HTTPS, l'appli reste utilisable dans un navigateur, mais sans notifications ni installation.
+- **HTTPS obligatoire** pour installer l'appli sur un téléphone et recevoir des notifications (les navigateurs l'exigent, sauf sur `localhost`). Sans HTTPS, l'appli reste utilisable dans un navigateur, mais sans notifications ni installation. Le plus simple et le plus sûr : [Cloudflare Tunnel](#exposer-ton-serveur--cloudflare-tunnel-conseillé), expliqué juste dessous.
 - Logs : `docker compose logs -f`.
+
+### Exposer ton serveur : Cloudflare Tunnel (conseillé)
+
+Si ton serveur est chez toi (homelab, Raspberry Pi, NAS), **ne l'ouvre pas sur Internet en redirigeant des ports**. Un tunnel Cloudflare fait l'inverse : un petit programme (`cloudflared`) sur ton serveur ouvre une connexion **sortante** vers Cloudflare, qui te sert l'appli en HTTPS à une adresse de ton choix. Tu n'ouvres aucun port, ton adresse IP n'apparaît pas, et le certificat est géré pour toi.
+
+**Il te faut** un compte Cloudflare gratuit et un **nom de domaine** dont les DNS sont gérés par Cloudflare (un domaine coûte quelques euros par an). Sans domaine : utilise plutôt l'installation [Cloudflare Workers](#installer-sur-cloudflare-workers-sans-serveur), ou essaie un tunnel temporaire (`docker run --rm cloudflare/cloudflared tunnel --url http://IP-DU-SERVEUR:3000` donne une adresse `trycloudflare.com` qui change à chaque lancement : bien pour essayer, pas pour des notifications durables).
+
+1. Dans le tableau de bord Cloudflare, ouvre **Zero Trust**, puis **Networks**, **Tunnels**, crée un tunnel de type « Cloudflared » et copie son **jeton** (les intitulés varient parfois : voir la [documentation Cloudflare](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)).
+2. Mets ce jeton dans `.env` : `TUNNEL_TOKEN=…`, puis lance les deux services : `docker compose --profile tunnel up -d --build`.
+3. Dans la page du tunnel, ajoute un **nom d'hôte public** (par exemple `ecampus.ton-domaine.fr`) qui pointe vers le service **`http://ecampus:3000`**.
+4. Ouvre cette adresse : l'appli est en HTTPS, installable, et les notifications fonctionnent.
+5. Pour que l'appli ne soit plus joignable en clair sur ton réseau local, remplace dans `docker-compose.yml` `"3000:3000"` par `"127.0.0.1:3000:3000"` (le tunnel passe par le réseau interne de Docker, il n'a pas besoin du port publié).
+
+Le mot de passe de l'appli (`APP_PASSWORD`) reste **obligatoire** : le tunnel rend l'appli publique. En plus, tu peux ajouter **Cloudflare Access** devant (Zero Trust, Access, Applications) pour exiger une seconde connexion (code envoyé par e-mail, par exemple) : c'est gratuit pour un petit groupe, mais je ne l'ai pas testé avec l'appli installée sur téléphone, où une page de connexion supplémentaire peut gêner. À essayer seulement si tu veux une couche de plus.
 
 ## Se connecter à eCampus (token)
 
@@ -281,6 +295,28 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 - Les groupes de TP sont reconnus dans les intitulés (`A1` à `D9`).
 
 ## Sécurité : qui stocke quoi
+
+### Comment on accède à l'appli (Cloudflare Workers)
+
+Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.dev`. Tu l'ouvres dans un navigateur ou depuis l'icône de l'appli installée, tu entres **le mot de passe de l'appli** (celui que tu as défini avec `wrangler secret put APP_PASSWORD`), et un cookie de session te garde connecté **30 jours sur cet appareil**. Chaque appareil se connecte séparément.
+
+### Ce qui la protège
+
+- **HTTPS** fourni par Cloudflare, sans rien à configurer.
+- **Une page publique sans données** : n'importe qui peut voir l'écran de connexion, mais toute l'API répond « connexion requise » (401) sans session valide. Sans mot de passe défini, elle refuse tout.
+- **Le mot de passe** est comparé à temps constant. Cinq échecs de suite bloquent les essais dix minutes.
+- **Le cookie de session** est signé, illisible par le JavaScript de la page (`HttpOnly`), non envoyé par d'autres sites (`SameSite`) et limité au HTTPS (`Secure`). **Changer `APP_PASSWORD` ferme toutes les sessions ouvertes** : c'est le réflexe en cas de doute (téléphone perdu, mot de passe vu par quelqu'un). « Se déconnecter » efface aussi les copies locales.
+- **Les requêtes d'écriture venues d'un autre site sont refusées**, et les fichiers de cours qui pourraient s'exécuter (HTML, SVG…) ne s'ouvrent jamais dans ton appli.
+- **L'auteur du projet n'a accès à rien** : le code tourne dans **ton** compte Cloudflare. Les secrets (`APP_PASSWORD`…) ne se relisent plus après leur enregistrement.
+
+### Les limites, honnêtement
+
+- **Un seul mot de passe, sans seconde étape.** Prends-en un long et propre à cette appli (gestionnaire de mots de passe). Qui le connaît a accès à tout ce que l'appli sait faire : lire tes devoirs et déposer des fichiers à ta place.
+- **Qui connaît l'adresse peut te bloquer l'accès dix minutes** en échouant cinq fois, sans jamais entrer.
+- **Ton compte Cloudflare est la vraie clé** : celui qui y entre peut lire la base de ton Worker (token, réglages). Active la double authentification.
+- Pour une couche de plus, Cloudflare Access peut se placer devant l'appli (non testé).
+
+### Qui stocke quoi
 
 | Donnée | Où | Comment |
 |---|---|---|

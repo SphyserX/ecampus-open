@@ -45,6 +45,18 @@ test('cookie falsifié ou expiré refusé', async () => {
   assert.equal((await req('/api/overview', {}, forged)).status, 401);
 });
 
+test('changer le mot de passe de l’appli ferme toutes les sessions déjà ouvertes', async () => {
+  const old = rt.env.APP_PASSWORD;
+  assert.equal((await req('/api/overview', {}, cookie)).status, 200);
+  rt.env.APP_PASSWORD = 'nouveau-mot-de-passe-test';
+  assert.equal((await req('/api/overview', {}, cookie)).status, 401, 'l’ancien cookie ne vaut plus rien');
+  const r = await req('/api/auth/login', json({ password: 'nouveau-mot-de-passe-test' }));
+  assert.equal(r.status, 200);
+  assert.equal((await req('/api/overview', {}, r.headers.get('set-cookie').split(';')[0])).status, 200, 'une nouvelle connexion fonctionne');
+  rt.env.APP_PASSWORD = old;
+  assert.equal((await req('/api/overview', {}, cookie)).status, 200, 'et le retour à l’ancien mot de passe rend l’ancienne session valable (même clé)');
+});
+
 test('cinq échecs verrouillent la connexion, même avec le bon mot de passe', async () => {
   for (let i = 0; i < 5; i++) await req('/api/auth/login', json({ password: 'faux' }));
   const r = await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }));
