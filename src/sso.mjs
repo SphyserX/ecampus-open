@@ -20,14 +20,17 @@ export function formsOf(html) {
   const out = [];
   for (const m of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
     const fields = {};
+    const inputs = [];
     let visible = 0;
-    for (const i of m[2].matchAll(/<input\b([^>]*)>/gi)) {
+    for (const i of m[2].matchAll(/<(input|button)\b([^>]*)>/gi)) {
+      i[1] = i[2];
       const name = attr(i[1], 'name');
-      const type = (attr(i[1], 'type') ?? 'text').toLowerCase();
-      if (name) fields[name] = decodeEntities(attr(i[1], 'value'));
-      if (!['hidden', 'submit', 'button'].includes(type)) visible++;
+      const type = (attr(i[1], 'type') ?? (i[0].startsWith('<button') ? 'submit' : 'text')).toLowerCase();
+      const value = decodeEntities(attr(i[1], 'value'));
+      if (name) { fields[name] = value; inputs.push({ name, type, value, checked: /\bchecked\b/i.test(i[1]) }); }
+      if (!['hidden', 'submit', 'button', 'checkbox', 'radio'].includes(type)) visible++;
     }
-    out.push({ action: decodeEntities(attr(m[1], 'action')), method: (attr(m[1], 'method') ?? 'get').toLowerCase(), fields, hiddenOnly: visible === 0 });
+    out.push({ action: decodeEntities(attr(m[1], 'action')), method: (attr(m[1], 'method') ?? 'get').toLowerCase(), fields, inputs, hiddenOnly: visible === 0 });
   }
   return out;
 }
@@ -42,6 +45,25 @@ export function idpLinks(html, base) {
     out.push({ name, url: new URL(href, base).href });
   }
   return out;
+}
+
+// Page de consentement du serveur d'identité (Shibboleth) : transmission des informations d'identité au service. On la valide avec les
+// cases cochées par défaut et sans mémoriser le choix (ni pour ce service, ni pour tous). Rend le corps du formulaire, ou null.
+export function consentBody(form) {
+  const names = new Set(form.inputs.map((i) => i.name));
+  if (!names.has('_eventId_proceed') || !(names.has('_shib_idp_consentIds') || names.has('_shib_idp_consentOptions'))) return null;
+  const body = new URLSearchParams();
+  for (const i of form.inputs) {
+    if (i.type === 'hidden' || i.type === 'text') body.append(i.name, i.value);
+  }
+  const ids = form.inputs.filter((i) => i.name === '_shib_idp_consentIds');
+  for (const i of (ids.some((x) => x.checked) ? ids.filter((x) => x.checked) : ids)) body.append(i.name, i.value);
+  const options = form.inputs.filter((i) => i.name === '_shib_idp_consentOptions');
+  const choice = options.find((i) => i.value === '_shib_idp_doNotRememberConsent') ?? options.find((i) => i.checked);
+  if (choice) body.append(choice.name, choice.value);
+  const proceed = form.inputs.find((i) => i.name === '_eventId_proceed');
+  body.append('_eventId_proceed', proceed.value || 'Accepter');
+  return body;
 }
 
 // Redirection demandée par la page elle-même (balise meta refresh ou JavaScript).
@@ -94,6 +116,11 @@ export async function tokenFromCredentials({ username, password }) {
       const body = new URLSearchParams({ ...cas.fields, username, password, _eventId: 'submit' });
       sent = true;
       page = await s.follow(action.href, { method: 'POST', body: body.toString() }, { stopAt: isApp });
+      continue;
+    }
+    const consent = forms.map((f) => ({ f, body: consentBody(f) })).find((x) => x.body);
+    if (consent) {
+      page = await s.follow(new URL(consent.f.action || '', page.url).href, { method: 'POST', body: consent.body.toString() }, { stopAt: isApp });
       continue;
     }
     // Passerelle SAML (ou tout formulaire qui ne contient que des champs cachés) : on le renvoie tel quel,

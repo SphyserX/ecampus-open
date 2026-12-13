@@ -3,7 +3,7 @@
 export const MOCK_TOKEN = '0123456789abcdef0123456789abcdef';
 
 // samlStyle : forme de la passerelle après le CAS : 'plain' (formulaire en guillemets doubles), 'single' (guillemets simples),
-// 'meta' (redirection meta refresh), 'js' (redirection JavaScript), 'dead' (page sans suite, pour tester le diagnostic).
+// 'meta' (redirection meta refresh), 'js' (redirection JavaScript), 'consent' (page de consentement façon Shibboleth avant la passerelle), 'dead' (page sans suite, pour tester le diagnostic).
 export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
   const day = 86400;
   const now = () => Math.floor(Date.now() / 1000);
@@ -82,8 +82,24 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     if (url.pathname === '/saml/bridge') {
       const val = SAML.replace('+', '&#x2B;').replace(/=/g, '&#x3D;');
       if (samlStyle === 'dead') return page('<h1>Merci de patienter</h1><p>Une erreur est survenue.</p>');
+      if (samlStyle === 'consent') {
+        return page(`<h1>Consentement de l'utilisateur</h1><form action="${origin}/idp/consent?execution=e1s2" method="post">
+          <input type="checkbox" name="_shib_idp_consentIds" value="displayName" checked><input type="checkbox" name="_shib_idp_consentIds" value="mail" checked>
+          <input type="radio" name="_shib_idp_consentOptions" value="_shib_idp_doNotRememberConsent" checked>
+          <input type="radio" name="_shib_idp_consentOptions" value="_shib_idp_rememberConsent">
+          <input type="radio" name="_shib_idp_consentOptions" value="_shib_idp_globalConsent">
+          <button type="submit" name="_eventId_AttributeReleaseRejected" value="Refuser">Refuser</button>
+          <button type="submit" name="_eventId_proceed" value="Accepter">Accepter</button></form>`);
+      }
       if (samlStyle === 'single') return page(`<body onload='document.forms[0].submit()'><form method='POST' action='${origin}/auth/saml2/sp/saml2-acs.php'><input type='hidden' name='SAMLResponse' value='${val}'/><input type='hidden' name='RelayState' value='r1'/><noscript><input type='submit' value='Continuer'/></noscript></form></body>`);
       return page(`<form method="post" action="${origin}/auth/saml2/sp/saml2-acs.php"><input type="hidden" name="SAMLResponse" value="${val}"><input type="hidden" name="RelayState" value="r1"></form>`);
+    }
+    if (url.pathname === '/idp/consent' && request.method === 'POST') {
+      const f = new URLSearchParams(await request.text());
+      const ok = f.has('_eventId_proceed') && !f.has('_eventId_AttributeReleaseRejected') && f.getAll('_shib_idp_consentIds').join() === 'displayName,mail'
+        && f.getAll('_shib_idp_consentOptions').join() === '_shib_idp_doNotRememberConsent' && url.searchParams.get('execution') === 'e1s2';
+      if (!ok) return page('consentement refusé ou incomplet', 403);
+      return page(`<form method="post" action="${origin}/auth/saml2/sp/saml2-acs.php"><input type="hidden" name="SAMLResponse" value="${SAML.replace('+', '&#x2B;').replace(/=/g, '&#x3D;')}"><input type="hidden" name="RelayState" value="r1"></form>`);
     }
     if (url.pathname === '/auth/saml2/sp/saml2-acs.php' && request.method === 'POST') {
       const f = new URLSearchParams(await request.text());

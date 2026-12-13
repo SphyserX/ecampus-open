@@ -43,7 +43,7 @@ test('lecture des formulaires : entités HTML décodées (SAMLResponse en base64
 });
 
 // Variantes de passerelle que le vrai CAS peut produire : la connexion doit s'en accommoder, ou expliquer où elle s'arrête.
-for (const style of ['single', 'meta', 'js']) {
+for (const style of ['single', 'meta', 'js', 'consent']) {
   test(`passerelle « ${style} » : le token est rendu`, async () => {
     const m = await startMock({ samlStyle: style });
     try {
@@ -79,4 +79,16 @@ test('lecture HTML : guillemets simples, redirections meta et JavaScript', async
   assert.equal(htmlRedirect("<script>window.location.replace('/vers')</script>"), '/vers');
   assert.equal(htmlRedirect("<script>document.location = \"/ici\"</script>"), '/ici');
   assert.equal(htmlRedirect('<p>rien</p>'), null);
+});
+
+test('consentement Shibboleth : cases par défaut, sans mémoriser, jamais le bouton « Refuser »', async () => {
+  const { consentBody } = await import('../src/sso.mjs');
+  const html = `<form action="/idp/x?execution=e1s2" method="post"><input type="hidden" name="csrf_token" value="abc">
+    <input type="checkbox" name="_shib_idp_consentIds" value="a" checked><input type="checkbox" name="_shib_idp_consentIds" value="b">
+    <input type="radio" name="_shib_idp_consentOptions" value="_shib_idp_doNotRememberConsent" checked>
+    <input type="radio" name="_shib_idp_consentOptions" value="_shib_idp_globalConsent">
+    <button name="_eventId_AttributeReleaseRejected" value="Refuser"></button><button name="_eventId_proceed" value="Accepter"></button></form>`;
+  const body = consentBody(formsOf(html)[0]);
+  assert.deepEqual([...body.entries()], [['csrf_token', 'abc'], ['_shib_idp_consentIds', 'a'], ['_shib_idp_consentOptions', '_shib_idp_doNotRememberConsent'], ['_eventId_proceed', 'Accepter']]);
+  assert.equal(consentBody(formsOf('<form><input name="x" value="1"></form>')[0]), null, 'un autre formulaire n’est pas un consentement');
 });

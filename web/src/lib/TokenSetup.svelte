@@ -39,7 +39,7 @@
 <Sheet open={ui.token} onclose={() => (ui.token = false)} title="Connexion à eCampus">
   {#if expired}<p class="banner err flush" role="status">Le token a expiré ou été refusé : reconnecte-toi.</p>{/if}
   <form onsubmit={auto}>
-    <p class="hint-p">Entre l'identifiant et le mot de passe de ton établissement (ceux d'eCampus). Ils sont envoyés <b>uniquement à ton propre serveur</b>, servent <b>une seule fois</b> à obtenir ton token et <b>ne sont pas gardés</b>.</p>
+    <p class="hint-p">Entre l'identifiant et le mot de passe de ton établissement (ceux d'eCampus). Ils sont envoyés <b>uniquement à ton propre serveur</b>, servent <b>une seule fois</b> à obtenir ton token et <b>ne sont pas gardés</b>. La page de consentement de ton établissement est validée pour toi, sans mémoriser ta réponse.</p>
     <input class="tokenfield" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Identifiant" bind:value={username} />
     <input class="tokenfield" type="password" autocomplete="current-password" placeholder="Mot de passe" bind:value={password} />
     {#if autoError}<p class="banner err flush" role="alert">{autoError}</p>{/if}

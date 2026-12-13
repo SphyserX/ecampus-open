@@ -131,9 +131,10 @@ L'appli lit ton eCampus avec un **token** : une clé du service mobile de Moodle
 Entre l'identifiant et le mot de passe de ton établissement, ceux que tu utilises pour eCampus. Ils sont envoyés **uniquement à ton propre serveur**, qui rejoue la connexion de l'application mobile pour obtenir le token. Ils servent **une seule fois et ne sont pas gardés** : seul le token est enregistré.
 
 - Cinq refus de suite bloquent les essais pendant dix minutes.
+- Après ta connexion, le serveur d'identité de l'établissement affiche une page de **consentement** (transmission de ton identité à eCampus). La connexion automatique la valide à ta place, avec les choix par défaut et **sans mémoriser** ta réponse : tu retrouverais la même page dans ton navigateur.
 - Si ton établissement active la double authentification, ou si la page de connexion change, la connexion automatique échoue avec un message : utilise alors la méthode manuelle.
 - Cette connexion cherche, sur la page d'eCampus, le lien de connexion dont le nom contient « Versailles » ou « UVSQ ». Pour un autre établissement, règle `SSO_IDP` (une expression régulière sur le nom, par exemple `Paris-Saclay`).
-- **État des tests** : elle est testée contre un faux eCampus qui reproduit le même enchaînement (page de connexion, CAS, passerelle SAML, retour du token), mais **pas encore avec un vrai compte**. Si elle échoue chez toi, note le message affiché, et passe à la méthode manuelle.
+- **État des tests** : elle est testée contre un faux eCampus qui reproduit l'enchaînement (page de connexion, serveur d'identité, CAS, consentement, passerelle SAML, retour du token). Un premier essai avec un vrai compte a montré la page de consentement, d'où sa prise en charge. Si elle échoue chez toi, **le message affiché décrit les étapes parcourues** (sans donnée personnelle) : copie-le dans une issue, et passe à la méthode manuelle.
 
 ### Méthode manuelle
 
