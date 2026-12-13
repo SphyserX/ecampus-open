@@ -10,7 +10,8 @@ import { b64u, unb64u } from './webpush.mjs';
 
 const enc = new TextEncoder();
 const subtle = globalThis.crypto.subtle;
-const DEFAULT_ITERATIONS = 600000;
+// 100 000 : plafond de WebCrypto sur Cloudflare Workers, valable aussi pour Node.
+const DEFAULT_ITERATIONS = 100000;
 
 function material() {
   let m = rt.env.APP_PASSWORD;

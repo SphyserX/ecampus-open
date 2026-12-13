@@ -138,7 +138,7 @@ test('identifiants chiffrés : sel propre à chaque secret, nombre d’itératio
   delete rt.env.SECRET_KDF_ITERATIONS;
   assert.equal(await decryptSecret(a), 'valeur', 'le nombre d’itérations vient du blob, pas de la configuration');
   const t0 = Date.now(); const real = await encryptSecret('x'); const ms = Date.now() - t0;
-  assert.match(real, /^v2\.600000\./, 'par défaut : 600 000 itérations');
+  assert.match(real, /^v2\.100000\./, 'par défaut : 100 000 itérations');
   console.log(`     (dérivation à 600 000 itérations : ${ms} ms)`);
   // ancien format (HKDF, sans sel propre) : déchiffrable
   const enc = new TextEncoder(); const b64u = (x) => Buffer.from(x).toString('base64url');
