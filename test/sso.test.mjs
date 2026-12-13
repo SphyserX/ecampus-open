@@ -41,3 +41,42 @@ test('lecture des formulaires : entités HTML décodées (SAMLResponse en base64
   const l = idpLinks('<a class="x" href="/auth/saml2/login.php?idp=1&amp;wants=2">  UVSQ <b>test</b> </a><a href="/autre">non</a>', 'https://site.test/login/index.php');
   assert.deepEqual(l, [{ name: 'UVSQ test', url: 'https://site.test/auth/saml2/login.php?idp=1&wants=2' }]);
 });
+
+// Variantes de passerelle que le vrai CAS peut produire : la connexion doit s'en accommoder, ou expliquer où elle s'arrête.
+for (const style of ['single', 'meta', 'js']) {
+  test(`passerelle « ${style} » : le token est rendu`, async () => {
+    const m = await startMock({ samlStyle: style });
+    try {
+      freshRuntime({ ECAMPUS_URL: m.url });
+      assert.equal(await tokenFromCredentials({ username: 'etudiant', password: 'mot-de-passe-fictif' }), MOCK_TOKEN);
+    } finally { m.close(); freshRuntime({ ECAMPUS_URL: mock.url }); }
+  });
+}
+
+test('page sans suite : message avec les étapes et la structure, sans identifiant ni mot de passe', async () => {
+  const m = await startMock({ samlStyle: 'dead' });
+  try {
+    freshRuntime({ ECAMPUS_URL: m.url });
+    const pw = 'mot-de-passe-fictif';
+    await assert.rejects(tokenFromCredentials({ username: 'etudiant', password: pw }), (e) => {
+      assert.match(e.message, /n'a pas renvoyé le token/);
+      assert.match(e.message, /Étapes : .*302 127\.0\.0\.1:\d+\/cas\/login.*200 127\.0\.0\.1:\d+\/saml\/bridge/);
+      assert.match(e.message, /sans formulaire/);
+      assert.equal(e.message.includes(pw), false);
+      assert.equal(e.message.includes('ticket='), false, 'aucun paramètre d’adresse dans le diagnostic');
+      return true;
+    });
+  } finally { m.close(); freshRuntime({ ECAMPUS_URL: mock.url }); }
+});
+
+test('lecture HTML : guillemets simples, redirections meta et JavaScript', async () => {
+  const { htmlRedirect } = await import('../src/sso.mjs');
+  const f = formsOf("<form method='POST' action='/a'><input type='hidden' name='SAMLResponse' value='x&#x2B;y'/><input name=sans_guillemets value=1></form>");
+  assert.equal(f[0].action, '/a');
+  assert.equal(f[0].fields.SAMLResponse, 'x+y');
+  assert.equal(f[0].fields.sans_guillemets, '1');
+  assert.equal(htmlRedirect('<meta http-equiv="refresh" content="0;URL=/suite?a=1&amp;b=2">'), '/suite?a=1&b=2');
+  assert.equal(htmlRedirect("<script>window.location.replace('/vers')</script>"), '/vers');
+  assert.equal(htmlRedirect("<script>document.location = \"/ici\"</script>"), '/ici');
+  assert.equal(htmlRedirect('<p>rien</p>'), null);
+});

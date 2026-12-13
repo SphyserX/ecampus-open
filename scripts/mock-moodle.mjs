@@ -2,7 +2,9 @@
 // mockMoodle() rend { handle(request) -> Response, state } ; lancé seul, il écoute sur le port MOCK_PORT (8788 par défaut).
 export const MOCK_TOKEN = '0123456789abcdef0123456789abcdef';
 
-export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN } = {}) {
+// samlStyle : forme de la passerelle après le CAS : 'plain' (formulaire en guillemets doubles), 'single' (guillemets simples),
+// 'meta' (redirection meta refresh), 'js' (redirection JavaScript), 'dead' (page sans suite, pour tester le diagnostic).
+export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
   const day = 86400;
   const now = () => Math.floor(Date.now() / 1000);
   const state = { calls: 0, byFunction: {}, saved: [], uploads: [], submitted: [] };
@@ -71,10 +73,17 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const f = new URLSearchParams(await request.text());
       const service = url.searchParams.get('service') ?? '';
       return f.get('username') === 'etudiant' && f.get('password') === 'mot-de-passe-fictif' && f.get('execution') === 'e1s1'
-        ? go(service.startsWith(`${origin}/scodoc`) ? `${service}?ticket=ST-2` : `${origin}/saml/bridge?ticket=ST-1`) : form('<p class="error">Mot de passe invalide</p>');
+        ? (service.startsWith(`${origin}/scodoc`) ? go(`${service}?ticket=ST-2`)
+          : samlStyle === 'meta' ? page(`<meta http-equiv="refresh" content="0; url=${origin}/saml/bridge?ticket=ST-1">`)
+          : samlStyle === 'js' ? page(`<script>window.location.href = '${origin}/saml/bridge?ticket=ST-1';</script>`)
+          : go(`${origin}/saml/bridge?ticket=ST-1`))
+        : form('<p class="error">Mot de passe invalide</p>');
     }
     if (url.pathname === '/saml/bridge') {
-      return page(`<form method="post" action="${origin}/auth/saml2/sp/saml2-acs.php"><input type="hidden" name="SAMLResponse" value="${SAML.replace('+', '&#x2B;').replace(/=/g, '&#x3D;')}"><input type="hidden" name="RelayState" value="r1"></form>`);
+      const val = SAML.replace('+', '&#x2B;').replace(/=/g, '&#x3D;');
+      if (samlStyle === 'dead') return page('<h1>Merci de patienter</h1><p>Une erreur est survenue.</p>');
+      if (samlStyle === 'single') return page(`<body onload='document.forms[0].submit()'><form method='POST' action='${origin}/auth/saml2/sp/saml2-acs.php'><input type='hidden' name='SAMLResponse' value='${val}'/><input type='hidden' name='RelayState' value='r1'/><noscript><input type='submit' value='Continuer'/></noscript></form></body>`);
+      return page(`<form method="post" action="${origin}/auth/saml2/sp/saml2-acs.php"><input type="hidden" name="SAMLResponse" value="${val}"><input type="hidden" name="RelayState" value="r1"></form>`);
     }
     if (url.pathname === '/auth/saml2/sp/saml2-acs.php' && request.method === 'POST') {
       const f = new URLSearchParams(await request.text());

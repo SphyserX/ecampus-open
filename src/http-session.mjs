@@ -7,6 +7,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
 export function createSession({ label = 'Session', userAgent = 'ecampus-open' } = {}) {
   const f = rt.fetchExtra ?? fetch;
   const jar = new Map();
+  // Pages visitées (statut, hôte, chemin) : sert aux messages de diagnostic, sans requête, cookie ni corps.
+  const history = [];
   const cookieHeader = (host) => [...(jar.get(host) ?? new Map())].map(([k, v]) => `${k}=${v}`).join('; ');
   function store(host, setCookie = []) {
     const m = jar.get(host) ?? new Map();
@@ -28,6 +30,7 @@ export function createSession({ label = 'Session', userAgent = 'ecampus-open' } 
     try { res = await f(url, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(20000) }); }
     catch (e) { throw new Error(`${label} : ${e.code || e.cause?.code || e.name}`); }
     store(u.host, res.headers.getSetCookie?.() ?? []);
+    history.push({ status: res.status, host: u.host, path: u.pathname.replace(/;[^/]*/g, '').replace(/[0-9a-f]{16,}/gi, '…') });
     const text = await res.text();
     if (text.length > MAX_BYTES) throw new Error(`${label} : réponse trop grosse`);
     const loc = res.headers.get('location');
@@ -45,5 +48,5 @@ export function createSession({ label = 'Session', userAgent = 'ecampus-open' } 
     }
     return { ...res, url: at };
   }
-  return { request, follow };
+  return { request, follow, history };
 }
