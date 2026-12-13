@@ -44,6 +44,8 @@ export function disableNotes() {
 }
 
 export class AuthError extends Error {}
+// Identifiants refusés par le CAS : inutile (et dangereux pour le compte) de réessayer avec les mêmes.
+export class CredentialsRefused extends AuthError {}
 
 async function login(creds) {
   const s = createSession({ label: 'ScoDoc' });
@@ -59,7 +61,8 @@ async function login(creds) {
   const body = new URLSearchParams({ username: creds.user, password: creds.password, execution, _eventId: 'submit', geolocation: '' }).toString();
   const res = await s.request(loginUrl, { method: 'POST', body });
   if (!res.location || !/ticket=/.test(res.location)) {
-    throw new AuthError(/password|mot de passe|invalid|incorrect|erron/i.test(res.text) ? 'identifiants UVSQ refusés' : `ScoDoc : connexion CAS refusée (HTTP ${res.status})`);
+    if (/password|mot de passe|invalid|incorrect|erron/i.test(res.text)) throw new CredentialsRefused('identifiants UVSQ refusés');
+    throw new AuthError(`ScoDoc : connexion CAS refusée (HTTP ${res.status})`);
   }
   await s.follow(res.location);
   return s;
@@ -91,8 +94,18 @@ export function keepGrades(r) {
   return { publie, ues, ressources, saes, options, semestre: { numero: sem.numero, annee_universitaire: sem.annee_universitaire, date_debut: sem.date_debut, notes: sem.notes, rang: sem.rang, ECTS: sem.ECTS } };
 }
 
+// Empreinte des identifiants, pour reconnaître « les mêmes » sans garder le mot de passe.
+async function fingerprint({ user, password }) {
+  const d = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${user}\0${password}`));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
   if (!notesEnabled()) return { skipped: true };
+  // Un refus bloque les nouvelles tentatives tant que les identifiants ne changent pas (empreinte, jamais le mot de passe).
+  const creds = await credentials();
+  const print = creds ? await fingerprint(creds) : '';
+  if (print && getMeta('scodoc_blocked') === print) return { skipped: true, blocked: true };
   try {
     const sems = await query('semestresEtudiant');
     const list = Array.isArray(sems) ? sems : [];
@@ -109,7 +122,10 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     setMeta('scodoc_error', '');
     return { semestres: n };
   } catch (e) {
-    setMeta('scodoc_error', e.message);
+    if (e instanceof CredentialsRefused) {
+      if (print) setMeta('scodoc_blocked', print);
+      setMeta('scodoc_error', 'Identifiant ou mot de passe refusé : ressaisis-les dans Réglages, Notes.');
+    } else setMeta('scodoc_error', e.message);
     throw e;
   }
 }

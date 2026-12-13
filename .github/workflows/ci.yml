@@ -31,3 +31,13 @@ jobs:
           curl -fs http://127.0.0.1:3000/ | grep -q 'id="app"'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/overview)" = 401
           docker logs ecampus-ci
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: docker compose de bout en bout (faux eCampus)
+        run: bash test/compose-check.sh

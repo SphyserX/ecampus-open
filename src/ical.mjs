@@ -4,15 +4,49 @@ import { getMeta, setMeta } from './db.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-// Node peut fournir un fetch avec une autorité de certification en plus (serveur qui n'envoie pas son certificat intermédiaire).
+// Adresse du réseau local, d'un hôte interne ou d'une machine locale : refusée, pour que le lien iCal ne serve pas à sonder
+// le réseau de l'hébergeur. Le contrôle porte sur le nom écrit dans l'adresse (pas sur la résolution DNS). Les tests, via
+// ALLOW_LOCAL_HTTP, n'ont le droit qu'à 127.0.0.1 et localhost.
+export function internalHostError(u) {
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (rt.env.ALLOW_LOCAL_HTTP === '1' && (host === '127.0.0.1' || host === 'localhost')) return null;
+  const bad = () => 'Adresse refusée : elle pointe vers le réseau local ou un hôte interne.';
+  if (host === 'localhost' || !host.includes('.') && !host.includes(':') || /\.(local|localhost|localdomain|internal|lan|home|corp|intranet)$/.test(host)) return bad();
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224) return bad();
+  }
+  if (host.includes(':')) {
+    if (host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^::ffff:/.test(host)) return bad();
+  }
+  return null;
+}
+
+// Télécharge le calendrier. Les redirections sont suivies à la main (4 au plus), chaque étape étant contrôlée comme l'adresse de départ :
+// une adresse publique ne peut pas rediriger vers le réseau local. Node peut fournir un fetch avec une autorité de certification en plus
+// (serveur qui n'envoie pas son certificat intermédiaire).
 export async function download(url) {
-  let res;
-  try { res = await (rt.fetchExtra ?? fetch)(url, { signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Error(`iCal : ${e.code || e.cause?.code || e.name}`); }
-  rt.calls++;
-  if (!res.ok) { res.body?.cancel(); throw new Error(`iCal HTTP ${res.status}`); }
-  const text = await res.text();
-  if (text.length > MAX_BYTES) throw new Error('iCal trop gros');
-  return text;
+  let target = new URL(url);
+  for (let hop = 0; ; hop++) {
+    const refused = internalHostError(target);
+    if (refused) throw new Error(refused);
+    let res;
+    try { res = await (rt.fetchExtra ?? fetch)(target.href, { redirect: 'manual', signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Error(`iCal : ${e.code || e.cause?.code || e.name}`); }
+    rt.calls++;
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc) {
+      res.body?.cancel();
+      if (hop >= 4) throw new Error('iCal : trop de redirections');
+      target = new URL(loc, target);
+      if (target.protocol !== 'https:' && !(rt.env.ALLOW_LOCAL_HTTP === '1' && target.protocol === 'http:')) throw new Error('Adresse refusée : la redirection ne mène pas vers une adresse https.');
+      continue;
+    }
+    if (!res.ok) { res.body?.cancel(); throw new Error(`iCal HTTP ${res.status}`); }
+    const text = await res.text();
+    if (text.length > MAX_BYTES) throw new Error('iCal trop gros');
+    return text;
+  }
 }
 
 const unescape = (t) => t.replace(/\\n/gi, '\n').replace(/\\([;,\\])/g, '$1');

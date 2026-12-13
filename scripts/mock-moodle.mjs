@@ -3,7 +3,7 @@
 export const MOCK_TOKEN = '0123456789abcdef0123456789abcdef';
 
 // samlStyle : forme de la passerelle après le CAS : 'plain' (formulaire en guillemets doubles), 'single' (guillemets simples),
-// 'meta' (redirection meta refresh), 'js' (redirection JavaScript), 'consent' (page de consentement façon Shibboleth avant la passerelle), 'dead' (page sans suite, pour tester le diagnostic).
+// 'meta' (redirection meta refresh), 'js' (redirection JavaScript), 'consent' (page de consentement façon Shibboleth avant la passerelle), 'dead' (page sans suite, pour tester le diagnostic), 'titre' (page sans suite dont le titre contient « refusé »).
 export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
   const day = 86400;
   const now = () => Math.floor(Date.now() / 1000);
@@ -83,6 +83,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     }
     if (url.pathname === '/saml/bridge') {
       const val = SAML.replace('+', '&#x2B;').replace(/=/g, '&#x3D;');
+      if (samlStyle === 'titre') return new Response('<html><head><title>Accès refusé</title></head><body>Maintenance en cours.</body></html>', { headers: { 'content-type': 'text/html' } });
       if (samlStyle === 'dead') return page('<h1>Merci de patienter</h1><p>Une erreur est survenue.</p>');
       if (samlStyle === 'consent') {
         return page(`<h1>Consentement de l'utilisateur</h1><form action="${origin}/idp/consent?execution=e1s2" method="post">
@@ -125,6 +126,9 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const ev = (uid, h, summary, desc) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${at(h)}\r\nDTEND:${at(h + 1.5)}\r\nSUMMARY:${summary}\r\nLOCATION:Amphi C\r\nDESCRIPTION:${desc}\r\nEND:VEVENT\r\n`;
       return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
     }
+    // Redirections : vers le flux (valable) ou vers une adresse interne (à refuser).
+    if (url.pathname === '/cal/redirect-ok') return new Response(null, { status: 302, headers: { location: '/cal/ical/G1-FICTIF/schedule.ics' } });
+    if (url.pathname === '/cal/redirect-interne') return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });
     if (url.pathname === '/cal/page.html') return new Response('<html>pas un calendrier</html>', { headers: { 'content-type': 'text/html' } });
     if (url.pathname === '/__rotate') { valid = url.searchParams.get('to') || 'fedcba9876543210fedcba9876543210'; return Response.json({ ok: true }); }
     if (url.pathname === '/__stats') return Response.json({ calls: state.calls, byFunction: state.byFunction, saved: state.saved.length });
@@ -166,5 +170,5 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     const r = await m.handle(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) }));
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
-  }).listen(port, '127.0.0.1', () => console.log(`faux eCampus sur http://127.0.0.1:${port} (token ${MOCK_TOKEN})`));
+  }).listen(port, process.env.MOCK_HOST || '127.0.0.1', () => console.log(`faux eCampus sur http://${process.env.MOCK_HOST || '127.0.0.1'}:${port} (token ${MOCK_TOKEN})`));
 }

@@ -46,7 +46,7 @@ initRuntime({
 const port = Number(env.PORT || 3000);
 const host = env.HOST || '127.0.0.1';
 if (!env.APP_PASSWORD && !['127.0.0.1', 'localhost', '::1'].includes(host) && env.ALLOW_NO_PASSWORD !== '1') {
-  console.error('Arrêt : APP_PASSWORD n’est pas défini et le serveur écouterait hors de cette machine (HOST=' + host + ').\nDéfinis APP_PASSWORD (voir le README), ou ALLOW_NO_PASSWORD=1 si le réseau est entièrement privé.');
+  console.error(`Arrêt : APP_PASSWORD n’est pas défini et le serveur écouterait hors de cette machine (HOST=${host}).\nDéfinis APP_PASSWORD dans l’environnement ou dans .env. Sur un réseau entièrement privé, ALLOW_NO_PASSWORD=1 autorise à s’en passer (déconseillé).`);
   process.exit(1);
 }
 

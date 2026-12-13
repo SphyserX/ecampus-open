@@ -7,15 +7,12 @@ services:
       - "3000:3000"
     volumes:
       - ecampus-data:/data
+    # Tout le fichier .env est transmis au conteneur (ECAMPUS_TOKEN, ICAL_URL, UVSQ_USER, MAX_UPLOAD_MB…).
+    env_file: .env
     environment:
-      ECAMPUS_URL: ${ECAMPUS_URL:-https://ecampus.paris-saclay.fr}
+      # APP_PASSWORD est obligatoire : sans lui, `docker compose up` s'arrête.
       APP_PASSWORD: ${APP_PASSWORD:?Définis APP_PASSWORD dans le fichier .env}
-      SYNC_MINUTES: ${SYNC_MINUTES:-45}
-      REMINDERS: ${REMINDERS:-3d,1d,3h}
-      ICAL_URL: ${ICAL_URL:-}
-      COURSE_PREFIX: ${COURSE_PREFIX:-RT}
-      SSO_IDP: ${SSO_IDP:-Versailles|UVSQ}
-      SCODOC_URL: ${SCODOC_URL:-https://bulletins.iut-velizy.uvsq.fr}
+      ECAMPUS_URL: ${ECAMPUS_URL:-https://ecampus.paris-saclay.fr}
 
   # Exposition par Cloudflare Tunnel (conseillée, voir le README) : docker compose --profile tunnel up -d
   cloudflared:
@@ -23,8 +20,10 @@ services:
     profiles: ["tunnel"]
     restart: unless-stopped
     command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    # Le jeton du tunnel reste dans son propre fichier : l'appli n'en a pas besoin et ne le reçoit pas.
+    env_file:
+      - path: tunnel.env
+        required: false
     depends_on:
       - ecampus
 volumes:

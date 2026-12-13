@@ -27,7 +27,7 @@
   {#if error}<div class="empty"><b>{error}</b></div>{/if}
 
   {#if data && !data.status.configured}
-    <div class="empty"><Icon name="grade" /><b>Bulletin non connecté</b><span>Les notes viennent d'une passerelle ScoDoc. Renseigne UVSQ_USER et UVSQ_PASSWORD_B64 dans la configuration (voir le README).</span></div>
+    <div class="empty"><Icon name="grade" /><b>Bulletin non connecté</b><span>Les notes viennent d'une passerelle ScoDoc. Active-les dans Réglages, Notes : identifiant et mot de passe de ton établissement.</span></div>
   {:else if data}
     {#if data.status.error}<p class="banner err">Bulletin non mis à jour : {data.status.error}</p>{/if}
     {#if b && !b.publie}<p class="banner">Le bulletin de ce semestre n'est pas encore publié par le secrétariat.</p>{/if}

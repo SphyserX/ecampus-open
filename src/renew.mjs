@@ -3,7 +3,7 @@
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { call } from './moodle.mjs';
-import { tokenFromCredentials, SsoError } from './sso.mjs';
+import { tokenFromCredentials, SsoError, SsoRefusedError } from './sso.mjs';
 import { storedCredentials } from './scodoc.mjs';
 
 const RETRY_AFTER = 3600; // après un échec, pas de nouvel essai avant une heure (évite de verrouiller le compte)
@@ -35,7 +35,7 @@ export async function renewToken() {
   } catch (e) {
     let reason = e.message;
     // Mot de passe refusé : inutile de réessayer, et surtout de risquer un verrouillage du compte.
-    if (e instanceof SsoError && /refusé/.test(reason)) { setMeta('renew_token', ''); reason = 'Identifiant ou mot de passe refusé : renouvellement automatique désactivé.'; }
+    if (e instanceof SsoRefusedError) { setMeta('renew_token', ''); reason = 'Identifiant ou mot de passe refusé : renouvellement automatique désactivé.'; }
     setMeta('renew_error', reason);
     return { ok: false, reason };
   }

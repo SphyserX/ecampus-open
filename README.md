@@ -18,19 +18,22 @@ eCampus (Moodle) range les échéances dans les cours, et on s'en rend compte la
 
 1. [Ce que tu as](#ce-que-tu-as)
 2. [Choisir sa façon de l'installer](#choisir-sa-façon-de-linstaller)
-3. [Installer sur Cloudflare Workers (sans serveur)](#installer-sur-cloudflare-workers-sans-serveur)
-4. [Installer avec Docker (sur ton serveur)](#installer-avec-docker-sur-ton-serveur)
-5. [Se connecter à eCampus (token)](#se-connecter-à-ecampus-token)
-6. [Emploi du temps](#emploi-du-temps)
-7. [Notes (bulletin)](#notes-bulletin)
-8. [Notifications](#notifications)
-9. [Configuration complète](#configuration-complète)
-10. [Mettre à jour, sauvegarder, désinstaller](#mettre-à-jour-sauvegarder-désinstaller)
-11. [Dépannage](#dépannage)
-12. [Questions fréquentes](#questions-fréquentes)
-13. [Limites connues](#limites-connues)
-14. [Sécurité : qui stocke quoi](#sécurité--qui-stocke-quoi)
-15. [Développement](#développement)
+3. [Démarrage rapide (Cloudflare)](#démarrage-rapide-cloudflare)
+4. [Installer sur Cloudflare Workers (sans serveur)](#installer-sur-cloudflare-workers-sans-serveur)
+5. [Installer avec Docker (sur ton serveur)](#installer-avec-docker-sur-ton-serveur)
+6. [Première ouverture et usage quotidien](#première-ouverture-et-usage-quotidien)
+7. [Se connecter à eCampus (token)](#se-connecter-à-ecampus-token)
+8. [Emploi du temps](#emploi-du-temps)
+9. [Notes (bulletin)](#notes-bulletin)
+10. [Notifications](#notifications)
+11. [Configuration complète](#configuration-complète)
+12. [Mettre à jour, sauvegarder, désinstaller](#mettre-à-jour-sauvegarder-désinstaller)
+13. [Dépannage](#dépannage)
+14. [Questions fréquentes](#questions-fréquentes)
+15. [Limites connues](#limites-connues)
+16. [Sécurité : qui stocke quoi](#sécurité--qui-stocke-quoi)
+17. [Développement](#développement)
+18. [Licence](#licence)
 
 ## Ce que tu as
 
@@ -54,11 +57,25 @@ Les deux donnent exactement la même appli. Ça marche sous Windows, macOS et Li
 
 **Tu préfères ne pas taper les commandes ?** Donne ce dépôt à ton assistant IA (Claude Code, Codex, Cursor…) avec cette phrase : « *Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.* » (ou « …sur mon serveur avec Docker… »). Il te posera les questions nécessaires ([détails](#le-faire-faire-par-une-ia)).
 
+## Démarrage rapide (Cloudflare)
+
+Si tu connais déjà un terminal, voici l'essentiel. Les étapes détaillées, avec les pièges, sont juste après.
+
+```bash
+git clone https://github.com/SphyserX/ecampus-open.git && cd ecampus-open
+npm install
+npx wrangler login                     # ouvre le navigateur : autorise l'accès
+npm run deploy                         # affiche l'adresse de ton appli
+npx wrangler secret put APP_PASSWORD   # tu choisis le mot de passe de l'appli
+```
+
+Puis tu ouvres l'adresse affichée, tu entres ce mot de passe, et tu te connectes à eCampus : l'appli est prête, la première synchro dure une minute. Il te faut un compte Cloudflare gratuit, Git et Node.js 24 ou plus.
+
 ## Installer sur Cloudflare Workers (sans serveur)
 
 Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, sur leur offre gratuite.
 
-**Il te faut** : un compte Cloudflare (gratuit, sans carte bancaire), [Git](https://git-scm.com), et [Node.js](https://nodejs.org) en version 24 ou plus pour la mise en place (`node -v` donne la version).
+**Il te faut** : un compte Cloudflare (gratuit, sans carte bancaire), [Git](https://git-scm.com), et [Node.js](https://nodejs.org) en version 24 ou plus pour la mise en place (`node -v` donne la version). Sans Git, tu peux télécharger le dépôt en ZIP (bouton « Code », « Download ZIP » sur GitHub), le décompresser et ouvrir le terminal dans ce dossier.
 
 1. **Crée ton compte** sur [dash.cloudflare.com](https://dash.cloudflare.com), confirme ton e-mail, et active la double authentification (Profil, Authentification).
 2. **Choisis ton sous-domaine** : dans « Workers & Pages », Cloudflare te demande un nom `xxx.workers.dev`. Il apparaîtra dans l'adresse de ton appli : évite d'y mettre ton nom. S'il ne le demande pas, le premier déploiement te dira quoi faire.
@@ -129,12 +146,26 @@ Si ton serveur est chez toi (homelab, Raspberry Pi, NAS), **ne l'ouvre pas sur I
 **Il te faut** un compte Cloudflare gratuit et un **nom de domaine** dont les DNS sont gérés par Cloudflare (un domaine coûte quelques euros par an). Sans domaine : utilise plutôt l'installation [Cloudflare Workers](#installer-sur-cloudflare-workers-sans-serveur), ou essaie un tunnel temporaire (`docker run --rm cloudflare/cloudflared tunnel --url http://IP-DU-SERVEUR:3000` donne une adresse `trycloudflare.com` qui change à chaque lancement : bien pour essayer, pas pour des notifications durables).
 
 1. Dans le tableau de bord Cloudflare, ouvre **Zero Trust**, puis **Networks**, **Tunnels**, crée un tunnel de type « Cloudflared » et copie son **jeton** (les intitulés varient parfois : voir la [documentation Cloudflare](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)).
-2. Mets ce jeton dans `.env` : `TUNNEL_TOKEN=…`, puis lance les deux services : `docker compose --profile tunnel up -d --build`.
+2. Mets ce jeton dans un fichier `tunnel.env` à côté de `docker-compose.yml` (une seule ligne : `TUNNEL_TOKEN=…`). Il reste séparé de `.env` : l'appli ne le reçoit pas. Puis lance les deux services : `docker compose --profile tunnel up -d --build`.
 3. Dans la page du tunnel, ajoute un **nom d'hôte public** (par exemple `ecampus.ton-domaine.fr`) qui pointe vers le service **`http://ecampus:3000`**.
 4. Ouvre cette adresse : l'appli est en HTTPS, installable, et les notifications fonctionnent.
 5. Pour que l'appli ne soit plus joignable en clair sur ton réseau local, remplace dans `docker-compose.yml` `"3000:3000"` par `"127.0.0.1:3000:3000"` (le tunnel passe par le réseau interne de Docker, il n'a pas besoin du port publié).
 
 Le mot de passe de l'appli (`APP_PASSWORD`) reste **obligatoire** : le tunnel rend l'appli publique. En plus, tu peux ajouter **Cloudflare Access** devant (Zero Trust, Access, Applications) pour exiger une seconde connexion (code envoyé par e-mail, par exemple) : c'est gratuit pour un petit groupe, mais je ne l'ai pas testé avec l'appli installée sur téléphone, où une page de connexion supplémentaire peut gêner. À essayer seulement si tu veux une couche de plus.
+
+## Première ouverture et usage quotidien
+
+**La première fois**
+1. Ouvre l'adresse de ton appli (`https://ecampus.<ton-sous-domaine>.workers.dev` sur Cloudflare, ton adresse sur Docker).
+2. Entre **le mot de passe de l'appli** (celui que tu as défini avec `APP_PASSWORD`).
+3. La feuille « Connexion à eCampus » s'ouvre toute seule : connecte-toi (voir [Se connecter à eCampus](#se-connecter-à-ecampus-token)). La première synchro dure environ une minute.
+4. Installe l'appli sur ton téléphone (Chrome, menu, « Installer l'application ») et active les notifications dans Réglages.
+
+**Les fois suivantes** : touche l'icône de l'appli. Un cookie de session te garde connecté **30 jours sur cet appareil**, sans rien retaper ; les données s'affichent tout de suite et se mettent à jour toutes seules (toutes les 45 minutes par défaut, ou avec « Actualiser » dans Réglages). L'appli ne te redemande le mot de passe de l'appli qu'après 30 jours, après « Se déconnecter », ou si tu as changé le mot de passe. Chaque appareil (téléphone, ordinateur) se connecte séparément, avec le même mot de passe.
+
+**Retrouver l'adresse** : tableau de bord Cloudflare, « Workers & Pages », ton Worker `ecampus` ; ou, dans le dossier du projet, `npx wrangler deployments list`. Garde-la dans tes favoris : elle ne change pas, sauf si tu modifies ton sous-domaine `workers.dev`.
+
+**Ce qui te sera redemandé un jour** : ton accès à eCampus (le token expire ; l'appli te le signale, ou le renouvelle toute seule si tu as activé cette option). C'est tout.
 
 ## Se connecter à eCampus (token)
 
@@ -229,6 +260,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `UVSQ_PASSWORD_B64` | mot de passe pour les notes, encodé en base64 | **secret** |
 | `PUBLIC_URL` | adresse publique de l'appli (sinon déduite des requêtes en HTTPS) | variable |
 | `MAX_UPLOAD_MB` | taille maximale d'un dépôt de fichiers (50 par défaut) | variable |
+| `ALLOW_NO_PASSWORD` | Docker : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé. **À éviter** | sans objet |
 
 ## Mettre à jour, sauvegarder, désinstaller
 

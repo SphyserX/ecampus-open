@@ -5,3 +5,4 @@ data
 .dev.vars
 .wrangler
 .git
+tunnel.env

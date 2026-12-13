@@ -9,7 +9,7 @@ import { cleanHtml, withProxy } from './html.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabel, defaultName, hasAlias } from './names.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal } from './ical.mjs';
-import { tokenFromCredentials, SsoError } from './sso.mjs';
+import { tokenFromCredentials, SsoError, SsoRefusedError } from './sso.mjs';
 import { latestBulletin, scodocStatus, saveCredentials, clearCredentials, disableNotes, hasStoredCredentials, notesEnabled, storedCredentials, query as scodocQuery, AuthError as ScodocAuthError } from './scodoc.mjs';
 import { renewEnabled, renewState } from './renew.mjs';
 import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscription, subscriptionCount, pushAll, pushOne } from './notify.mjs';
@@ -117,7 +117,7 @@ export function createApp() {
       token = await tokenFromCredentials({ username: String(b.username ?? '').trim(), password: String(b.password ?? '') });
     } catch (e) {
       if (e instanceof SsoError) {
-        if (/refusé/.test(e.message)) recordFailure(nowSec(), 'sso_fail');
+        if (e instanceof SsoRefusedError) recordFailure(nowSec(), 'sso_fail');
         return err(c, 400, e.message);
       }
       return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie, ou colle le token à la main.');
@@ -145,13 +145,14 @@ export function createApp() {
     if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
     let user = String(b.username ?? '').trim(), password = String(b.password ?? '');
     if (!user && !password) {
-      const stored = await storedCredentials();
-      if (!stored) return err(c, 400, 'Identifiant et mot de passe requis.');
+      // Identifiants gardés mais illisibles (APP_PASSWORD changé depuis) : comme s'il n'y en avait pas.
+      const stored = await storedCredentials().catch(() => null);
+      if (!stored) return err(c, 400, 'Identifiant et mot de passe requis (ceux qui étaient gardés sont illisibles : ressaisis-les).');
       ({ user, password } = stored);
     }
     let token;
     try { token = await tokenFromCredentials({ username: user, password }); } catch (e) {
-      if (e instanceof SsoError) { if (/refusé/.test(e.message)) recordFailure(nowSec(), 'sso_fail'); return err(c, 400, e.message); }
+      if (e instanceof SsoError) { if (e instanceof SsoRefusedError) recordFailure(nowSec(), 'sso_fail'); return err(c, 400, e.message); }
       return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie plus tard.');
     }
     clearFailures('sso_fail');
@@ -169,7 +170,8 @@ export function createApp() {
     const raw = normalizeIcalUrl((await body(c)).url);
     if (!raw) {
       setMeta('ical_url', ''); setMeta('ical_error', '');
-      rt.db.exec('DELETE FROM timetable');
+      // Si la configuration (ICAL_URL) fournit encore un lien, l'emploi du temps est relu avec lui ; sinon il est vidé.
+      if (icalUrl()) requestTasks('ical', ['ical']) && rt.kick(); else rt.db.exec('DELETE FROM timetable');
       return c.json({ ok: true, configured: !!icalUrl() });
     }
     let u;

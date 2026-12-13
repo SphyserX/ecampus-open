@@ -7,6 +7,8 @@ import { extractToken } from './token.mjs';
 import { createSession } from './http-session.mjs';
 
 export class SsoError extends Error {}
+// Le CAS a refusé l'identifiant ou le mot de passe (et seulement cela : une page d'erreur quelconque n'en est pas un).
+export class SsoRefusedError extends SsoError {}
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const decodeEntities = (s) => String(s ?? '')
@@ -110,7 +112,7 @@ export async function tokenFromCredentials({ username, password }) {
     const cas = forms.find((f) => 'execution' in f.fields && 'password' in f.fields);
     if (cas) {
       // Le formulaire revient après l'envoi : le CAS a refusé les identifiants.
-      if (sent) throw new SsoError('Identifiant ou mot de passe refusé.');
+      if (sent) throw new SsoRefusedError('Identifiant ou mot de passe refusé.');
       const action = new URL(cas.action || '', page.url);
       if (!action.search) action.search = new URL(page.url).search;
       const body = new URLSearchParams({ ...cas.fields, username, password, _eventId: 'submit' });

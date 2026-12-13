@@ -53,13 +53,15 @@ export function startSync(reason = 'manual') {
 // Demande des tâches précises (relire l'emploi du temps ou les notes après un réglage). Si une synchro est en cours, elles passent
 // en tête de sa file ; sinon une file minimale est créée. Rend false sans token.
 export function requestTasks(reason, tasks) {
-  const st = loadState();
+  // Une synchro est en train de tourner dans ce processus : on modifie son état en mémoire, sinon elle l'écraserait en le sauvegardant.
+  const stored = loadState();
+  const st = stored ? (active ?? stored) : null;
   if (st) {
     for (const t of [...tasks].reverse()) if (!st.queue.includes(t)) st.queue.unshift(t);
     saveState(st);
     return true;
   }
-  if (!hasToken()) return false;
+  if (!hasToken() && !renewEnabled()) return false;
   const t0 = nowSec();
   saveState({ t0, reason, queue: [...tasks, 'done'], userid: null, courses: [], groups: {}, events: [], calErrors: 0, stats: { errors: 0 } });
   setMeta('sync_started', t0);
@@ -241,6 +243,8 @@ function endSync(st, extra = {}) {
   setMeta('sync_state', '');
 }
 
+// État de la synchro en cours d'exécution dans ce processus (voir requestTasks).
+let active = null;
 let stepping = null;
 // Exécute des tâches de la file jusqu'à épuisement du budget d'appels (illimité par défaut).
 export function stepSync(opts = {}) {
@@ -248,9 +252,14 @@ export function stepSync(opts = {}) {
   return stepping;
 }
 
-async function doStep({ budget = Infinity } = {}) {
+async function doStep(opts = {}) {
   const st = loadState();
   if (!st) return { done: true, idle: true };
+  active = st;
+  try { return await runSteps(st, opts); } finally { active = null; }
+}
+
+async function runSteps(st, { budget = Infinity } = {}) {
   const start = rt.calls;
   while (st.queue.length) {
     const [name, ...args] = st.queue[0].split(':');

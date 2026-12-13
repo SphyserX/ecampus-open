@@ -4,3 +4,4 @@ data
 .env
 .dev.vars
 .wrangler
+tunnel.env
