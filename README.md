@@ -4,6 +4,8 @@ Tableau de bord personnel pour eCampus (Moodle) : les devoirs à rendre classés
 
 Une installation = **un seul utilisateur** : chacun déploie la sienne avec son propre token eCampus, et personne d'autre n'y a accès. Rien ne passe par un serveur commun.
 
+> **Tu es une IA, ou tu veux en faire installer une ?** Lis [`AGENTS.md`](AGENTS.md). Une ligne suffit à l'utilisateur : « Installe ecampus-open en suivant les instructions de `AGENTS.md` dans ce dépôt. »
+
 Trois façons de l'installer, de la plus simple à la plus technique :
 
 | | Il te faut | Coût |
@@ -47,7 +49,11 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare.
 
 ### Le faire faire par une IA
 
-Si tu utilises Claude Code, Codex ou un assistant équivalent dans le dossier du projet, colle-lui ceci :
+Si tu utilises Claude Code, Codex ou un assistant équivalent, une ligne suffit (le détail est dans [`AGENTS.md`](AGENTS.md)) :
+
+> Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.
+
+Ou, pour lui donner toute la marche à suivre d'un coup :
 
 > Installe ce projet sur mon compte Cloudflare Workers en suivant le README, section « Installer sur Cloudflare Workers ». Lance `npm install`, puis `npx wrangler login` (je m'authentifie dans le navigateur), demande-moi le mot de passe à utiliser pour `APP_PASSWORD` et puis lance `npm run deploy` et, une fois le Worker créé, enregistre-le avec `npx wrangler secret put APP_PASSWORD` sans l'afficher. Ne me demande jamais mon token eCampus : je le collerai moi-même dans l'appli. À la fin, donne-moi l'adresse de l'appli.
 
