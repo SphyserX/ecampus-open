@@ -110,6 +110,16 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, su
 8. **Installe l'appli sur ton téléphone** (Chrome sur Android : menu, « Installer l'application » ; iPhone : voir [Notifications](#notifications)) et active les notifications dans Réglages.
 9. **Ajoute ton emploi du temps** et, si tu veux, tes notes : [Emploi du temps](#emploi-du-temps), [Notes](#notes-bulletin).
 
+### Une adresse à toi (facultatif)
+
+Si tu as un nom de domaine dont les DNS sont chez Cloudflare, tu peux servir l'appli sur `ecampus.ton-domaine.fr` au lieu de `ecampus.xxx.workers.dev` : une adresse plus propre à garder en favori, sans ton sous-domaine `workers.dev`. Dans le tableau de bord, ouvre ton Worker, **Settings**, **Domains & Routes**, **Add**, **Custom domain**. Ou dans `wrangler.toml`, puis `npm run deploy` :
+
+```toml
+routes = [{ pattern = "ecampus.ton-domaine.fr", custom_domain = true }]
+```
+
+C'est entièrement facultatif : sans domaine, tout fonctionne. Si tu changes d'adresse après avoir installé l'appli, réinstalle-la sur ton téléphone et réactive les notifications, car elles sont liées à l'adresse. Je n'ai pas testé cette option dans ce projet : voir la [documentation Cloudflare sur les domaines personnalisés](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+
 ### Le faire faire par une IA
 
 Une ligne suffit (le détail est dans [`AGENTS.md`](AGENTS.md)) :
