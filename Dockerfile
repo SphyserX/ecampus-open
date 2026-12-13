@@ -14,6 +14,8 @@ COPY src ./src
 COPY node ./node
 COPY certs ./certs
 COPY --from=build /app/web/dist ./web/dist
+# Fichiers lisibles par l'utilisateur node, quels que soient les droits du clone (umask strict, archive extraite sous un autre compte)
+RUN chmod -R a+rX /app
 # /data appartient à l'utilisateur node avant d'être déclaré volume, sinon la base n'y serait pas inscriptible
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
