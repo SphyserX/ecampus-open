@@ -12,7 +12,8 @@
     "build": "vite build",
     "start": "node node/index.mjs",
     "dev:worker": "vite build && wrangler dev",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "vite build && node scripts/wrangler.mjs deploy",
+    "password": "node scripts/wrangler.mjs secret put APP_PASSWORD",
     "token": "node scripts/get-token.mjs",
     "test": "node --test test/*.test.mjs",
     "test:worker": "node test/worker-e2e.mjs"

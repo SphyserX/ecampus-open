@@ -102,10 +102,10 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, su
 6. **Choisis le mot de passe de ton appli** (elle est publique sur Internet : sans lui, personne ne peut entrer, pas même toi) :
 
    ```bash
-   npx wrangler secret put APP_PASSWORD
+   npm run password
    ```
 
-   La commande te demande le mot de passe (rien ne s'affiche pendant la saisie). Choisis-le long et propre à cette appli. Il est pris en compte en quelques secondes, sans redéployer. Le temps que Cloudflare propage le changement (jusqu'à une minute), l'ancien et le nouveau mot de passe peuvent répondre tour à tour.
+   La commande te demande le mot de passe (rien ne s'affiche pendant la saisie), puis affiche l'adresse de ton appli. Choisis-le long et propre à cette appli. Il est pris en compte en quelques secondes, sans redéployer. Le temps que Cloudflare propage le changement (jusqu'à une minute), l'ancien et le nouveau mot de passe peuvent répondre tour à tour.
 7. **Ouvre l'adresse**, entre ce mot de passe, puis connecte-toi à eCampus (voir [Se connecter à eCampus](#se-connecter-à-ecampus-token)). La première synchro démarre toute seule et dure une minute environ.
 8. **Installe l'appli sur ton téléphone** (Chrome sur Android : menu, « Installer l'application » ; iPhone : voir [Notifications](#notifications)) et active les notifications dans Réglages.
 9. **Ajoute ton emploi du temps** et, si tu veux, tes notes : [Emploi du temps](#emploi-du-temps), [Notes](#notes-bulletin).
