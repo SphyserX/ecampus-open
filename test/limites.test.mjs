@@ -168,3 +168,123 @@ test('cookies : suppressions, expiration et chemin respectés', async () => {
   assert.equal(j.header('h.test', '/idp/login'), 'idp=2', 'les cookies supprimés par le serveur ne sont plus renvoyés');
   assert.equal(j.header('autre.test', '/'), '', 'cookies propres à chaque hôte');
 });
+
+// ---- Routes : connexion à l'appli pour les tests qui passent par l'API
+const { createApp } = await import('../src/app.mjs');
+const app = createApp();
+const json = (b) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+const put = (path, b, cookie) => app.request(path, { method: 'PUT', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(b) });
+const session = async () => (await app.request('/api/auth/login', json({ password: 'mdp-test' }))).headers.get('set-cookie').split(';')[0];
+
+test('notes : une page de maintenance du CAS donne un 502 et ne compte pas dans le blocage', async () => {
+  const cookie = await session();
+  rt.db.prepare("DELETE FROM meta WHERE key = 'scodoc_fail'").run();
+  for (let i = 0; i < 6; i++) {
+    const r = await put('/api/settings/scodoc', { username: 'etudiant', password: 'maintenance' }, cookie);
+    assert.equal(r.status, 502, `essai ${i + 1}`);
+  }
+  assert.equal(getMeta('scodoc_fail') ?? '', '', 'aucun échec compté');
+  const bad = await put('/api/settings/scodoc', { username: 'etudiant', password: 'mauvais' }, cookie);
+  assert.equal(bad.status, 400, 'un vrai refus reste un refus');
+  assert.ok(getMeta('scodoc_fail'), 'et lui est compté');
+  rt.db.prepare("DELETE FROM meta WHERE key = 'scodoc_fail'").run();
+});
+
+test('renouvellement du token en fin de tranche : reporté à la tranche suivante, sans fausse erreur', async () => {
+  const { saveCredentials } = await import('../src/scodoc.mjs');
+  const { requestTasks } = await import('../src/sync.mjs');
+  await saveCredentials('etudiant', 'mot-de-passe-fictif');
+  for (const k of ['renew_error', 'renew_last_try', 'renew_last', 'sync_state', 'notes_on', 'sync_error']) setMeta(k, '');
+  setMeta('renew_token', '1');
+  setMeta('ical_url', feed);
+  await fetch(`${mock.url}/__rotate?to=00112233445566778899aabbccddeeff`);
+  assert.notEqual(getMeta('ecampus_token'), '00112233445566778899aabbccddeeff');
+  setMeta('ecampus_token', MOCK_TOKEN); // l'ancien token, désormais refusé
+  rt.env.ECAMPUS_TOKEN = '';
+  // Tranche déjà entamée (la tâche « ical » a consommé un appel) puis token refusé : le renouvellement coûterait trop.
+  requestTasks('test', ['ical', 'calendar:0']);
+  const first = await sync.stepSync({ budget: 10 });
+  assert.equal(first.done, false, 'la tranche s’arrête proprement');
+  assert.equal(getMeta('renew_error') ?? '', '', 'pas de fausse erreur de renouvellement');
+  assert.equal(getMeta('renew_last_try') ?? '', '', 'aucune tentative de connexion n’a eu lieu');
+  assert.ok(sync.isSyncing(), 'la synchro continue');
+  assert.equal(JSON.parse(getMeta('sync_state')).renewTried, undefined);
+  while (!(await sync.stepSync({ budget: 10 })).done);
+  assert.equal(getMeta('ecampus_token'), '00112233445566778899aabbccddeeff', 'renouvelé dans la tranche suivante');
+  assert.equal(getMeta('sync_error') ?? '', '');
+  await fetch(`${mock.url}/__rotate`); await fetch(`${mock.url}/__rotate?to=${MOCK_TOKEN}`);
+  setMeta('ecampus_token', MOCK_TOKEN); setMeta('renew_token', ''); setMeta('ical_url', '');
+  rt.env.ECAMPUS_TOKEN = MOCK_TOKEN;
+});
+
+test('message d’erreur du lien iCal : une seule fois la ponctuation', async () => {
+  const { checkIcal } = await import('../src/ical.mjs');
+  const flag = rt.env.ALLOW_LOCAL_HTTP; delete rt.env.ALLOW_LOCAL_HTTP;
+  try {
+    for (const url of ['https://10.0.0.5/x.ics', 'https://localhost/x.ics']) await assert.rejects(checkIcal(url), (e) => !/\.\./.test(e.message), url);
+  } finally { rt.env.ALLOW_LOCAL_HTTP = flag; }
+  await assert.rejects(checkIcal('https://celcat.invalide.test/x.ics'), (e) => !/\.\./.test(e.message) && /Vérifie le lien/.test(e.message));
+});
+
+test('adresses réservées : bancs d’essai, NAT64, 6to4, Teredo, adresses mappées', async () => {
+  const { privateAddress } = await import('../src/ical.mjs');
+  for (const ip of ['198.18.0.1', '198.19.255.254', '192.0.0.8', '192.0.2.1', '198.51.100.7', '203.0.113.9', '64:ff9b::7f00:1', '64:ff9b:1::1', '2002:c000:0204::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001::1', '::ffff:7f00:1', '::ffff:10.0.0.1', 'fd12:3456::1', 'fe80::1']) {
+    assert.equal(privateAddress(ip), true, ip);
+  }
+  for (const ip of ['93.184.216.34', '8.8.8.8', '198.17.0.1', '198.20.0.1', '2606:4700:4700::1111', '2001:4860:4860::8888']) assert.equal(privateAddress(ip), false, ip);
+});
+
+test('notes : « oublier » dit ce qui reste actif, identifiants de la configuration comprise', async () => {
+  const { saveCredentials, notesSource } = await import('../src/scodoc.mjs');
+  const { renewState } = await import('../src/renew.mjs');
+  const cookie = await session();
+  const del = () => app.request('/api/settings/scodoc', { method: 'DELETE', headers: { cookie } }).then((r) => r.json());
+  // identifiants gardés dans l'appli, renouvellement actif : ils restent pour le token
+  await saveCredentials('etudiant', 'mot-de-passe-fictif'); setMeta('notes_on', '1'); setMeta('renew_token', '1');
+  assert.equal(notesSource(), 'app');
+  assert.deepEqual(await del(), { ok: true, stillOn: false, keptForRenew: true });
+  assert.equal(notesSource(), null);
+  // identifiants dans la configuration du serveur : oublier ne les retire pas
+  setMeta('renew_token', ''); rt.env.UVSQ_USER = 'etudiant'; rt.env.UVSQ_PASSWORD_B64 = Buffer.from('mot-de-passe-fictif').toString('base64');
+  assert.equal(notesSource(), 'env');
+  assert.deepEqual(await del(), { ok: true, stillOn: true, keptForRenew: false });
+  delete rt.env.UVSQ_USER; delete rt.env.UVSQ_PASSWORD_B64;
+  const ov = (await (await app.request('/api/overview', { headers: { cookie } })).json()).setup;
+  assert.equal(ov.notesFrom, null);
+  assert.equal(typeof renewState().on, 'boolean');
+});
+
+test('SSO_IDP invalide : message clair et 400 plutôt qu’un 502 générique', async () => {
+  rt.env.SSO_IDP = '(';
+  try {
+    const { tokenFromCredentials, SsoError } = await import('../src/sso.mjs');
+    await assert.rejects(tokenFromCredentials({ username: 'etudiant', password: 'mot-de-passe-fictif' }), (e) => e instanceof SsoError && /SSO_IDP/.test(e.message));
+    const cookie = await session();
+    rt.db.prepare("DELETE FROM meta WHERE key = 'sso_fail'").run();
+    const r = await app.request('/api/token/login', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ username: 'etudiant', password: 'mot-de-passe-fictif' }) });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /SSO_IDP/);
+  } finally { delete rt.env.SSO_IDP; }
+});
+
+test('renouvellement : échec passager = nouvel essai au bout de 10 minutes ; l’erreur disparaît quand la synchro réussit', async () => {
+  const { renewToken } = await import('../src/renew.mjs');
+  const { saveCredentials } = await import('../src/scodoc.mjs');
+  await saveCredentials('etudiant', 'mot-de-passe-fictif');
+  for (const k of ['renew_last', 'sync_state', 'sync_error']) setMeta(k, '');
+  setMeta('renew_token', '1');
+  setMeta('renew_error', 'Connexion à eCampus : ECONNRESET'); // échec passager
+  setMeta('renew_last_try', Math.floor(Date.now() / 1000) - 120);
+  assert.equal((await renewToken()).ok, false, 'trop tôt : pas de nouvel essai (2 min)');
+  setMeta('renew_last_try', Math.floor(Date.now() / 1000) - 11 * 60);
+  assert.equal((await renewToken()).ok, true, 'dix minutes plus tard : l’essai a lieu');
+  assert.equal(getMeta('renew_error'), '');
+  // une erreur ancienne reste affichée tant qu'aucune synchro n'a réussi : la fin d'une synchro réussie l'efface
+  setMeta('renew_error', 'ancienne erreur');
+  setMeta('ecampus_token', MOCK_TOKEN);
+  await fetch(`${mock.url}/__rotate?to=${MOCK_TOKEN}`);
+  rt.db.prepare("DELETE FROM meta WHERE key = 'sync_state'").run();
+  await sync.syncAll({ reason: 'après erreur' });
+  assert.equal(getMeta('renew_error'), '', 'synchro réussie : erreur de renouvellement effacée');
+  setMeta('renew_token', '');
+});

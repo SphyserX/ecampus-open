@@ -7,6 +7,9 @@
   let busy = $state(false);
   let error = $state('');
   const on = $derived(!!app.data?.setup?.scodoc);
+  const from = $derived(app.data?.setup?.notesFrom ?? null);
+  const renewOn = $derived(!!app.data?.setup?.renew?.on);
+  let notice = $state('');
 
   async function send(init) {
     if (busy) return;
@@ -15,8 +18,12 @@
       const r = await fetch('/api/settings/scodoc', init);
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { error = j.error ?? `Échec (${r.status})`; return; }
-      username = ''; ui.notes = false; ui.rev++; loadOverview();
-    } catch { error = 'Serveur injoignable.'; } finally { busy = false; password = ''; }
+      username = ''; password = '';
+      loadOverview();
+      // Les notes restent actives si les identifiants sont dans la configuration du serveur : on le dit au lieu de fermer la feuille.
+      if (j.stillOn) { notice = 'Les notes restent actives : leurs identifiants sont dans la configuration du serveur (UVSQ_USER, UVSQ_PASSWORD_B64). Retire-les de là pour les arrêter.'; return; }
+      ui.notes = false; ui.rev++;
+    } catch { error = 'Serveur injoignable.'; } finally { busy = false; }
   }
   const connect = (e) => { e.preventDefault(); if (username.trim() && password) send({ method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) }); };
 </script>
@@ -30,5 +37,10 @@
     {#if error}<p class="banner err flush" role="alert">{error}</p>{/if}
     <button class="btn pri block" disabled={busy || !username.trim() || !password}>{on ? 'Remplacer mes identifiants' : 'Activer les notes'}</button>
   </form>
-  {#if on}<button class="btn block" style="margin-top:10px" disabled={busy} onclick={() => send({ method: 'DELETE' })}>Oublier mes identifiants</button>{/if}
+  {#if on && from === 'env'}
+    <p class="banner flush">Les identifiants des notes viennent de la configuration de ton serveur (UVSQ_USER, UVSQ_PASSWORD_B64) : l'appli ne peut pas les effacer. Pour arrêter les notes, retire-les de la configuration.</p>
+  {:else if on}
+    <button class="btn block" style="margin-top:10px" disabled={busy} onclick={() => send({ method: 'DELETE' })}>{renewOn ? 'Désactiver les notes (les identifiants restent pour le renouvellement du token)' : 'Désactiver les notes et oublier mes identifiants'}</button>
+  {/if}
+  {#if notice}<p class="banner flush" role="status">{notice}</p>{/if}
 </Sheet>

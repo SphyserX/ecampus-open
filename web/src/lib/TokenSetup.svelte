@@ -31,7 +31,7 @@
       if (!r.ok) { fail(j.error ?? `Échec (${r.status})`); return; }
       username = ''; password = ''; manual = ''; keep = false; ui.token = false;
       startSync();
-    } catch { fail('Serveur injoignable.'); } finally { busy = false; password = ''; }
+    } catch { fail('Serveur injoignable.'); } finally { busy = false; }
   }
   const auto = (e) => { e.preventDefault(); if (username.trim() && password) send('/api/token/login', { username, password, keep }, 'auto'); };
   const byHand = (e) => { e.preventDefault(); if (manual.trim()) send('/api/token', { value: manual }, 'manual'); };

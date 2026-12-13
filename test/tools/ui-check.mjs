@@ -52,7 +52,7 @@ await step('connexion automatique : mauvais mot de passe refusé, bon identifian
   await page.click('dialog[open] button:has-text("Me connecter")');
   await page.waitForSelector('dialog[open] .banner.err[role=alert]');
   assert.match(await page.textContent('dialog[open] .banner.err[role=alert]'), /refusé/);
-  assert.equal(await page.inputValue('dialog[open] input[placeholder="Mot de passe"]'), '', 'le champ mot de passe est vidé après un envoi');
+  assert.equal(await page.inputValue('dialog[open] input[placeholder="Mot de passe"]'), 'mauvais', 'après un échec le mot de passe reste saisi (pour corriger une faute de frappe)');
   await page.fill('dialog[open] input[placeholder="Mot de passe"]', 'mot-de-passe-fictif');
   await page.click('dialog[open] button:has-text("Me connecter")');
   await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 15000 }).catch(() => {});
@@ -166,7 +166,7 @@ await step('notes : activées avec identifiant et mot de passe, puis oubliées',
   await openSettings();
   await page.waitForFunction(() => /Bulletin activé/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
   await page.click('dialog[open] .setrow:has-text("Notes") button');
-  await page.click('dialog[open] button:has-text("Oublier mes identifiants")');
+  await page.click('dialog[open] button:has-text("Désactiver les notes et oublier mes identifiants")');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
 });
 await step('réglages : rappels des devoirs et des DS, choix conservés après rechargement', async () => {

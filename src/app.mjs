@@ -10,7 +10,7 @@ import { isMine, myGroups } from './groups.mjs';
 import { courseLabel, defaultName, hasAlias } from './names.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal } from './ical.mjs';
 import { tokenFromCredentials, SsoError, SsoRefusedError } from './sso.mjs';
-import { latestBulletin, scodocStatus, saveCredentials, clearCredentials, disableNotes, hasStoredCredentials, notesEnabled, storedCredentials, query as scodocQuery, AuthError as ScodocAuthError } from './scodoc.mjs';
+import { latestBulletin, scodocStatus, saveCredentials, clearCredentials, disableNotes, hasStoredCredentials, notesEnabled, storedCredentials, query as scodocQuery, CredentialsRefused, notesSource } from './scodoc.mjs';
 import { renewEnabled, renewState } from './renew.mjs';
 import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscription, subscriptionCount, pushAll, pushOne } from './notify.mjs';
 import { extractToken } from './token.mjs';
@@ -99,6 +99,7 @@ export function createApp() {
     setMeta('ecampus_token', token);
     setMeta('token_alert', '0');
     setMeta('sync_error', '');
+    setMeta('renew_error', '');
     if (startSync('token')) rt.kick();
     return c.json({ ok: true, site: info.sitename ?? null });
   }
@@ -195,7 +196,8 @@ export function createApp() {
     try {
       await scodocQuery('semestresEtudiant', {}, { user, password });
     } catch (e) {
-      if (e instanceof ScodocAuthError) { recordFailure(nowSec(), 'scodoc_fail'); return err(c, 400, 'Identifiant ou mot de passe refusé.'); }
+      // Seul un vrai refus du CAS compte dans le blocage ; une page de maintenance ou d'erreur est un problème passager.
+      if (e instanceof CredentialsRefused) { recordFailure(nowSec(), 'scodoc_fail'); return err(c, 400, 'Identifiant ou mot de passe refusé.'); }
       return err(c, 502, 'Le site des bulletins ne répond pas pour le moment. Réessaie plus tard.');
     }
     clearFailures('scodoc_fail');
@@ -205,7 +207,13 @@ export function createApp() {
     return c.json({ ok: true });
   });
   // Désactive les notes ; les identifiants ne restent que si le renouvellement automatique du token en a besoin.
-  app.delete('/api/settings/scodoc', (c) => { disableNotes(); if (!renewEnabled()) clearCredentials(); return c.json({ ok: true }); });
+  app.delete('/api/settings/scodoc', (c) => {
+    disableNotes();
+    if (!renewEnabled()) clearCredentials();
+    // On dit ce qui reste : les notes restent actives si les identifiants sont dans la configuration du serveur, et les identifiants
+    // gardés servent encore au renouvellement du token s'il est actif.
+    return c.json({ ok: true, stillOn: notesEnabled(), keptForRenew: renewEnabled() && hasStoredCredentials() });
+  });
 
   // ---- Données ----
   app.get('/api/overview', (c) => {
@@ -217,7 +225,7 @@ export function createApp() {
     const courses = rt.db.prepare('SELECT id, fullname, shortname FROM courses ORDER BY fullname').all().map((x) => ({ ...x, name: courseLabel(x.id, x.fullname) }));
     return c.json({
       now,
-      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, renew: { ...renewState(), stored: hasStoredCredentials() }, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
+      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, notesFrom: notesSource(), renew: { ...renewState(), stored: hasStoredCredentials() }, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
       sync: { ...lastSync(), running: isSyncing(), everyMinutes: syncMinutes() },
       courses,
       assignments: rows.map((r) => ({

@@ -18,8 +18,8 @@
       const r = await fetch('/api/settings/renew', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { error = j.error ?? `Échec (${r.status})`; if (payload.enabled && !payload.username) retype = true; return; }
-      username = ''; retype = false; ui.renew = false; loadOverview();
-    } catch { error = 'Serveur injoignable.'; } finally { busy = false; password = ''; }
+      username = ''; password = ''; retype = false; ui.renew = false; loadOverview();
+    } catch { error = 'Serveur injoignable.'; } finally { busy = false; }
   }
   const activate = (e) => { e.preventDefault(); if (username.trim() && password) send({ enabled: true, username, password }); };
 </script>

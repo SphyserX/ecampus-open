@@ -8,12 +8,18 @@ const MAX_BYTES = 5 * 1024 * 1024;
 export function privateAddress(ip) {
   const v4 = String(ip).match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+    const [a, b, c] = [Number(v4[1]), Number(v4[2]), Number(v4[3])];
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) // 198.18.0.0/15 : bancs d'essai
+      || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113) // réservées et documentation
+      || a >= 224;
   }
   const host = String(ip).toLowerCase();
-  if (host.includes(':')) return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^::ffff:/.test(host);
-  return false;
+  if (!host.includes(':')) return false;
+  return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^::ffff:/.test(host)
+    || /^64:ff9b:/.test(host) // NAT64
+    || /^2002:/.test(host) // 6to4
+    || /^2001:(0{1,4})?:/.test(host); // Teredo (2001::/32)
 }
 
 // Adresse du réseau local, d'un hôte interne ou d'une machine locale : refusée, pour que le lien iCal ne serve pas à sonder le réseau de
@@ -119,7 +125,7 @@ export const normalizeIcalUrl = (raw) => String(raw ?? '').trim().replace(/^["'<
 export async function checkIcal(url) {
   let text;
   try { text = await download(url); } catch (e) {
-    throw new Error(`${e.message}. Vérifie le lien en l'ouvrant dans un navigateur : il doit télécharger un fichier calendrier.`);
+    throw new Error(`${e.message.replace(/[.\s]+$/, '')}. Vérifie le lien en l'ouvrant dans un navigateur : il doit télécharger un fichier calendrier.`);
   }
   if (!/BEGIN:VCALENDAR/.test(text)) throw new Error("Ce lien ne renvoie pas un calendrier iCal (c'est une page web ?). Copie le lien d'abonnement, qui se termine souvent par .ics.");
   return text;

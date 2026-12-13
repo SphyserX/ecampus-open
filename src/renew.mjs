@@ -6,7 +6,7 @@ import { call } from './moodle.mjs';
 import { tokenFromCredentials, SsoError, SsoRefusedError } from './sso.mjs';
 import { storedCredentials } from './scodoc.mjs';
 
-const RETRY_AFTER = 3600; // après un échec, pas de nouvel essai avant une heure (évite de verrouiller le compte)
+const RETRY_AFTER = 600; // après un échec passager, pas de nouvel essai avant dix minutes (un refus d'identifiants désactive tout, lui)
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 export const renewEnabled = () => getMeta('renew_token') === '1';

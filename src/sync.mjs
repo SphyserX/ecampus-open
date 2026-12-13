@@ -13,6 +13,8 @@ import { renewEnabled, renewToken } from './renew.mjs';
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
 const COST = { scodoc: 14, base: 2 };
+// Appels d'une reconnexion complète (page de connexion, serveur d'identité, CAS, consentement, passerelle, retour du token, vérification).
+const RENEW_COST = 20;
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 export const decode = (s) => (s ?? '')
@@ -232,6 +234,7 @@ const TASKS = {
   async finish(st) {
     setMeta('sync_finished', nowSec());
     setMeta('sync_error', '');
+    setMeta('renew_error', ''); // la synchro a abouti : une erreur de renouvellement passée n'a plus lieu d'être affichée
     clearTokenAlert();
     endSync(st);
     await runNotifications().catch(() => {});
@@ -273,6 +276,8 @@ async function runSteps(st, { budget = Infinity } = {}) {
       let reason = null;
       // Token refusé : si le renouvellement automatique est activé, on se reconnecte une fois puis on refait la tâche.
       if (e.errorcode === 'invalidtoken' && !st.renewTried && renewEnabled()) {
+        // Tranche déjà entamée : la reconnexion dépasserait le plafond d'appels. On reporte la tâche à la tranche suivante, sans rien marquer.
+        if (used > 0 && used + RENEW_COST > budget) { st.queue.unshift(task); saveState(st); return { done: false }; }
         st.renewTried = true;
         const r = await renewToken();
         if (r.ok) { st.queue.unshift(task); saveState(st); continue; }

@@ -97,7 +97,8 @@ export async function tokenFromCredentials({ username, password }) {
   let page = await s.follow(launch, {}, { stopAt: isApp });
   if (!page.stopped) {
     // Page de connexion d'eCampus : on choisit l'établissement (réglable : SSO_IDP, expression régulière sur le nom).
-    const want = new RegExp(rt.env.SSO_IDP || 'Versailles|UVSQ', 'i');
+    let want;
+    try { want = new RegExp(rt.env.SSO_IDP || 'Versailles|UVSQ', 'i'); } catch { throw new SsoError('Le réglage SSO_IDP n’est pas une expression régulière valide.'); }
     const links = idpLinks(page.text, page.url);
     const link = links.find((l) => want.test(l.name));
     if (!link) throw new SsoError(links.length

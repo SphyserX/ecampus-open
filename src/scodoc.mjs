@@ -18,6 +18,8 @@ const hasEnvCredentials = () => !!(rt.env.UVSQ_USER && rt.env.UVSQ_PASSWORD_B64)
 // Les notes sont actives si des identifiants sont gardés et que l'utilisateur ne les a pas désactivées (notes_on vide).
 export const notesEnabled = () => (hasStoredCredentials() && getMeta('notes_on') !== '') || hasEnvCredentials();
 export const hasCredentials = notesEnabled;
+// D'où viennent les identifiants des notes : « app » (saisis dans l'appli), « env » (configuration du serveur) ou null.
+export const notesSource = () => (hasStoredCredentials() && getMeta('notes_on') !== '' ? 'app' : hasEnvCredentials() ? 'env' : null);
 export async function storedCredentials() {
   if (!hasStoredCredentials()) return null;
   return { user: getMeta('scodoc_user'), password: await decryptSecret(getMeta('scodoc_pass')) };
