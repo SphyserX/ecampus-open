@@ -198,7 +198,7 @@ Le token expire un jour. Par défaut, l'appli te le signale (bandeau, notificati
 - **à la connexion** : coche « Renouveler mon token automatiquement » sous les champs ;
 - **plus tard** : Réglages, Renouvellement du token, Activer.
 
-Dans ce cas, ton identifiant et ton mot de passe sont **gardés chiffrés sur ton serveur** (AES-256-GCM, clé dérivée de `APP_PASSWORD`). Quand eCampus refuse le token, l'appli rejoue la connexion, enregistre le nouveau token et reprend la synchro, sans notification. Si les identifiants sont refusés un jour (mot de passe changé), le renouvellement **se désactive de lui-même** et tu reçois la notification « token expiré » ; après un échec, aucun nouvel essai pendant une heure, pour ne pas verrouiller ton compte.
+Dans ce cas, ton identifiant et ton mot de passe sont **gardés chiffrés sur ton serveur** (AES-256-GCM, clé dérivée de `APP_PASSWORD` par PBKDF2, 600 000 itérations, sel propre à chaque secret). Quand eCampus refuse le token, l'appli rejoue la connexion, enregistre le nouveau token et reprend la synchro, sans notification. Si les identifiants sont refusés un jour (mot de passe changé), le renouvellement **se désactive de lui-même** et tu reçois la notification « token expiré » ; après un échec, aucun nouvel essai pendant une heure, pour ne pas verrouiller ton compte.
 
 - Ces identifiants sont ceux qui servent aussi aux [notes](#notes-bulletin) : si tu as activé les notes, activer le renouvellement **ne stocke rien de plus**. Chacune des deux options s'éteint sans effacer l'autre ; les identifiants ne sont effacés que quand plus rien ne les utilise.
 - Désactivé par défaut. **Ce mot de passe ouvre tout ton compte universitaire** : c'est un choix de confort contre un risque réel. Active la double authentification sur ton compte Cloudflare (ou protège ton serveur) si tu le coches.
@@ -236,7 +236,7 @@ L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes pa
 **Activation** : Réglages, Notes, Activer. Entre l'identifiant et le mot de passe de ton établissement (les mêmes que pour eCampus). Ils sont **vérifiés** auprès du site des bulletins, puis **gardés chiffrés** sur ton serveur : contrairement à la connexion à eCampus, le mot de passe est nécessaire à chaque synchro, parce que le site des bulletins ne donne pas de clé durable. « Oublier mes identifiants » les efface, ainsi que les notes enregistrées.
 
 - **Ce mot de passe ouvre tout ton compte universitaire.** N'active les notes que si tu en as besoin.
-- Le chiffrement (AES-256-GCM) utilise une clé dérivée de `APP_PASSWORD`, qui n'est pas dans la base : une copie de la base seule ne livre pas le mot de passe. Si tu changes `APP_PASSWORD`, ressaisis tes identifiants pour les notes. Sans `APP_PASSWORD` (usage local), la clé est gardée dans la base : protection plus faible.
+- Le chiffrement (AES-256-GCM) utilise une clé dérivée de `APP_PASSWORD` (PBKDF2, 600 000 itérations, sel propre à chaque secret), qui n'est pas dans la base : une copie de la base seule ne livre pas le mot de passe, **à condition que `APP_PASSWORD` soit long** (12 caractères au moins) : un mot de passe d'appli court pourrait être retrouvé par force brute à partir d'une copie de la base. Si tu changes `APP_PASSWORD`, ressaisis tes identifiants pour les notes. Sans `APP_PASSWORD` (usage local), la clé est gardée dans la base : protection plus faible.
 - Le site des bulletins par défaut est celui de l'IUT de Vélizy (`https://bulletins.iut-velizy.uvsq.fr`). Pour un autre IUT, définis `SCODOC_URL`, si son ScoDoc utilise la même passerelle et un CAS compatible (non testé).
 - Testé avec un vrai compte de l'IUT de Vélizy depuis un Worker Cloudflare gratuit : le bulletin se synchronise.
 - Alternative par configuration : `UVSQ_USER` et `UVSQ_PASSWORD_B64` (mot de passe encodé en base64). macOS et Linux : `printf '%s' 'mon mot de passe' | base64`. PowerShell : `[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('mon mot de passe'))`. Sur Cloudflare, ce sont des **secrets** (`npx wrangler secret put UVSQ_PASSWORD_B64`). Les identifiants saisis dans l'appli l'emportent.
@@ -366,12 +366,13 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 | Mot de passe de l'appli (`APP_PASSWORD`) | secret Cloudflare, ou `.env` | jamais dans la base ; les sessions sont des cookies signés (HttpOnly, SameSite) |
 | Token eCampus | base de ton installation | jamais renvoyé au navigateur ni écrit dans les journaux |
 | Identifiant et mot de passe de la connexion automatique | nulle part, sauf case « Renouveler mon token automatiquement » cochée | utilisés une fois, en mémoire |
-| Identifiants des notes et du renouvellement du token (facultatifs) | base de ton installation | mot de passe chiffré (AES-256-GCM), clé dérivée de `APP_PASSWORD` |
+| Identifiants des notes et du renouvellement du token (facultatifs) | base de ton installation | mot de passe chiffré (AES-256-GCM), clé dérivée de `APP_PASSWORD` (PBKDF2) : prends un mot de passe d'appli long |
 | Lien iCal | base de ton installation | en clair, traité comme un secret léger |
 | Devoirs, cours, annonces, notes perso | base de ton installation | copie locale d'eCampus |
 
 - Cinq échecs de connexion bloquent les essais pendant dix minutes (donc quelqu'un qui connaît l'adresse peut te bloquer l'accès dix minutes, sans jamais entrer). Déconnexion : efface aussi les copies locales du navigateur.
 - Les requêtes d'écriture venues d'un autre site sont refusées.
+- Le lien iCal est contrôlé : adresses `https://` seulement, redirections vérifiées une à une, et noms ou adresses du réseau local refusés (sur Docker, aussi les noms qui se résolvent vers une adresse privée). Ce contrôle est un garde-fou, pas un pare-feu : un nom qui changerait de réponse au dernier moment pourrait lui échapper.
 - Les fichiers de cours passent par l'appli (le token reste côté serveur) ; les types actifs (HTML, SVG…) sont forcés en téléchargement.
 - Les dépôts de fichiers relisent l'état réel d'eCampus avant d'écrire, demandent confirmation et vérifient le résultat ; rien n'est envoyé automatiquement.
 - Aucune donnée n'est envoyée à l'auteur du projet ni à un tiers, hormis eCampus, ton lien iCal, le site des bulletins, et le service de notification de ton navigateur.

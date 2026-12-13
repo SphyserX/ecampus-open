@@ -12,7 +12,8 @@ let failed = 0;
 const step = async (n, fn) => { try { await fn(); console.log(`ok   ${n}`); } catch (e) { failed++; console.log(`FAIL ${n}\n     ${e.message.split('\n').slice(0, 3).join(' | ')}`); } };
 
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
-const ctx = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 800 }, deviceScaleFactor: 2 });
+// Service worker bloqué : il traite lui-même les requêtes d'API, que Playwright ne pourrait alors pas intercepter.
+const ctx = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 800 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
 const page = await ctx.newPage();
 page.setDefaultTimeout(8000);
 
@@ -97,6 +98,31 @@ await step('renouvellement du token : activation depuis les réglages (vérifié
   await page.waitForFunction(() => /Désactivé/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
+});
+await step('renouvellement : identifiants gardés mais illisibles, le formulaire de ressaisie apparaît', async () => {
+  // Simulation : l'appli croit avoir des identifiants gardés, et le serveur répond qu'ils sont illisibles.
+  await page.route('**/api/overview', async (route) => { const r = await route.fetch(); const j = await r.json(); j.setup.renew = { on: false, last: null, error: null, stored: true }; await route.fulfill({ response: r, json: j }); });
+  await page.route('**/api/settings/renew', (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ status: 400, json: { error: 'Identifiant et mot de passe requis (ceux qui étaient gardés sont illisibles : ressaisis-les).' } })
+    : route.continue()));
+  try {
+    // On attend la réponse (modifiée) de l'aperçu : sinon la feuille s'ouvre sur la copie locale d'avant.
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/api/overview') && r.ok()), page.reload({ waitUntil: 'load' })]);
+    await page.waitForSelector('[aria-label*="églages"]');
+    await openSettings();
+    await page.click('dialog[open] .setrow:has-text("Renouvellement") button');
+    await page.waitForSelector('dialog[open] button:has-text("Activer le renouvellement automatique")');
+    assert.match(await page.textContent('dialog[open]'), /déjà gardés pour les notes/);
+    assert.equal(await page.locator('dialog[open] input[placeholder="Identifiant"]').count(), 0, 'pas de formulaire tant que rien n’a échoué');
+    await page.click('dialog[open] button:has-text("Activer le renouvellement automatique")');
+    await page.waitForSelector('dialog[open] .banner.err[role=alert]');
+    await page.waitForSelector('dialog[open] input[placeholder="Identifiant"]');
+    assert.match(await page.textContent('dialog[open]'), /illisibles/);
+  } finally {
+    await page.unroute('**/api/overview'); await page.unroute('**/api/settings/renew');
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('[aria-label*="églages"]');
+  }
 });
 await step('emploi du temps : lien refusé s’il n’est pas un calendrier, webcals:// accepté, lien enregistré', async () => {
   await openSettings();

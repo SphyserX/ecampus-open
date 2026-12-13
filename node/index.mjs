@@ -10,6 +10,7 @@ import { createApp } from '../src/app.mjs';
 import { stepSync, tick } from '../src/sync.mjs';
 import { openDb } from './db.mjs';
 import { fetchWithCa } from './tls.mjs';
+import { lookup } from 'node:dns/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -39,6 +40,7 @@ initRuntime({
   env, db,
   kick: () => { stepSync().catch((e) => console.warn(`synchro : ${e.message}`)); },
   fetchExtra: pems.length ? fetchWithCa(pems) : null,
+  resolveHost: async (host) => (await lookup(host, { all: true })).map((a) => a.address),
   requireAuth: false,
 });
 

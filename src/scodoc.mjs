@@ -4,6 +4,7 @@ import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { courseLabel } from './names.mjs';
 import { createSession } from './http-session.mjs';
+import { formsOf } from './sso.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
 
 const BASE = () => String(rt.env.SCODOC_URL || 'https://bulletins.iut-velizy.uvsq.fr').replace(/\/$/, '');
@@ -29,16 +30,17 @@ export async function credentials() {
 export async function saveCredentials(user, password) {
   setMeta('scodoc_user', user);
   setMeta('scodoc_pass', await encryptSecret(password));
+  setMeta('scodoc_blocked', ''); // identifiants saisis (et vérifiés par l'appelant) : on réessaie, même s'ils sont identiques aux précédents
   session = null;
 }
 // Efface seulement l'identifiant et le mot de passe.
 export function clearCredentials() {
-  setMeta('scodoc_user', ''); setMeta('scodoc_pass', '');
+  setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_blocked', '');
   session = null;
 }
 // Désactive les notes : efface le bulletin enregistré (les identifiants restent s'ils servent encore au renouvellement du token).
 export function disableNotes() {
-  setMeta('notes_on', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', '');
+  setMeta('notes_on', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', ''); setMeta('scodoc_blocked', '');
   rt.db.exec('DELETE FROM scodoc');
   session = null;
 }
@@ -61,7 +63,8 @@ async function login(creds) {
   const body = new URLSearchParams({ username: creds.user, password: creds.password, execution, _eventId: 'submit', geolocation: '' }).toString();
   const res = await s.request(loginUrl, { method: 'POST', body });
   if (!res.location || !/ticket=/.test(res.location)) {
-    if (/password|mot de passe|invalid|incorrect|erron/i.test(res.text)) throw new CredentialsRefused('identifiants UVSQ refusés');
+    // Refus seulement si le CAS renvoie son formulaire de connexion : une page de maintenance ou d'erreur n'en est pas un.
+    if (formsOf(res.text).some((f) => 'execution' in f.fields && 'password' in f.fields)) throw new CredentialsRefused('identifiants UVSQ refusés');
     throw new AuthError(`ScoDoc : connexion CAS refusée (HTTP ${res.status})`);
   }
   await s.follow(res.location);
@@ -103,10 +106,15 @@ async function fingerprint({ user, password }) {
 export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
   if (!notesEnabled()) return { skipped: true };
   // Un refus bloque les nouvelles tentatives tant que les identifiants ne changent pas (empreinte, jamais le mot de passe).
-  const creds = await credentials();
-  const print = creds ? await fingerprint(creds) : '';
-  if (print && getMeta('scodoc_blocked') === print) return { skipped: true, blocked: true };
+  let print = '';
   try {
+    let creds;
+    try { creds = await credentials(); } catch {
+      setMeta('scodoc_error', 'Identifiants illisibles (le mot de passe de l’appli a changé ?) : ressaisis-les dans Réglages, Notes.');
+      throw new Error('identifiants illisibles');
+    }
+    print = creds ? await fingerprint(creds) : '';
+    if (print && getMeta('scodoc_blocked') === print) return { skipped: true, blocked: true };
     const sems = await query('semestresEtudiant');
     const list = Array.isArray(sems) ? sems : [];
     const put = rt.db.prepare('INSERT INTO scodoc(semestre,json,synced_at) VALUES(?,?,?) ON CONFLICT(semestre) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at');
@@ -125,7 +133,7 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     if (e instanceof CredentialsRefused) {
       if (print) setMeta('scodoc_blocked', print);
       setMeta('scodoc_error', 'Identifiant ou mot de passe refusé : ressaisis-les dans Réglages, Notes.');
-    } else setMeta('scodoc_error', e.message);
+    } else if (e.message !== 'identifiants illisibles') setMeta('scodoc_error', e.message);
     throw e;
   }
 }

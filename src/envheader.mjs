@@ -21,6 +21,6 @@ export function decodeEnv(raw) {
 
 // Met `target` à l'image de `fresh` (clés supprimées comprises), en place : d'autres modules en gardent la référence.
 export function syncEnv(target, fresh) {
-  for (const k of Object.keys(target)) if (!(k in fresh)) delete target[k];
+  for (const k of Object.keys(target)) if (typeof target[k] === 'string' && !(k in fresh)) delete target[k];
   for (const [k, v] of Object.entries(fresh)) if (typeof v === 'string') target[k] = v;
 }

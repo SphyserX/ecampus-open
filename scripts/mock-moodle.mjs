@@ -73,6 +73,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
         <input type="hidden" name="execution" value="e1s1"><input type="hidden" name="_eventId" value="submit"><input type="hidden" name="geolocation" value=""></form>`);
       if (request.method !== 'POST') return form();
       const f = new URLSearchParams(await request.text());
+      if (f.get('password') === 'maintenance') return page('<h1>Maintenance</h1><p>Requête invalid pour le moment, réessayez plus tard.</p>', 503);
       const service = url.searchParams.get('service') ?? '';
       return f.get('username') === 'etudiant' && f.get('password') === 'mot-de-passe-fictif' && f.get('execution') === 'e1s1'
         ? (service.startsWith(`${origin}/scodoc`) ? go(`${service}?ticket=ST-2`)

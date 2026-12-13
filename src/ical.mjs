@@ -4,23 +4,39 @@ import { getMeta, setMeta } from './db.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-// Adresse du réseau local, d'un hôte interne ou d'une machine locale : refusée, pour que le lien iCal ne serve pas à sonder
-// le réseau de l'hébergeur. Le contrôle porte sur le nom écrit dans l'adresse (pas sur la résolution DNS). Les tests, via
-// ALLOW_LOCAL_HTTP, n'ont le droit qu'à 127.0.0.1 et localhost.
-export function internalHostError(u) {
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (rt.env.ALLOW_LOCAL_HTTP === '1' && (host === '127.0.0.1' || host === 'localhost')) return null;
-  const bad = () => 'Adresse refusée : elle pointe vers le réseau local ou un hôte interne.';
-  if (host === 'localhost' || !host.includes('.') && !host.includes(':') || /\.(local|localhost|localdomain|internal|lan|home|corp|intranet)$/.test(host)) return bad();
-  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+// Adresse IP privée, locale ou réservée (IPv4 et IPv6).
+export function privateAddress(ip) {
+  const v4 = String(ip).match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224) return bad();
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
   }
-  if (host.includes(':')) {
-    if (host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^::ffff:/.test(host)) return bad();
-  }
-  return null;
+  const host = String(ip).toLowerCase();
+  if (host.includes(':')) return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^::ffff:/.test(host);
+  return false;
+}
+
+// Adresse du réseau local, d'un hôte interne ou d'une machine locale : refusée, pour que le lien iCal ne serve pas à sonder le réseau de
+// l'hébergeur. Ici le contrôle porte sur le nom écrit dans l'adresse (point final retiré) ; download() contrôle aussi les adresses vers
+// lesquelles le nom se résout quand l'environnement sait le faire (Node, Docker). Sur Cloudflare Workers le réseau de l'hébergeur n'est de
+// toute façon pas joignable. ALLOW_LOCAL_HTTP est réservé aux tests : il autorise 127.0.0.1 et localhost, rien d'autre.
+export function internalHostError(u) {
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
+  if (rt.env.ALLOW_LOCAL_HTTP === '1' && (host === '127.0.0.1' || host === 'localhost')) return null;
+  const bad = 'Adresse refusée : elle pointe vers le réseau local ou un hôte interne.';
+  if (host === 'localhost' || (!host.includes('.') && !host.includes(':')) || /\.(local|localhost|localdomain|internal|lan|home|corp|intranet)$/.test(host)) return bad;
+  return privateAddress(host) ? bad : null;
+}
+
+// Contrôle des adresses vers lesquelles un nom se résout (une seule adresse privée suffit à refuser). Il reste théoriquement possible
+// qu'un nom change de réponse entre ce contrôle et la connexion (DNS rebinding) : la protection est celle d'un garde-fou, pas d'un pare-feu.
+async function resolvedAddressError(u) {
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
+  if (!rt.resolveHost || /^[\d.]+$/.test(host) || host.includes(':')) return null;
+  if (rt.env.ALLOW_LOCAL_HTTP === '1' && host === 'localhost') return null;
+  let addresses = [];
+  try { addresses = await rt.resolveHost(host); } catch { return null; } // introuvable : la connexion échouera d'elle-même
+  return addresses.some(privateAddress) ? 'Adresse refusée : elle pointe vers le réseau local ou un hôte interne.' : null;
 }
 
 // Télécharge le calendrier. Les redirections sont suivies à la main (4 au plus), chaque étape étant contrôlée comme l'adresse de départ :
@@ -29,7 +45,7 @@ export function internalHostError(u) {
 export async function download(url) {
   let target = new URL(url);
   for (let hop = 0; ; hop++) {
-    const refused = internalHostError(target);
+    const refused = internalHostError(target) ?? await resolvedAddressError(target);
     if (refused) throw new Error(refused);
     let res;
     try { res = await (rt.fetchExtra ?? fetch)(target.href, { redirect: 'manual', signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Error(`iCal : ${e.code || e.cause?.code || e.name}`); }

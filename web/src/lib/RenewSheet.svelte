@@ -6,6 +6,8 @@
   let password = $state('');
   let busy = $state(false);
   let error = $state('');
+  // Identifiants gardés mais refusés ou illisibles (mot de passe de l'appli changé) : on montre le formulaire pour les ressaisir.
+  let retype = $state(false);
   const renew = $derived(app.data?.setup?.renew ?? { on: false, stored: false });
   const notesOn = $derived(!!app.data?.setup?.scodoc);
 
@@ -15,8 +17,8 @@
     try {
       const r = await fetch('/api/settings/renew', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { error = j.error ?? `Échec (${r.status})`; return; }
-      username = ''; ui.renew = false; loadOverview();
+      if (!r.ok) { error = j.error ?? `Échec (${r.status})`; if (payload.enabled && !payload.username) retype = true; return; }
+      username = ''; retype = false; ui.renew = false; loadOverview();
     } catch { error = 'Serveur injoignable.'; } finally { busy = false; password = ''; }
   }
   const activate = (e) => { e.preventDefault(); if (username.trim() && password) send({ enabled: true, username, password }); };
@@ -28,7 +30,7 @@
   {#if renew.on}
     <p class="hint-p">{renew.last ? 'Actif. Dernier renouvellement automatique réussi.' : 'Actif. Aucun renouvellement n\'a encore été nécessaire.'}{notesOn ? ' Les mêmes identifiants servent aux notes.' : ''}</p>
     <button class="btn block" disabled={busy} onclick={() => send({ enabled: false })}>{notesOn ? 'Désactiver (les identifiants restent pour les notes)' : 'Désactiver et effacer mes identifiants'}</button>
-  {:else if renew.stored}
+  {:else if renew.stored && !retype}
     <p class="hint-p">Tes identifiants sont déjà gardés pour les notes : activer le renouvellement <b>ne stocke rien de plus</b>.</p>
     <button class="btn pri block" disabled={busy} onclick={() => send({ enabled: true })}>Activer le renouvellement automatique</button>
   {:else}

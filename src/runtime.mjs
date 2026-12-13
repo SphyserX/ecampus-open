@@ -7,6 +7,8 @@ export const rt = {
   kick: () => {},
   // fetch avec autorités de certification supplémentaires (Node seulement), pour l'emploi du temps et ScoDoc.
   fetchExtra: null,
+  // Résolution d'un nom en adresses IP (Node seulement) : sert à refuser un lien iCal dont le nom pointe vers le réseau local.
+  resolveHost: null,
   // Les Workers sont publics : le mot de passe est obligatoire.
   requireAuth: false,
   // Nombre d'appels sortants faits depuis le démarrage (sert à découper la synchro).
