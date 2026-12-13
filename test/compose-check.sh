@@ -14,6 +14,7 @@ ok() { N=$((N + 1)); echo "ok   $*"; }
 fail() {
   echo "ÉCHEC : $*"
   echo "-- appels reçus par le faux eCampus : $(curl -s -m 5 http://127.0.0.1:8788/__stats)"
+  echo "-- faux eCampus vivant : $(kill -0 "$MOCK_PID" 2>/dev/null && echo oui || echo NON) ; journal :"; tail -15 "$WORK/mock.log" 2>/dev/null
   echo "-- depuis le conteneur : $($P exec -T ecampus node -e 'const t=Date.now();fetch(process.env.ECAMPUS_URL+"/__stats").then(r=>r.text()).then(x=>console.log(x,Date.now()-t,"ms")).catch(e=>console.log("ERREUR",e.cause?.code||e.message))' </dev/null 2>&1 | head -2)"
   echo "-- journal du conteneur :"; $P logs --no-color 2>&1 | tail -30
   exit 1
