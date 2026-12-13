@@ -46,7 +46,7 @@ const pushServer = createServer((req, res) => {
   req.on('end', () => { pushes.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); });
 }).listen(PUSH_PORT, '127.0.0.1');
 
-writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nPAUSE_MS=0\nALLOW_INSECURE_PUSH=1\n`);
+writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nPAUSE_MS=0\nALLOW_INSECURE_PUSH=1\nSCODOC_URL=${MOCK}/scodoc\n`);
 spawnLogged('node', ['scripts/mock-moodle.mjs'], { env: { ...process.env, MOCK_PORT: '8798', MOCK_COURSES: '15', MOCK_ASSIGN: '3' } });
 const wr = spawnLogged('npx', ['wrangler', 'dev', '--port', '8797', '--test-scheduled', '--persist-to', join(tmp, 'state'), '--env-file', join(tmp, '.dev.vars')]);
 
@@ -85,6 +85,35 @@ try {
     assert.equal(r.status, 200);
     const text = await (await api('/api/overview')).text();
     assert.equal(text.includes(MOCK_TOKEN), false);
+  });
+
+  await step('connexion automatique (SAML + CAS joués sous workerd), mot de passe jamais renvoyé', async () => {
+    const bad = await jpost('/api/token/login', { username: 'etudiant', password: 'mauvais' });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /refusé/);
+    const r = await jpost('/api/token/login', { username: 'etudiant', password: 'mot-de-passe-fictif' });
+    const text = await r.text();
+    assert.equal(r.status, 200, text);
+    assert.equal(text.includes('mot-de-passe-fictif'), false);
+    assert.equal(JSON.parse(text).site, 'Faux eCampus');
+  });
+
+  await step('lien iCal et notes (identifiants chiffrés) enregistrés depuis l’appli', async () => {
+    assert.equal((await jpost('/api/settings/ical', { url: 'http://exemple.test/x.ics' }, 'PUT')).status, 400);
+    assert.equal((await jpost('/api/settings/ical', { url: 'https://exemple.test/x.ics' }, 'PUT')).status, 200);
+    assert.equal((await (await api('/api/overview')).json()).setup.ical, true);
+    assert.equal((await jpost('/api/settings/ical', { url: '' }, 'PUT')).status, 200);
+    assert.equal((await jpost('/api/settings/scodoc', { username: 'etudiant', password: 'mauvais' }, 'PUT')).status, 400);
+    assert.equal((await jpost('/api/settings/scodoc', { username: 'etudiant', password: 'mot-de-passe-fictif' }, 'PUT')).status, 200);
+    const g = await until(async () => {
+      const o = await (await api('/api/overview')).json();
+      if (o.sync.running) return null;
+      const r = await (await api('/api/grades')).json();
+      return r.bulletin ? r : null;
+    }, 60000, 'notes synchronisées');
+    assert.equal(g.bulletin.moyenne, 13.5);
+    assert.equal((await api('/api/settings/scodoc', { method: 'DELETE' })).status, 200);
+    assert.equal((await (await api('/api/grades')).json()).bulletin, null);
   });
 
   await step('synchro en plusieurs invocations (alarmes), données complètes', async () => {

@@ -2,40 +2,67 @@
 
 **Tous tes rendus eCampus au même endroit, avec des rappels sur ton téléphone.**
 
-eCampus (Moodle) cache les échéances dans les cours, et on s'en rend compte la veille. Cette appli les range **par urgence**, te prévient **quand tu veux** (3 jours avant, la veille, 3 heures avant…), et te laisse **déposer tes fichiers** sans rouvrir eCampus. Elle est gratuite, open source, et **c'est toi seul qui la fais tourner** : personne d'autre n'a accès à tes données.
+eCampus (Moodle) range les échéances dans les cours, et on s'en rend compte la veille. Cette appli les classe **par urgence**, te prévient **quand tu veux** (3 jours avant, la veille, 3 heures avant…) et te laisse **déposer tes fichiers** sans rouvrir eCampus. Elle est gratuite, open source, et **c'est toi seul qui la fais tourner** : personne d'autre n'a accès à tes données.
 
 <p align="center">
   <img src="docs/ecran-devoirs.png" width="230" alt="Liste des devoirs à rendre, classés par échéance">
   <img src="docs/ecran-reglages.png" width="230" alt="Réglages des rappels : devoirs, DS, nouveaux devoirs, annonces">
-  <img src="docs/ecran-token.png" width="230" alt="Saisie du token eCampus au premier lancement">
+  <img src="docs/ecran-connexion.png" width="230" alt="Écran de connexion à l'appli">
 </p>
 
 *(Captures avec des données inventées.)*
 
+> **Projet non officiel.** Il n'est lié ni à l'UVSQ, ni à l'université Paris-Saclay, ni à Moodle. Il utilise l'accès que Moodle prévoit pour son application mobile ; respecte le règlement d'utilisation de ton établissement et garde ton token secret. Tu l'utilises sous ta responsabilité.
+
+## Sommaire
+
+1. [Ce que tu as](#ce-que-tu-as)
+2. [Choisir sa façon de l'installer](#choisir-sa-façon-de-linstaller)
+3. [Installer sur Cloudflare Workers (sans serveur)](#installer-sur-cloudflare-workers-sans-serveur)
+4. [Installer avec Docker (sur ton serveur)](#installer-avec-docker-sur-ton-serveur)
+5. [Se connecter à eCampus (token)](#se-connecter-à-ecampus-token)
+6. [Emploi du temps](#emploi-du-temps)
+7. [Notes (bulletin)](#notes-bulletin)
+8. [Notifications](#notifications)
+9. [Configuration complète](#configuration-complète)
+10. [Mettre à jour, sauvegarder, désinstaller](#mettre-à-jour-sauvegarder-désinstaller)
+11. [Dépannage](#dépannage)
+12. [Questions fréquentes](#questions-fréquentes)
+13. [Limites connues](#limites-connues)
+14. [Sécurité : qui stocke quoi](#sécurité--qui-stocke-quoi)
+15. [Développement](#développement)
+
 ## Ce que tu as
 
-- **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne.
-- **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé.
+- **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. Les DS et soutenances de l'emploi du temps y figurent aussi.
+- **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
 - **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs et des annonces.
-- **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin ScoDoc, facultatif), et **notes perso** sur chaque devoir.
-- **Application installable** sur Android et iPhone, qui s'ouvre sans recharger et marche un peu hors ligne.
+- **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir.
+- **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.
+- **Un seul utilisateur par installation** : chacun déploie la sienne (Cloudflare ou Docker), avec son propre token.
 
-## Choisis ta façon de l'installer
+## Choisir sa façon de l'installer
+
+Il y a **deux modes d'installation**, et un seul à choisir :
 
 | Tu as… | Choisis | Temps | Coût |
 |---|---|---|---|
-| Rien de particulier, juste un ordinateur pour la mise en place | **Cloudflare Workers** | environ 10 minutes | gratuit |
-| Un serveur, un Raspberry Pi ou un NAS | **Docker** | environ 5 minutes | ton matériel |
-| Un PC qui reste allumé et Node.js | **Node** | environ 5 minutes | ton matériel |
+| **Pas de serveur** : juste un ordinateur pour la mise en place | **Cloudflare Workers** | environ 10 minutes | gratuit |
+| **Un serveur** (VPS, Raspberry Pi, NAS, machine toujours allumée avec Docker) | **Docker** | environ 5 minutes | ton matériel |
 
-Pas envie de taper les commandes ? Donne ce dépôt à ton assistant IA : « *Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.* » (Claude Code, Codex, Cursor…). Il te posera les questions nécessaires. Les détails sont [plus bas](#le-faire-faire-par-une-ia).
+Les deux donnent exactement la même appli. Ça marche sous Windows, macOS et Linux. Sous Windows, ouvre **PowerShell** ; les commandes de ce README y fonctionnent, sauf quand une variante est indiquée.
+
+**Tu préfères ne pas taper les commandes ?** Donne ce dépôt à ton assistant IA (Claude Code, Codex, Cursor…) avec cette phrase : « *Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.* » (ou « …sur mon serveur avec Docker… »). Il te posera les questions nécessaires ([détails](#le-faire-faire-par-une-ia)).
 
 ## Installer sur Cloudflare Workers (sans serveur)
 
 Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, sur leur offre gratuite.
 
-1. Crée un compte gratuit sur [dash.cloudflare.com](https://dash.cloudflare.com) (pas de carte bancaire). Dans « Workers & Pages », choisis ton sous-domaine `xxx.workers.dev` quand il le demande. Il apparaîtra dans l'adresse de ton appli : évite d'y mettre ton nom.
-2. Installe [Node.js](https://nodejs.org) (version 24 ou plus), puis dans un terminal :
+**Il te faut** : un compte Cloudflare (gratuit, sans carte bancaire), [Git](https://git-scm.com), et [Node.js](https://nodejs.org) en version 24 ou plus pour la mise en place (`node -v` donne la version).
+
+1. **Crée ton compte** sur [dash.cloudflare.com](https://dash.cloudflare.com), confirme ton e-mail, et active la double authentification (Profil, Authentification).
+2. **Choisis ton sous-domaine** : dans « Workers & Pages », Cloudflare te demande un nom `xxx.workers.dev`. Il apparaîtra dans l'adresse de ton appli : évite d'y mettre ton nom. S'il ne le demande pas, le premier déploiement te dira quoi faire.
+3. **Récupère le projet et connecte-toi** :
 
    ```bash
    git clone https://github.com/SphyserX/ecampus-open.git
@@ -45,24 +72,26 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, su
    ```
 
    Si `npm install` signale des scripts bloqués (esbuild, workerd) : `npm install-scripts approve esbuild workerd`, puis relance `npm install`.
-
-3. Si ton eCampus n'est pas `https://ecampus.paris-saclay.fr`, change `ECAMPUS_URL` dans `wrangler.toml`.
-4. Construis et déploie :
+4. **Adapte la configuration si besoin**, dans `wrangler.toml` :
+   - `ECAMPUS_URL` : adresse de ton eCampus (`https://ecampus.paris-saclay.fr` par défaut).
+   - `name` : nom du Worker (`ecampus` par défaut). **Si tu as déjà un Worker qui s'appelle `ecampus`, change ce nom**, sinon le déploiement le remplace.
+5. **Construis et déploie** :
 
    ```bash
    npm run deploy
    ```
 
-   La commande affiche l'adresse `https://ecampus.xxx.workers.dev`. Tant que le mot de passe n'est pas défini (étape suivante), l'appli refuse tout accès. Juste après le premier déploiement, l'adresse peut mettre une à deux minutes à répondre : c'est normal.
-5. Choisis le mot de passe de ton appli (elle est publique sur Internet : sans lui, personne ne peut entrer, pas même toi) :
+   La commande affiche l'adresse `https://ecampus.xxx.workers.dev`. Juste après le premier déploiement, cette adresse peut mettre une à deux minutes à répondre (erreur SSL) : c'est normal. Tant que le mot de passe n'est pas défini (étape suivante), l'appli refuse tout accès.
+6. **Choisis le mot de passe de ton appli** (elle est publique sur Internet : sans lui, personne ne peut entrer, pas même toi) :
 
    ```bash
    npx wrangler secret put APP_PASSWORD
    ```
 
-   Compte une dizaine de secondes avant que l'appli le prenne en compte.
-6. Ouvre l'adresse, entre le mot de passe, puis colle ton token eCampus (voir [plus bas](#obtenir-ton-token-ecampus)). La première synchro démarre toute seule.
-7. Installe l'appli sur le téléphone (Chrome sur Android : menu, « Installer l'application ») et active les notifications dans Réglages.
+   Compte une dizaine de secondes avant que l'appli le prenne en compte. Choisis un mot de passe long et propre à cette appli.
+7. **Ouvre l'adresse**, entre ce mot de passe, puis connecte-toi à eCampus (voir [Se connecter à eCampus](#se-connecter-à-ecampus-token)). La première synchro démarre toute seule et dure une minute environ.
+8. **Installe l'appli sur ton téléphone** (Chrome sur Android : menu, « Installer l'application » ; iPhone : voir [Notifications](#notifications)) et active les notifications dans Réglages.
+9. **Ajoute ton emploi du temps** et, si tu veux, tes notes : [Emploi du temps](#emploi-du-temps), [Notes](#notes-bulletin).
 
 ### Le faire faire par une IA
 
@@ -70,99 +99,201 @@ Une ligne suffit (le détail est dans [`AGENTS.md`](AGENTS.md)) :
 
 > Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.
 
-L'IA te demandera ton accord avant de créer quoi que ce soit, te fera choisir le mot de passe de l'appli, et **ne te demandera jamais ton token** : tu le colles toi-même dans l'appli.
+L'IA te demandera ton accord avant de créer quoi que ce soit, te fera choisir le mot de passe de l'appli, et **ne te demandera jamais ton identifiant d'établissement, ton mot de passe d'établissement ni ton token** : tu les saisis toi-même dans l'appli.
 
-## Obtenir ton token eCampus
+## Installer avec Docker (sur ton serveur)
 
-Le token est une clé qui permet à l'appli de lire ton compte eCampus (et de déposer des fichiers si tu le demandes). **Garde-le secret** : il donne accès à ton compte.
-
-1. Sur eCampus : ton profil, Préférences, **Clés de sécurité** (`…/user/managetoken.php`). Copie la clé du service « Moodle mobile web service ».
-2. Colle-la dans l'appli : écran qui s'ouvre au premier lancement, ou Réglages, Token eCampus.
-
-Si ce service n'apparaît pas, `node scripts/get-token.mjs` explique comment le récupérer par la connexion de l'application mobile (il faut ouvrir un lien, copier une adresse `moodlemobile://token=…`, puis la coller dans l'appli telle quelle).
-
-Le token est stocké chez toi (base de ton Worker ou de ton serveur) et n'est jamais renvoyé au navigateur. Quand il expire, l'appli le dit (bandeau, notification) : remplace-le dans Réglages. Sa durée de vie dépend de la configuration de ton eCampus.
-
-## Docker
+Pour un VPS, un Raspberry Pi, un NAS ou n'importe quelle machine qui reste allumée. Il te faut Docker et Docker Compose.
 
 ```bash
-cp .env.example .env     # puis édite ECAMPUS_URL et APP_PASSWORD
+git clone https://github.com/SphyserX/ecampus-open.git
+cd ecampus-open
+cp .env.example .env      # PowerShell : Copy-Item .env.example .env
+```
+
+Édite `.env` : renseigne au minimum `ECAMPUS_URL` et **`APP_PASSWORD`** (sans mot de passe, l'appli refuse de démarrer hors de ta machine). Puis :
+
+```bash
 docker compose up -d --build
 ```
 
-L'appli écoute sur le port 3000. Pour recevoir les notifications et installer l'appli sur un téléphone, il faut du **HTTPS** : place un reverse proxy (Caddy, Traefik, nginx) ou un tunnel (Cloudflare Tunnel, Tailscale Funnel) devant. Les données sont dans le volume `ecampus-data`.
+- L'appli écoute sur le port **3000**. Pour un autre port, change `ports` dans `docker-compose.yml`.
+- Les données (base, clés des notifications) sont dans le volume Docker `ecampus-data`.
+- **HTTPS obligatoire** pour installer l'appli sur un téléphone et recevoir des notifications (les navigateurs l'exigent, sauf sur `localhost`). Place devant elle un reverse proxy (Caddy, Traefik, nginx) ou un tunnel (Cloudflare Tunnel, Tailscale Funnel). Sans HTTPS, l'appli reste utilisable dans un navigateur, mais sans notifications ni installation.
+- Logs : `docker compose logs -f`.
 
-## Node
+## Se connecter à eCampus (token)
 
-```bash
-npm install
-cp .env.example .env     # puis édite-le
-npm run build
-npm start                # http://127.0.0.1:3000
-```
+L'appli lit ton eCampus avec un **token** : une clé du service mobile de Moodle. Deux façons de l'obtenir, au premier lancement de l'appli (la feuille « Connexion à eCampus » s'ouvre toute seule) ou plus tard dans Réglages, Token eCampus.
 
-## Configuration
+### Connexion automatique (conseillée)
 
-Sur Cloudflare : `[vars]` de `wrangler.toml` pour les réglages, `wrangler secret put` pour les secrets. Sur Docker et Node : `.env` ou variables d'environnement.
+Entre l'identifiant et le mot de passe de ton établissement, ceux que tu utilises pour eCampus. Ils sont envoyés **uniquement à ton propre serveur**, qui rejoue la connexion de l'application mobile pour obtenir le token. Ils servent **une seule fois et ne sont pas gardés** : seul le token est enregistré.
 
-| Variable | Rôle |
-|---|---|
-| `ECAMPUS_URL` | adresse de l'instance Moodle, sans `/` final |
-| `APP_PASSWORD` | mot de passe de l'appli. **Obligatoire sur Cloudflare** ; facultatif ailleurs (mais indispensable si le serveur est joignable depuis Internet) |
-| `ECAMPUS_TOKEN` | token, si tu préfères le mettre en configuration plutôt que dans l'appli |
-| `SYNC_MINUTES` | intervalle de synchro, 15 minimum, 45 par défaut |
-| `REMINDERS` | rappels de devoirs par défaut (`3d,1d,3h` : jours `d`, heures `h`, minutes `m`) ; modifiables ensuite dans Réglages |
-| `ICAL_URL` | flux iCal de l'emploi du temps (Celcat…), facultatif |
-| `COURSE_PREFIX` | préfixe des codes de cours (`RT`) pour relier les DS de l'emploi du temps à leur cours |
-| `SCODOC_URL`, `UVSQ_USER`, `UVSQ_PASSWORD_B64` | bulletin de notes ScoDoc par le CAS ; facultatif, désactivé sans identifiants. Le mot de passe en base64 : `printf '%s' 'mot de passe' \| base64`. **Ce mot de passe ouvre tout ton compte universitaire** : ne l'active que si tu en as besoin |
+- Cinq refus de suite bloquent les essais pendant dix minutes.
+- Si ton établissement active la double authentification, ou si la page de connexion change, la connexion automatique échoue avec un message : utilise alors la méthode manuelle.
+- Cette connexion cherche, sur la page d'eCampus, le lien de connexion dont le nom contient « Versailles » ou « UVSQ ». Pour un autre établissement, règle `SSO_IDP` (une expression régulière sur le nom, par exemple `Paris-Saclay`).
+- **État des tests** : elle est testée contre un faux eCampus qui reproduit le même enchaînement (page de connexion, CAS, passerelle SAML, retour du token), mais **pas encore avec un vrai compte**. Si elle échoue chez toi, note le message affiché, et passe à la méthode manuelle.
+
+### Méthode manuelle
+
+1. Dans la feuille de connexion, déplie « Ça ne marche pas ? Saisir le token à la main » et ouvre le lien de connexion proposé (ou lance `node scripts/get-token.mjs`, qui l'affiche).
+2. Avant de te connecter, ouvre les outils de développement du navigateur (touche **F12**), onglet **Réseau** (Network), et coche « Conserver les journaux » (Persist Logs).
+3. Connecte-toi (choisis ton établissement, puis tes identifiants).
+4. À la fin, le navigateur dit qu'il ne sait pas ouvrir « moodlemobile:// » : c'est normal. Dans l'onglet Réseau, clique sur la dernière requête vers `launch.php` (statut 302), puis dans les en-têtes de réponse copie la valeur de **Location**. Elle commence par `moodlemobile://token=`.
+5. Colle-la dans l'appli, telle quelle : elle en extrait le token et le vérifie auprès d'eCampus avant de l'enregistrer.
+
+Le token est stocké dans la base de ton Worker ou de ton serveur et n'est **jamais renvoyé au navigateur**. Sa durée de vie dépend de la configuration de ton eCampus. Quand il expire ou est refusé, l'appli le signale (bandeau dans les réglages, notification) : reconnecte-toi de la même façon.
+
+## Emploi du temps
+
+L'agenda de l'appli affiche tes cours à partir d'un **lien iCal** (un fichier calendrier public), et repère les **DS et soutenances** pour les afficher dans « À rendre » avec leur rappel.
+
+**Où trouver le lien, IUT de Vélizy** : ouvre [celcat.iut-velizy.uvsq.fr/cal/groups.aspx](https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx), choisis ta classe, et copie le lien obtenu. **Pour un autre IUT ou un autre établissement**, utilise le site d'emploi du temps de ton établissement et cherche son lien iCal (ou ICS) : il faut une adresse en `https://`.
+
+**Où le coller** : dans l'appli, Réglages, Emploi du temps, Ajouter. Il est vérifié (https obligatoire) puis la synchro le lit. Tu peux le remplacer ou le retirer au même endroit. Autre possibilité : la variable `ICAL_URL` (sur Cloudflare : `npx wrangler secret put ICAL_URL`). Le lien saisi dans l'appli l'emporte sur la variable.
+
+Ce que l'appli attend du fichier (c'est le format du Celcat de l'IUT de Vélizy) :
+- Les intitulés ressemblent à `R1.04 - Titre du cours; DS`, avec le **type** (`DS`, `Soutenance`, `TD`…) après le point-virgule. Seuls `DS` et `Soutenance` sont traités comme des épreuves.
+- Le code `R1.04` est relié au cours eCampus dont le nom contient `(RT1R04)`. `COURSE_PREFIX` vaut `RT` (BUT Réseaux et télécoms) ; change-le pour un autre département (par exemple `GE`). Les codes `SAE 1.01` sont reliés à `(RT1SA01)`.
+- Avec un autre format de calendrier, l'agenda s'affiche quand même, mais les DS ne sont pas repérés.
+
+Un lien iCal est un secret léger (celui qui le connaît voit ton planning). Il est stocké dans la base de ton installation, comme le token.
+
+## Notes (bulletin)
+
+L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes par UE, ressources et SAÉ, détail des évaluations, et une moyenne indicative pondérée quand ScoDoc n'en donne pas. Seules les notes sont gardées, jamais l'état civil du relevé.
+
+**Activation** : Réglages, Notes, Activer. Entre l'identifiant et le mot de passe de ton établissement (les mêmes que pour eCampus). Ils sont **vérifiés** auprès du site des bulletins, puis **gardés chiffrés** sur ton serveur : contrairement à la connexion à eCampus, le mot de passe est nécessaire à chaque synchro, parce que le site des bulletins ne donne pas de clé durable. « Oublier mes identifiants » les efface, ainsi que les notes enregistrées.
+
+- **Ce mot de passe ouvre tout ton compte universitaire.** N'active les notes que si tu en as besoin.
+- Le chiffrement (AES-256-GCM) utilise une clé dérivée de `APP_PASSWORD`, qui n'est pas dans la base : une copie de la base seule ne livre pas le mot de passe. Si tu changes `APP_PASSWORD`, ressaisis tes identifiants pour les notes. Sans `APP_PASSWORD` (usage local), la clé est gardée dans la base : protection plus faible.
+- Le site des bulletins par défaut est celui de l'IUT de Vélizy (`https://bulletins.iut-velizy.uvsq.fr`). Pour un autre IUT, définis `SCODOC_URL`, si son ScoDoc utilise la même passerelle et un CAS compatible (non testé).
+- Sur Cloudflare, la connexion au site des bulletins n'a pas été testée avec un vrai compte.
+- Alternative par configuration : `UVSQ_USER` et `UVSQ_PASSWORD_B64` (mot de passe encodé en base64). macOS et Linux : `printf '%s' 'mon mot de passe' | base64`. PowerShell : `[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('mon mot de passe'))`. Sur Cloudflare, ce sont des **secrets** (`npx wrangler secret put UVSQ_PASSWORD_B64`). Les identifiants saisis dans l'appli l'emportent.
 
 ## Notifications
 
-Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs et d'annonces. Une notification n'est jamais envoyée deux fois.
+Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs et d'annonces. Une notification n'est jamais envoyée deux fois, et un devoir rendu ne déclenche plus de rappel. Par défaut : devoirs à 3 jours, 1 jour et 3 heures ; DS à 2 jours.
 
-- **Android** : installe l'appli depuis Chrome. Dans Samsung Internet, la demande d'autorisation peut ne pas s'afficher.
-- **iPhone** (iOS 16.4 ou plus) : seulement depuis l'appli ajoutée à l'écran d'accueil (Partager, « Sur l'écran d'accueil »), ouverte depuis son icône. **Non testé sur un vrai iPhone** : si ça ne marche pas, ouvre une issue avec la version d'iOS.
-- Il faut du HTTPS (Cloudflare l'apporte).
+- **Android** : installe l'appli depuis Chrome (menu, « Installer l'application »), ouvre Réglages et active le bouton Notifications. Dans Samsung Internet, la demande d'autorisation peut ne pas s'afficher : utilise Chrome.
+- **iPhone** (iOS 16.4 ou plus) : seulement depuis l'appli ajoutée à l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), ouverte depuis son icône. **Non testé sur un vrai iPhone** : si ça ne marche pas, ouvre une issue avec la version d'iOS.
+- **Ordinateur** : Chrome et Edge fonctionnent aussi.
+- **HTTPS obligatoire** (Cloudflare l'apporte ; sur Docker, voir la section Docker).
+- Si rien n'arrive : [Dépannage](#dépannage).
+
+## Configuration complète
+
+Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visibles dans le tableau de bord), et `npx wrangler secret put NOM` pour les **secrets**. Sur Docker : le fichier `.env`. Pour la plupart des réglages personnels (token, emploi du temps, notes, rappels), l'appli les enregistre elle-même : tu n'as besoin d'aucune variable.
+
+| Variable | Rôle | Cloudflare |
+|---|---|---|
+| `ECAMPUS_URL` | adresse de l'instance Moodle, sans `/` final | variable |
+| `APP_PASSWORD` | mot de passe de l'appli. **Obligatoire** sur Cloudflare et sur Docker | **secret** |
+| `ECAMPUS_TOKEN` | token, si tu préfères la configuration à la saisie dans l'appli | **secret** |
+| `SYNC_MINUTES` | intervalle de synchro, 15 minimum, 45 par défaut | variable |
+| `REMINDERS` | rappels de devoirs par défaut (`3d,1d,3h` : jours `d`, heures `h`, minutes `m`) ; modifiables ensuite dans Réglages | variable |
+| `ICAL_URL` | lien iCal de l'emploi du temps (sinon, saisi dans l'appli) | **secret** |
+| `COURSE_PREFIX` | préfixe des codes de cours (`RT`) pour relier les DS de l'emploi du temps à leur cours | variable |
+| `SSO_IDP` | nom de l'établissement à choisir sur la page de connexion d'eCampus (expression régulière, `Versailles\|UVSQ` par défaut) | variable |
+| `SCODOC_URL` | site des bulletins ScoDoc (IUT de Vélizy par défaut) | variable |
+| `UVSQ_USER` | identifiant pour les notes, si tu ne les actives pas dans l'appli | variable |
+| `UVSQ_PASSWORD_B64` | mot de passe pour les notes, encodé en base64 | **secret** |
+| `PUBLIC_URL` | adresse publique de l'appli (sinon déduite des requêtes en HTTPS) | variable |
+| `MAX_UPLOAD_MB` | taille maximale d'un dépôt de fichiers (50 par défaut) | variable |
+
+## Mettre à jour, sauvegarder, désinstaller
+
+**Mettre à jour**
+- Cloudflare : dans le dossier du projet, `git pull`, `npm install`, `npm run deploy`. Ton token, tes réglages et tes notes sont conservés.
+- Docker : `git pull` puis `docker compose up -d --build`. Le volume garde tes données.
+
+**Sauvegarder** : sur Docker, copie le contenu du volume `ecampus-data` (par exemple `docker run --rm -v ecampus-data:/data -v "$PWD":/sauvegarde alpine tar czf /sauvegarde/ecampus-data.tgz -C /data .`). Il contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant (seuls tes notes perso et les noms de matières que tu as changés sont perdus).
+
+**Désinstaller**
+- Cloudflare : `npx wrangler delete` dans le dossier (ou, dans le tableau de bord, « Workers & Pages », ton Worker, Settings, Delete). Cela supprime aussi sa base, donc ton token et tes réglages.
+- Docker : `docker compose down -v` (le `-v` supprime aussi les données).
+- Pense à désinstaller l'appli de ton téléphone et à désactiver ses notifications.
+- Côté eCampus, le token reste valable jusqu'à son expiration ; pour l'invalider, contacte l'assistance d'eCampus.
+
+## Dépannage
+
+**Je n'arrive pas à ouvrir l'adresse juste après le déploiement.** Attends une à deux minutes (certificat du sous-domaine), puis recharge.
+
+**« Mot de passe manquant » ou l'appli refuse tout.** Le secret `APP_PASSWORD` n'est pas défini ou n'est pas encore pris en compte (une dizaine de secondes). Lance `npx wrangler secret put APP_PASSWORD`, attends, recharge.
+
+**Je ne me souviens plus du mot de passe de l'appli.** Redéfinis-le avec la même commande. Si tu avais activé les notes, ressaisis alors tes identifiants dans Réglages, Notes.
+
+**La connexion automatique échoue.** Lis le message : identifiant refusé (vérifie-le sur eCampus), établissement introuvable (règle `SSO_IDP`), double authentification ou page inattendue (utilise la [méthode manuelle](#méthode-manuelle)).
+
+**« Token expiré » ou « invalidtoken ».** Reconnecte-toi : Réglages, Token eCampus.
+
+**La synchro est « en échec ».** Réglages affiche le message. Cas fréquents : token expiré, eCampus en maintenance (la prochaine synchro réessaie), lien iCal ou bulletin injoignable (le reste continue de fonctionner).
+
+**Pas de notifications.**
+1. Réglages doit afficher « Activées sur cet appareil ». Sinon touche le bouton et accepte la demande.
+2. Android : Paramètres, Applications, ton appli (ou Chrome), Notifications : autorisées. Désactive l'économiseur de batterie pour Chrome.
+3. iPhone : l'appli doit être ouverte depuis l'icône de l'écran d'accueil, pas depuis Safari.
+4. L'appli doit être en HTTPS. Teste avec un rappel à 1 h sur un devoir qui approche, ou regarde les journaux (`npx wrangler tail` sur Cloudflare, `docker compose logs -f` sur Docker) : les lignes `push-envoi` montrent la réponse du service de notification.
+
+**Les devoirs d'un autre groupe de TP apparaissent (ou les miens sont masqués).** L'appli lit tes groupes sur eCampus et masque les devoirs dont l'intitulé vise un autre groupe (`A1` à `D9`). Si tes groupes ne sont pas renseignés sur eCampus, tout s'affiche.
+
+**L'emploi du temps est vide.** Vérifie le lien (Réglages, Emploi du temps : « N séances »). S'il affiche une erreur, ouvre le lien dans un navigateur : il doit télécharger un fichier calendrier.
 
 ## Questions fréquentes
 
-**Mes camarades peuvent-ils voir mes devoirs ?** Non. Chaque installation est personnelle : ton Worker (ou ton serveur) n'a qu'un utilisateur, protégé par ton mot de passe. Je n'ai accès à rien chez toi, et rien ne passe par un serveur commun.
+**Mes camarades peuvent-ils voir mes devoirs ?** Non. Chaque installation est personnelle : ton Worker (ou ton serveur) n'a qu'un utilisateur, protégé par ton mot de passe. L'auteur du dépôt n'a accès à rien chez toi, et rien ne passe par un serveur commun.
 
-**Mon token est-il en sécurité ?** Il reste dans la base de ton Worker ou de ton serveur et n'est jamais renvoyé au navigateur. Comme pour tout hébergeur, ta confiance va à Cloudflare (ou à ta machine) : active la double authentification sur ton compte Cloudflare. Tu peux le révoquer à tout moment sur eCampus (Préférences, Clés de sécurité, réinitialiser la clé).
+**Mon token est-il en sécurité ?** Il reste dans la base de ton Worker ou de ton serveur et n'est jamais renvoyé au navigateur. Comme pour tout hébergeur, ta confiance va à Cloudflare (ou à ta machine) : active la double authentification sur ton compte Cloudflare, et choisis un mot de passe d'appli fort.
 
 **Ça me coûte quelque chose ?** Non, avec l'offre gratuite de Cloudflare. Pour une personne, tu restes très en dessous des quotas.
 
-**Ça marche sur iPhone ?** L'appli s'installe et s'affiche. Les notifications demandent iOS 16.4 ou plus et l'appli ajoutée à l'écran d'accueil. Elles n'ont pas pu être testées sur un vrai iPhone : dis-moi si ça marche.
+**Pourquoi taper mon mot de passe d'établissement dans l'appli ?** Seulement pour la connexion automatique (utilisé une fois, jamais gardé) et pour les notes (gardé chiffré, à ta demande). Tu peux t'en passer : la méthode manuelle n'en a pas besoin, et les notes sont facultatives. Ne tape jamais ce mot de passe dans une installation qui n'est pas la tienne ou dont tu n'as pas déployé toi-même le code.
 
-**Et si mon établissement n'est pas l'UVSQ ?** Les devoirs, cours, agenda iCal et notifications devraient marcher avec n'importe quel Moodle (change `ECAMPUS_URL`). Le bulletin ScoDoc et la reconnaissance des groupes `A1` à `D9` sont propres à l'IUT.
+**Ça marche sur iPhone ?** L'appli s'installe et s'affiche. Les notifications demandent iOS 16.4 ou plus et l'appli ajoutée à l'écran d'accueil ; elles n'ont pas pu être testées sur un vrai iPhone.
 
-**Le token a expiré, que faire ?** L'appli te le dit (bandeau et notification). Ouvre Réglages, Token eCampus, et colles-en un nouveau.
+**Et si mon établissement n'est pas l'UVSQ ?** Les devoirs, cours, annonces, agenda iCal et notifications devraient marcher avec n'importe quel Moodle (change `ECAMPUS_URL`). La connexion automatique demande de régler `SSO_IDP`, et peut ne pas fonctionner selon la page de connexion ; la méthode manuelle marche partout où le service mobile est activé. Les notes (ScoDoc de l'IUT de Vélizy), le format des intitulés de l'emploi du temps et la reconnaissance des groupes `A1` à `D9` sont propres à l'IUT.
+
+**Puis-je l'utiliser à plusieurs sur un même Worker ?** Non : une installation, un utilisateur. Chaque camarade déploie la sienne.
 
 ## Limites connues
 
 - **Cloudflare, plan gratuit** : l'appli découpe la synchro en tranches pour rester sous le plafond d'appels par exécution. Testé sur un compte gratuit, avec un faux eCampus (15 cours, 30 devoirs : environ 30 secondes) puis avec un vrai compte étudiant (environ 45 secondes), sans dépasser de limite. Les quotas gratuits sont largement suffisants pour une personne ; les limites évoluent, vérifie-les sur la page des tarifs de Cloudflare.
-- **Emploi du temps et ScoDoc** : l'emploi du temps (Celcat de l'IUT) a été testé depuis Cloudflare et fonctionne ; ScoDoc n'a pas été testé depuis Cloudflare. Si le serveur de ton établissement n'envoie pas son certificat intermédiaire et que Cloudflare refuse de s'y connecter, l'agenda ou le bulletin affichent une erreur et le reste fonctionne ; Node et Docker contournent le problème avec le dossier `certs/`.
-- **Cloudflare : dépôt de fichiers** limité à 50 Mo par dépôt (réglable par `MAX_UPLOAD_MB` sur Node et Docker).
-- Les groupes de TP sont reconnus dans les intitulés (`A1` à `D9`) : un devoir visant un autre groupe que le tien est masqué.
-- Conçu pour le Moodle de l'UVSQ / Paris-Saclay ; d'autres Moodle devraient fonctionner pour les devoirs, mais ce n'est pas testé.
+- **Emploi du temps depuis Cloudflare** : testé avec le Celcat de l'IUT de Vélizy, ça fonctionne. Si le serveur de ton établissement n'envoie pas son certificat intermédiaire et que Cloudflare refuse de s'y connecter, l'agenda affiche une erreur et le reste fonctionne ; Docker contourne le problème avec le dossier `certs/` (ajoute-y le certificat intermédiaire au format `.pem`).
+- **Dépôt de fichiers** : 50 Mo par dépôt (`MAX_UPLOAD_MB`) ; sur Cloudflare, la mémoire d'un Worker est limitée, donc les très gros fichiers ne passent pas.
+- **Connexion automatique** : pas encore éprouvée avec un vrai compte. **Notes depuis Cloudflare** : non testées avec un vrai compte.
+- **Notifications sur iPhone** : non testées sur un vrai appareil.
+- **Langue** : interface en français.
+- Les groupes de TP sont reconnus dans les intitulés (`A1` à `D9`).
 
-## Sécurité
+## Sécurité : qui stocke quoi
 
-- Mot de passe unique, cookie de session signé (HttpOnly, SameSite), cinq échecs de connexion bloquent les essais pendant dix minutes (quelqu'un qui connaît l'adresse peut donc te bloquer l'accès dix minutes, sans jamais entrer). Déconnexion : efface aussi les copies locales.
-- Le token eCampus et le mot de passe ScoDoc ne sont jamais renvoyés au navigateur ni écrits dans les journaux.
+| Donnée | Où | Comment |
+|---|---|---|
+| Mot de passe de l'appli (`APP_PASSWORD`) | secret Cloudflare, ou `.env` | jamais dans la base ; les sessions sont des cookies signés (HttpOnly, SameSite) |
+| Token eCampus | base de ton installation | jamais renvoyé au navigateur ni écrit dans les journaux |
+| Identifiant et mot de passe de la connexion automatique | nulle part | utilisés une fois, en mémoire |
+| Identifiants des notes | base de ton installation | mot de passe chiffré (AES-256-GCM), clé dérivée de `APP_PASSWORD` |
+| Lien iCal | base de ton installation | en clair, traité comme un secret léger |
+| Devoirs, cours, annonces, notes perso | base de ton installation | copie locale d'eCampus |
+
+- Cinq échecs de connexion bloquent les essais pendant dix minutes (donc quelqu'un qui connaît l'adresse peut te bloquer l'accès dix minutes, sans jamais entrer). Déconnexion : efface aussi les copies locales du navigateur.
+- Les requêtes d'écriture venues d'un autre site sont refusées.
 - Les fichiers de cours passent par l'appli (le token reste côté serveur) ; les types actifs (HTML, SVG…) sont forcés en téléchargement.
 - Les dépôts de fichiers relisent l'état réel d'eCampus avant d'écrire, demandent confirmation et vérifient le résultat ; rien n'est envoyé automatiquement.
+- Aucune donnée n'est envoyée à l'auteur du projet ni à un tiers, hormis eCampus, ton lien iCal, le site des bulletins, et le service de notification de ton navigateur.
 
 ## Développement
 
 ```bash
-npm test                 # tests du cœur (synchro, routes, notifications, chiffrement Web Push)
+npm install && npm run build && npm start   # lance l'appli sans Docker (Node 24 ou plus), http://127.0.0.1:3000
+npm test                 # tests du cœur : synchro, routes, connexion automatique, notes, notifications, chiffrement
 npm run test:worker      # Worker complet sous workerd local, avec un faux eCampus
-node scripts/mock-moodle.mjs   # faux eCampus seul (port 8788, token 0123456789abcdef0123456789abcdef)
+node scripts/mock-moodle.mjs   # faux eCampus seul (port 8788, connexion de test : etudiant / mot-de-passe-fictif)
 ```
 
-Le cœur (`src/`) est partagé : `node/` le sert avec SQLite sur disque, `worker/` avec un Durable Object (SQLite intégré à Cloudflare). La synchro est une file de tâches reprenable (`src/sync.mjs`).
+Le cœur (`src/`) est partagé : `node/` le sert avec SQLite sur disque, `worker/` avec un Durable Object (SQLite intégré à Cloudflare). La synchro est une file de tâches reprenable (`src/sync.mjs`) : sur Cloudflare, chaque tranche reste sous le plafond d'appels sortants d'une exécution. Une intégration continue construit et lance l'image Docker à chaque envoi.
 
 ## Licence
 
-MIT.
+MIT. Voir [`LICENSE`](LICENSE).

@@ -1,3 +1,4 @@
+# Les réglages viennent de .env (copie de .env.example). APP_PASSWORD est obligatoire : sans lui, `docker compose up` s'arrête.
 services:
   ecampus:
     build: .
@@ -7,9 +8,13 @@ services:
     volumes:
       - ecampus-data:/data
     environment:
-      ECAMPUS_URL: "https://ecampus.paris-saclay.fr"
-      APP_PASSWORD: "change-moi"
-      # ICAL_URL: "https://…"
-      # SYNC_MINUTES: "45"
+      ECAMPUS_URL: ${ECAMPUS_URL:-https://ecampus.paris-saclay.fr}
+      APP_PASSWORD: ${APP_PASSWORD:?Définis APP_PASSWORD dans le fichier .env}
+      SYNC_MINUTES: ${SYNC_MINUTES:-45}
+      REMINDERS: ${REMINDERS:-3d,1d,3h}
+      ICAL_URL: ${ICAL_URL:-}
+      COURSE_PREFIX: ${COURSE_PREFIX:-RT}
+      SSO_IDP: ${SSO_IDP:-Versailles|UVSQ}
+      SCODOC_URL: ${SCODOC_URL:-https://bulletins.iut-velizy.uvsq.fr}
 volumes:
   ecampus-data:

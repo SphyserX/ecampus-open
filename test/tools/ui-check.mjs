@@ -9,11 +9,20 @@ const [out = '.', base = 'http://localhost:8787'] = process.argv.slice(2);
 const PASSWORD = process.env.UI_PASSWORD || 'mdp-de-test-local';
 const TOKEN = '0123456789abcdef0123456789abcdef';
 let failed = 0;
-const step = async (n, fn) => { try { await fn(); console.log(`ok   ${n}`); } catch (e) { failed++; console.log(`FAIL ${n}\n     ${e.message.split('\n')[0]}`); } };
+const step = async (n, fn) => { try { await fn(); console.log(`ok   ${n}`); } catch (e) { failed++; console.log(`FAIL ${n}\n     ${e.message.split('\n').slice(0, 3).join(' | ')}`); } };
 
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const ctx = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 800 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
+page.setDefaultTimeout(8000);
+
+// Ouvre les réglages une fois toute feuille précédente refermée (sinon la fermeture en cours annule l'ouverture).
+const openSettings = async () => {
+  await page.waitForSelector('dialog[open]', { state: 'detached' }).catch(() => {});
+  await page.waitForTimeout(250); // l'événement « close » de la feuille précédente doit être passé
+  await page.evaluate(() => document.querySelector('[aria-label*="églages"]')?.click());
+  await page.waitForSelector('dialog[open] .setrow');
+};
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 
@@ -28,22 +37,74 @@ await step('mauvais mot de passe : message d’erreur', async () => {
   await page.waitForSelector('.banner.err');
   assert.match(await page.textContent('.banner.err'), /incorrect/i);
 });
-await step('bon mot de passe : on entre, la feuille du token s’ouvre', async () => {
+await step('bon mot de passe : on entre, la feuille de connexion à eCampus s’ouvre', async () => {
   await page.fill('input[type=password]', PASSWORD);
   await page.click('button:has-text("Se connecter")');
-  await page.waitForSelector('dialog[open] .tokenfield');
-  await page.screenshot({ path: `${out}/2-token.png` });
+  await page.waitForSelector('dialog[open] input[placeholder="Identifiant"]');
 });
-await step('token faux refusé, bon token accepté, la synchro remplit l’écran', async () => {
-  await page.fill('.tokenfield', 'f'.repeat(32));
-  await page.click('button:has-text("Enregistrer")');
-  await page.waitForSelector('dialog[open] .banner.err');
-  await page.fill('.tokenfield', `moodlemobile://token=${Buffer.from(`sig:::${TOKEN}`).toString('base64')}`);
-  await page.click('button:has-text("Enregistrer")');
+await step('connexion automatique : mauvais mot de passe refusé, bon identifiant accepté, la synchro remplit l’écran', async () => {
+  await page.fill('dialog[open] input[placeholder="Identifiant"]', 'etudiant');
+  await page.fill('dialog[open] input[placeholder="Mot de passe"]', 'mauvais');
+  await page.click('dialog[open] button:has-text("Me connecter")');
+  await page.waitForSelector('dialog[open] .banner.err[role=alert]');
+  assert.match(await page.textContent('dialog[open] .banner.err[role=alert]'), /refusé/);
+  assert.equal(await page.inputValue('dialog[open] input[placeholder="Mot de passe"]'), '', 'le champ mot de passe est vidé après un envoi');
+  await page.fill('dialog[open] input[placeholder="Mot de passe"]', 'mot-de-passe-fictif');
+  await page.click('dialog[open] button:has-text("Me connecter")');
   await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 15000 }).catch(() => {});
-  await page.waitForFunction(() => document.querySelectorAll('.pg [href^="#/a/"], .pg a').length > 0 || document.body.innerText.includes('Devoir'), null, { timeout: 60000 });
+  await page.waitForFunction(() => document.body.innerText.includes('Devoir'), null, { timeout: 60000 });
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${out}/3-todo.png` });
+});
+await step('saisie manuelle du token : explications dépliables, faux token refusé', async () => {
+  await page.evaluate(() => { location.hash = '#/'; });
+  await openSettings();
+  await page.click('dialog[open] button:has-text("Remplacer")');
+  await page.waitForSelector('dialog[open] details.manual');
+  await page.click('dialog[open] details.manual summary');
+  assert.match(await page.textContent('dialog[open] details.manual'), /Location/);
+  await page.fill('dialog[open] details.manual input', 'f'.repeat(32));
+  await page.click('dialog[open] details.manual button:has-text("Enregistrer")');
+  await page.waitForSelector('dialog[open] details.manual .banner.err[role=alert]'); // l'erreur s'affiche dans la zone manuelle, pas sous les identifiants
+  await page.screenshot({ path: `${out}/2-token.png` });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+});
+await step('emploi du temps : lien enregistré depuis les réglages, https exigé', async () => {
+  await openSettings();
+  await page.click('dialog[open] .setrow:has-text("Emploi du temps") button');
+  await page.waitForSelector('dialog[open] input[type=url]');
+  assert.match(await page.textContent('dialog[open]'), /IUT de Vélizy/);
+  await page.fill('dialog[open] input[type=url]', 'http://exemple.test/x.ics');
+  await page.click('dialog[open] button:has-text("Enregistrer")');
+  await page.waitForSelector('dialog[open] .banner.err');
+  await page.fill('dialog[open] input[type=url]', 'https://exemple.test/x.ics');
+  await page.click('dialog[open] button:has-text("Enregistrer")');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await openSettings();
+  await page.waitForFunction(() => /Lien enregistré/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+});
+await step('notes : activées avec identifiant et mot de passe, puis oubliées', async () => {
+  await openSettings();
+  await page.click('dialog[open] .setrow:has-text("Notes") button');
+  await page.waitForSelector('dialog[open] input[placeholder="Identifiant"]');
+  assert.match(await page.textContent('dialog[open]'), /ouvre tout ton compte universitaire/);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/6-notes.png` });
+  await page.fill('dialog[open] input[placeholder="Identifiant"]', 'etudiant');
+  await page.fill('dialog[open] input[placeholder="Mot de passe"]', 'mauvais');
+  await page.click('dialog[open] button:has-text("Activer les notes")');
+  await page.waitForSelector('dialog[open] .banner.err[role=alert]');
+  await page.fill('dialog[open] input[placeholder="Mot de passe"]', 'mot-de-passe-fictif');
+  await page.click('dialog[open] button:has-text("Activer les notes")');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await openSettings();
+  await page.waitForFunction(() => /Bulletin activé/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
+  await page.click('dialog[open] .setrow:has-text("Notes") button');
+  await page.click('dialog[open] button:has-text("Oublier mes identifiants")');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
 });
 await step('réglages : rappels des devoirs et des DS, choix conservés après rechargement', async () => {
   await page.evaluate(() => { location.hash = '#/'; });

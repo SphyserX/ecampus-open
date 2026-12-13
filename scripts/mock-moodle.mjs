@@ -49,6 +49,49 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
   async function handle(request) {
     const url = new URL(request.url);
     state.base ??= url.origin;
+    // ---- Connexion par établissement (SAML) puis CAS, comme sur le vrai eCampus : identifiant etudiant / mot-de-passe-fictif ----
+    const origin = url.origin;
+    const logged = /(?:^|;\s*)mock_session=1/.test(request.headers.get('cookie') ?? '');
+    const page = (body, status = 200, headers = {}) => new Response(`<!doctype html><html><body>${body}</body></html>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
+    const go = (to, status = 302, headers = {}) => new Response(null, { status, headers: { location: to, ...headers } });
+    const SAML = 'PHNhbWw+dGVzdD09';
+    if (url.pathname === '/admin/tool/mobile/launch.php') return logged ? go(`moodlemobile://token=${btoa(`signature:::${token}`)}`) : go('/login/index.php', 303);
+    if (url.pathname === '/login/index.php') {
+      const wants = encodeURIComponent(`${origin}/admin/tool/mobile/launch.php?service=moodle_mobile_app`);
+      return page(`<form action="${origin}/login/index.php" method="post"><input name="username"><input type="password" name="password"></form>
+        <a class="login-identityprovider-btn" href="${origin}/auth/saml2/login.php?wants=${wants}&amp;idp=aaa">Université Paris-Saclay</a>
+        <a class="login-identityprovider-btn" href="${origin}/auth/saml2/login.php?wants=${wants}&amp;idp=bbb">
+          Université de Versailles St. Quentin en Yvelines</a>`);
+    }
+    if (url.pathname === '/auth/saml2/login.php') return go(`/cas/login?service=${encodeURIComponent(`${origin}/saml/bridge`)}`);
+    if (url.pathname === '/cas/login') {
+      const form = (msg = '') => page(`${msg}<form method="post" id="fm1" action="login"><input name="username"><input type="password" name="password">
+        <input type="hidden" name="execution" value="e1s1"><input type="hidden" name="_eventId" value="submit"><input type="hidden" name="geolocation" value=""></form>`);
+      if (request.method !== 'POST') return form();
+      const f = new URLSearchParams(await request.text());
+      const service = url.searchParams.get('service') ?? '';
+      return f.get('username') === 'etudiant' && f.get('password') === 'mot-de-passe-fictif' && f.get('execution') === 'e1s1'
+        ? go(service.startsWith(`${origin}/scodoc`) ? `${service}?ticket=ST-2` : `${origin}/saml/bridge?ticket=ST-1`) : form('<p class="error">Mot de passe invalide</p>');
+    }
+    if (url.pathname === '/saml/bridge') {
+      return page(`<form method="post" action="${origin}/auth/saml2/sp/saml2-acs.php"><input type="hidden" name="SAMLResponse" value="${SAML.replace('+', '&#x2B;').replace(/=/g, '&#x3D;')}"><input type="hidden" name="RelayState" value="r1"></form>`);
+    }
+    if (url.pathname === '/auth/saml2/sp/saml2-acs.php' && request.method === 'POST') {
+      const f = new URLSearchParams(await request.text());
+      return f.get('SAMLResponse') === SAML ? go(`${origin}/admin/tool/mobile/launch.php?service=moodle_mobile_app`, 302, { 'set-cookie': 'mock_session=1; Path=/' }) : page('refusé', 403);
+    }
+    // ---- Faux site de bulletins (ScoDoc) derrière le même CAS ----
+    const scLogged = /(?:^|;\s*)scodoc_session=1/.test(request.headers.get('cookie') ?? '');
+    if (url.pathname === '/scodoc/services/doAuth.php') {
+      if (url.searchParams.get('ticket')) return new Response('ok', { headers: { 'set-cookie': 'scodoc_session=1; Path=/' } });
+      return scLogged ? new Response('ok') : go(`${origin}/cas/login?service=${encodeURIComponent(`${origin}/scodoc/services/doAuth.php`)}`);
+    }
+    if (url.pathname === '/scodoc/services/data.php') {
+      if (!scLogged) return Response.json({ redirect: 'login' });
+      const q = url.searchParams.get('q');
+      if (q === 'semestresEtudiant') return Response.json([{ formsemestre_id: 101, titre_num: 'Semestre 1 (fictif)', date_debut: '2026-09-01' }]);
+      return Response.json({ 'relevé': { publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' } }, ues: {}, ressources: { R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', coef: '1', note: { value: '14.00' } }] } }, saes: {} } });
+    }
     if (url.pathname === '/__stats') return Response.json({ calls: state.calls, byFunction: state.byFunction, saved: state.saved.length });
     const bad = (errorcode) => Response.json({ exception: 'moodle_exception', errorcode, message: errorcode });
     if (url.pathname === '/webservice/rest/server.php' && request.method === 'POST') {

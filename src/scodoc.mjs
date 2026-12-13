@@ -3,64 +3,35 @@
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { courseLabel } from './names.mjs';
+import { createSession } from './http-session.mjs';
+import { encryptSecret, decryptSecret } from './secret.mjs';
 
 const BASE = () => String(rt.env.SCODOC_URL || 'https://bulletins.iut-velizy.uvsq.fr').replace(/\/$/, '');
-const MAX_BYTES = 5 * 1024 * 1024;
 
-export function credentials(env = rt.env) {
-  if (!env.UVSQ_USER || !env.UVSQ_PASSWORD_B64) return null;
-  return { user: env.UVSQ_USER, password: Buffer.from(env.UVSQ_PASSWORD_B64, 'base64').toString('utf8') };
+let session = null;
+
+// Identifiants : saisis dans l'appli (mot de passe chiffré en base) ou, à défaut, UVSQ_USER / UVSQ_PASSWORD_B64 de la configuration.
+export const hasCredentials = () => !!((getMeta('scodoc_user') && getMeta('scodoc_pass')) || (rt.env.UVSQ_USER && rt.env.UVSQ_PASSWORD_B64));
+export async function credentials() {
+  if (getMeta('scodoc_user') && getMeta('scodoc_pass')) return { user: getMeta('scodoc_user'), password: await decryptSecret(getMeta('scodoc_pass')) };
+  if (!rt.env.UVSQ_USER || !rt.env.UVSQ_PASSWORD_B64) return null;
+  return { user: rt.env.UVSQ_USER, password: new TextDecoder().decode(Uint8Array.from(atob(rt.env.UVSQ_PASSWORD_B64), (c) => c.charCodeAt(0))) };
 }
-
-// Petit client HTTP : redirections suivies à la main, cookies gardés par hôte.
-function createSession() {
-  const f = rt.fetchExtra ?? fetch;
-  const jar = new Map();
-  const cookieHeader = (host) => [...(jar.get(host) ?? new Map())].map(([k, v]) => `${k}=${v}`).join('; ');
-  function store(host, setCookie = []) {
-    const m = jar.get(host) ?? new Map();
-    for (const c of setCookie) {
-      const [pair] = c.split(';');
-      const i = pair.indexOf('=');
-      if (i > 0) m.set(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
-    }
-    jar.set(host, m);
-  }
-  async function request(url, { method = 'GET', body = null } = {}) {
-    const u = new URL(url);
-    const headers = { 'User-Agent': 'ecampus-open', Accept: '*/*' };
-    const cookies = cookieHeader(u.host);
-    if (cookies) headers.Cookie = cookies;
-    if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
-    rt.calls++;
-    let res;
-    try { res = await f(url, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(20000) }); }
-    catch (e) { throw new Error(`ScoDoc : ${e.code || e.cause?.code || e.name}`); }
-    store(u.host, res.headers.getSetCookie?.() ?? []);
-    const text = await res.text();
-    if (text.length > MAX_BYTES) throw new Error('ScoDoc : réponse trop grosse');
-    const loc = res.headers.get('location');
-    return { status: res.status, location: loc ? new URL(loc, u).href : null, text };
-  }
-  async function follow(url, opts) {
-    let res = await request(url, opts);
-    let at = url;
-    for (let hops = 0; res.location && res.status >= 300 && res.status < 400; hops++) {
-      if (hops > 10) throw new Error('ScoDoc : trop de redirections');
-      at = res.location;
-      res = await request(at);
-    }
-    return { ...res, url: at };
-  }
-  return { request, follow };
+export async function saveCredentials(user, password) {
+  setMeta('scodoc_user', user);
+  setMeta('scodoc_pass', await encryptSecret(password));
+  session = null;
+}
+export function forgetCredentials() {
+  setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', '');
+  rt.db.exec('DELETE FROM scodoc');
+  session = null;
 }
 
 export class AuthError extends Error {}
 
-let session = null;
-
 async function login(creds) {
-  const s = createSession();
+  const s = createSession({ label: 'ScoDoc' });
   // doAuth.php renvoie vers le formulaire du CAS ; on le remplit, le CAS renvoie le ticket à doAuth.php.
   const form = await s.follow(`${BASE()}/services/doAuth.php`);
   const execution = form.text.match(/name="execution"\s+value="([^"]+)"/)?.[1];
@@ -80,7 +51,9 @@ async function login(creds) {
 }
 
 // Appel à data.php ; une session expirée (réponse « redirect ») déclenche une seule reconnexion.
-export async function query(q, params = {}, creds = credentials()) {
+export async function query(q, params = {}, creds = null) {
+  if (creds) session = null; // identifiants fournis (vérification) : on repart d'une session neuve
+  creds ??= await credentials();
   if (!creds) throw new AuthError('identifiants absents de la configuration');
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!session) session = await login(creds);
@@ -104,7 +77,7 @@ export function keepGrades(r) {
 }
 
 export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
-  if (!credentials()) return { skipped: true };
+  if (!hasCredentials()) return { skipped: true };
   try {
     const sems = await query('semestresEtudiant');
     const list = Array.isArray(sems) ? sems : [];
@@ -126,7 +99,7 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
   }
 }
 
-export const scodocStatus = () => ({ configured: !!credentials(), synced: Number(getMeta('scodoc_synced')) || null, error: getMeta('scodoc_error') || null });
+export const scodocStatus = () => ({ configured: hasCredentials(), synced: Number(getMeta('scodoc_synced')) || null, error: getMeta('scodoc_error') || null });
 
 // Bulletin ScoDoc (format BUT) ramené à une forme stable pour l'interface.
 // Les notes absentes valent « ~ » ou « - » chez ScoDoc : elles deviennent null.

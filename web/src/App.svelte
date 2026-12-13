@@ -11,6 +11,8 @@
   import Settings from './lib/Settings.svelte';
   import Login from './lib/Login.svelte';
   import TokenSetup from './lib/TokenSetup.svelte';
+  import IcalSheet from './lib/IcalSheet.svelte';
+  import NotesSheet from './lib/NotesSheet.svelte';
   import { auth, checkAuth } from './lib/auth.svelte.js';
   import { app, loadOverview, startSync, ui } from './lib/store.svelte.js';
   import { initPush } from './lib/push.svelte.js';
@@ -85,6 +87,8 @@
 {#if !covered && !wide}<TabBar {view} {late} {progress} />{/if}
 <Settings open={ui.settings} onclose={() => (ui.settings = false)} />
 <TokenSetup />
+<IcalSheet />
+<NotesSheet />
 {:else if auth.phase !== 'loading'}
   <Login />
 {/if}

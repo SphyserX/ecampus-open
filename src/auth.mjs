@@ -48,17 +48,17 @@ export async function checkPassword(input) {
 }
 
 // Cinq échecs de suite verrouillent les essais dix minutes.
-export function lockedFor(now = Math.floor(Date.now() / 1000)) {
+export function lockedFor(now = Math.floor(Date.now() / 1000), key = 'login_fail') {
   let f = null;
-  try { f = JSON.parse(getMeta('login_fail') || 'null'); } catch { f = null; }
+  try { f = JSON.parse(getMeta(key) || 'null'); } catch { f = null; }
   if (!f || f.n < MAX_FAILS) return 0;
   return Math.max(0, f.at + LOCK_SECONDS - now);
 }
-export function recordFailure(now = Math.floor(Date.now() / 1000)) {
+export function recordFailure(now = Math.floor(Date.now() / 1000), key = 'login_fail') {
   let f = null;
-  try { f = JSON.parse(getMeta('login_fail') || 'null'); } catch { f = null; }
+  try { f = JSON.parse(getMeta(key) || 'null'); } catch { f = null; }
   if (!f || now - f.at > LOCK_SECONDS) f = { n: 0, at: now };
   f.n++; f.at = now;
-  setMeta('login_fail', JSON.stringify(f));
+  setMeta(key, JSON.stringify(f));
 }
-export const clearFailures = () => setMeta('login_fail', '');
+export const clearFailures = (key = 'login_fail') => setMeta(key, '');

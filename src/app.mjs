@@ -8,8 +8,9 @@ import { isEcampusFile, serveFile, fetchFile } from './files.mjs';
 import { cleanHtml, withProxy } from './html.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabel, defaultName, hasAlias } from './names.mjs';
-import { upcomingExams } from './ical.mjs';
-import { latestBulletin, scodocStatus } from './scodoc.mjs';
+import { upcomingExams, icalUrl } from './ical.mjs';
+import { tokenFromCredentials, SsoError } from './sso.mjs';
+import { latestBulletin, scodocStatus, saveCredentials, forgetCredentials, query as scodocQuery, AuthError as ScodocAuthError } from './scodoc.mjs';
 import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscription, subscriptionCount, pushAll, pushOne } from './notify.mjs';
 import { extractToken } from './token.mjs';
 import { COOKIE, authRequired, passwordSet, issueSession, checkSession, checkPassword, lockedFor, recordFailure, clearFailures } from './auth.mjs';
@@ -89,10 +90,9 @@ export function createApp() {
     return next();
   });
 
-  // ---- Token eCampus saisi dans l'appli ----
-  app.post('/api/token', async (c) => {
-    let token;
-    try { token = extractToken((await body(c)).value).token; } catch (e) { return err(c, 400, e.message); }
+  // ---- Token eCampus ----
+  // Vérifié auprès d'eCampus avant d'être gardé ; ne sort jamais de la base.
+  async function saveToken(c, token) {
     let info;
     try { info = await call('core_webservice_get_site_info', {}, { token }); } catch (e) { return err(c, 400, `eCampus refuse ce token (${e.errorcode || e.message}).`); }
     setMeta('ecampus_token', token);
@@ -100,7 +100,64 @@ export function createApp() {
     setMeta('sync_error', '');
     if (startSync('token')) rt.kick();
     return c.json({ ok: true, site: info.sitename ?? null });
+  }
+  app.post('/api/token', async (c) => {
+    let token;
+    try { token = extractToken((await body(c)).value).token; } catch (e) { return err(c, 400, e.message); }
+    return saveToken(c, token);
   });
+  // Connexion automatique : identifiant et mot de passe de l'établissement, utilisés une seule fois pour obtenir le token.
+  app.post('/api/token/login', async (c) => {
+    const wait = lockedFor(nowSec(), 'sso_fail');
+    if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
+    const b = await body(c);
+    let token;
+    try {
+      token = await tokenFromCredentials({ username: String(b.username ?? '').trim(), password: String(b.password ?? '') });
+    } catch (e) {
+      if (e instanceof SsoError) {
+        if (/refusé/.test(e.message)) recordFailure(nowSec(), 'sso_fail');
+        return err(c, 400, e.message);
+      }
+      return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie, ou colle le token à la main.');
+    }
+    clearFailures('sso_fail');
+    return saveToken(c, token);
+  });
+  // Lien iCal de l'emploi du temps, saisi dans l'appli (vide : retire le lien).
+  app.put('/api/settings/ical', async (c) => {
+    const raw = String((await body(c)).url ?? '').trim();
+    if (raw) {
+      let u;
+      try { u = new URL(raw); } catch { return err(c, 400, 'Adresse invalide.'); }
+      if (u.protocol !== 'https:' || raw.length > 2000) return err(c, 400, 'Le lien doit commencer par https://');
+    }
+    setMeta('ical_url', raw);
+    if (!raw) rt.db.exec('DELETE FROM timetable');
+    if (raw && startSync('ical')) rt.kick();
+    return c.json({ ok: true, configured: !!icalUrl() });
+  });
+
+  // Notes (bulletin ScoDoc) : identifiant et mot de passe de l'établissement, vérifiés puis gardés chiffrés (le mot de passe
+  // est nécessaire à chaque synchro). « Oublier » efface tout.
+  app.put('/api/settings/scodoc', async (c) => {
+    const wait = lockedFor(nowSec(), 'scodoc_fail');
+    if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
+    const b = await body(c);
+    const user = String(b.username ?? '').trim(), password = String(b.password ?? '');
+    if (!user || !password) return err(c, 400, 'Identifiant et mot de passe requis.');
+    try {
+      await scodocQuery('semestresEtudiant', {}, { user, password });
+    } catch (e) {
+      if (e instanceof ScodocAuthError) { recordFailure(nowSec(), 'scodoc_fail'); return err(c, 400, 'Identifiant ou mot de passe refusé.'); }
+      return err(c, 502, 'Le site des bulletins ne répond pas pour le moment. Réessaie plus tard.');
+    }
+    clearFailures('scodoc_fail');
+    await saveCredentials(user, password);
+    if (startSync('notes')) rt.kick();
+    return c.json({ ok: true });
+  });
+  app.delete('/api/settings/scodoc', (c) => { forgetCredentials(); return c.json({ ok: true }); });
 
   // ---- Données ----
   app.get('/api/overview', (c) => {
@@ -112,7 +169,7 @@ export function createApp() {
     const courses = rt.db.prepare('SELECT id, fullname, shortname FROM courses ORDER BY fullname').all().map((x) => ({ ...x, name: courseLabel(x.id, x.fullname) }));
     return c.json({
       now,
-      setup: { tokenSet: hasToken(), site: siteUrl() },
+      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), scodoc: scodocStatus().configured, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
       sync: { ...lastSync(), running: isSyncing(), everyMinutes: syncMinutes() },
       courses,
       assignments: rows.map((r) => ({

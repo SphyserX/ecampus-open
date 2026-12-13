@@ -80,6 +80,75 @@ test('token : refusé s’il est faux, enregistré et jamais renvoyé s’il est
   assert.equal(text.includes(MOCK_TOKEN), false, 'le token ne sort jamais');
 });
 
+test('connexion automatique : bon identifiant enregistre le token, le mot de passe ne revient jamais', async () => {
+  rt.db.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','sso_fail')").run();
+  const r = await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif' }), cookie);
+  const text = await r.text();
+  assert.equal(r.status, 200, text);
+  assert.equal(JSON.parse(text).site, 'Faux eCampus');
+  assert.equal(text.includes('mot-de-passe-fictif'), false);
+  assert.equal(getMeta('ecampus_token'), MOCK_TOKEN);
+  const stored = rt.db.prepare('SELECT group_concat(value) v FROM meta').get().v;
+  assert.equal(stored.includes('mot-de-passe-fictif'), false, 'le mot de passe n’est écrit nulle part en base');
+});
+
+test('connexion automatique : refus clair, puis blocage après cinq échecs', async () => {
+  rt.db.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','sso_fail')").run();
+  for (let i = 0; i < 5; i++) {
+    const r = await req('/api/token/login', json({ username: 'etudiant', password: 'mauvais' }), cookie);
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /refusé/);
+  }
+  assert.equal(getMeta('ecampus_token'), null);
+  const locked = await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif' }), cookie);
+  assert.equal(locked.status, 429);
+  rt.db.prepare("DELETE FROM meta WHERE key = 'sso_fail'").run();
+  await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif' }), cookie); // remet un token valide
+});
+
+test('lien iCal : https seulement, enregistré, retirable', async () => {
+  const put = (url) => req('/api/settings/ical', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) }, cookie);
+  assert.equal((await put('http://exemple.test/cal.ics')).status, 400);
+  assert.equal((await put('pas une adresse')).status, 400);
+  assert.equal((await put('https://exemple.test/cal.ics')).status, 200);
+  assert.equal(getMeta('ical_url'), 'https://exemple.test/cal.ics');
+  assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.ical, true);
+  assert.equal((await put('')).status, 200);
+  assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.ical, false);
+});
+
+test('notes (ScoDoc) : identifiants vérifiés, mot de passe chiffré en base, synchro, puis oubli', async () => {
+  rt.env.SCODOC_URL = `${mock.url}/scodoc`;
+  const put = (b) => req('/api/settings/scodoc', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }, cookie);
+  assert.equal((await put({ username: 'etudiant', password: 'mauvais' })).status, 400);
+  assert.equal(getMeta('scodoc_pass'), null, 'rien d’enregistré après un refus');
+  const ok = await put({ username: 'etudiant', password: 'mot-de-passe-fictif' });
+  assert.equal(ok.status, 200);
+  const dump = rt.db.prepare('SELECT group_concat(key || value) v FROM meta').get().v;
+  assert.equal(dump.includes('mot-de-passe-fictif'), false, 'le mot de passe n’est pas en clair en base');
+  assert.ok(getMeta('scodoc_pass').includes('.'), 'enregistré sous forme chiffrée');
+  while (!(await sync.stepSync()).done);
+  const g = await (await req('/api/grades', {}, cookie)).json();
+  assert.equal(g.status.configured, true);
+  assert.equal(g.status.error, null);
+  assert.equal(g.bulletin.moyenne, 13.5);
+  assert.equal(g.bulletin.modules[0].titre, 'Cours fictif 1');
+  assert.equal((await req('/api/settings/scodoc', { method: 'DELETE' }, cookie)).status, 200);
+  const after = await (await req('/api/grades', {}, cookie)).json();
+  assert.deepEqual([after.status.configured, after.bulletin], [false, null]);
+  assert.equal(getMeta('scodoc_pass'), '');
+});
+
+test('notes : le mot de passe chiffré ne se relit pas si APP_PASSWORD change', async () => {
+  const { encryptSecret, decryptSecret } = await import('../src/secret.mjs');
+  const blob = await encryptSecret('valeur-secrète');
+  assert.equal(await decryptSecret(blob), 'valeur-secrète');
+  const old = rt.env.APP_PASSWORD;
+  rt.env.APP_PASSWORD = 'autre-mot-de-passe';
+  await assert.rejects(decryptSecret(blob), /illisible/);
+  rt.env.APP_PASSWORD = old;
+});
+
 test('après le token : synchro, aperçu, détail, note, renommage', async () => {
   while (!(await sync.stepSync()).done);
   const ov = await (await req('/api/overview', {}, cookie)).json();

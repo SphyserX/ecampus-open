@@ -42,4 +42,4 @@ setInterval(loadOverview, 60000);
 
 // État d'interface partagé : la feuille de réglages s'ouvre depuis n'importe quel écran.
 // calDay : jour à ouvrir dans l'agenda (depuis un DS de la liste « À rendre »).
-export const ui = $state({ settings: false, token: false, rev: 0, calDay: null });
+export const ui = $state({ settings: false, token: false, ical: false, notes: false, rev: 0, calDay: null });

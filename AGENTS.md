@@ -4,11 +4,11 @@ Ce fichier s'adresse à un assistant IA (Claude Code, Codex, Cursor…) à qui u
 
 ## Le projet
 
-`ecampus-open` est un tableau de bord personnel pour eCampus (Moodle). Une installation = un utilisateur, avec son propre token. Cible par défaut : **Cloudflare Workers, plan gratuit**. Alternatives : Docker, Node (voir `README.md`).
+`ecampus-open` est un tableau de bord personnel pour eCampus (Moodle). Une installation = un utilisateur, avec son propre token. Deux modes d'installation : **Cloudflare Workers** (par défaut, plan gratuit, sans serveur) ou **Docker** (pour qui a un serveur). Voir `README.md`.
 
 ## Règles
 
-- **Ne demande jamais le token eCampus** et ne l'écris nulle part : l'utilisateur le colle lui-même dans l'appli (écran du premier lancement, ou Réglages, Token eCampus).
+- **Ne demande jamais le token eCampus, ni l'identifiant et le mot de passe de l'établissement** (connexion automatique, notes), et ne les écris nulle part : l'utilisateur les saisit lui-même dans l'appli (écran du premier lancement, ou Réglages). Ne les teste pas à sa place.
 - **Ne fais jamais passer un secret en argument de commande** ni dans une sortie : mot de passe de l'appli par l'entrée standard ou un fichier temporaire supprimé ensuite (`npx wrangler secret put APP_PASSWORD < fichier`). Ne l'affiche pas.
 - Le mot de passe de l'appli (`APP_PASSWORD`) est choisi **par l'utilisateur** : demande-le-lui, ou propose d'en générer un fort et donne-le-lui une seule fois.
 - Avant de déployer sur son compte Cloudflare, dis-lui ce que tu vas faire (création d'un Worker nommé `ecampus`) et attends son accord.
@@ -16,7 +16,7 @@ Ce fichier s'adresse à un assistant IA (Claude Code, Codex, Cursor…) à qui u
 
 ## Installation sur Cloudflare Workers
 
-Prérequis : Node.js 24 ou plus, un compte Cloudflare gratuit. Vérifie avec `node -v`.
+Prérequis (mode Cloudflare) : Node.js 24 ou plus, un compte Cloudflare gratuit. Vérifie avec `node -v`.
 
 1. `npm install`. Si npm signale des scripts bloqués (esbuild, workerd) : `npm install-scripts approve esbuild workerd`, puis `npm install` à nouveau.
 2. `npx wrangler login` : l'utilisateur s'authentifie dans le navigateur. Vérifie ensuite avec `npx wrangler whoami`.
@@ -24,7 +24,9 @@ Prérequis : Node.js 24 ou plus, un compte Cloudflare gratuit. Vérifie avec `no
 4. `npm run deploy`. La commande affiche l'adresse de l'appli (`https://ecampus.<sous-domaine>.workers.dev`).
    - Erreur « You need to register a workers.dev subdomain » : l'utilisateur doit choisir un sous-domaine dans le tableau de bord Cloudflare (Workers & Pages). Conseille-lui de ne pas y mettre son nom, puis relance.
 5. Définis le mot de passe : `npx wrangler secret put APP_PASSWORD`, valeur lue sur l'entrée standard. L'appli le prend en compte après une dizaine de secondes : tant que `/api/auth/state` répond `"configured":false`, attends.
-6. Donne l'adresse à l'utilisateur. Il l'ouvre, entre le mot de passe, colle son token (`https://<son eCampus>/user/managetoken.php`, clé du service « Moodle mobile web service » ; sinon `node scripts/get-token.mjs` explique l'autre voie).
+6. Donne l'adresse à l'utilisateur. Il l'ouvre, entre le mot de passe de l'appli, puis se connecte à eCampus : connexion automatique (identifiant et mot de passe de l'établissement, utilisés une fois), ou méthode manuelle décrite dans le README, section « Se connecter à eCampus ».
+7. Optionnel, à proposer : l'emploi du temps (Réglages, Emploi du temps ; pour l'IUT de Vélizy le lien se trouve sur `https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx`) et les notes (Réglages, Notes). Les deux se règlent dans l'appli, rien à configurer en ligne de commande.
+8. Rappelle-lui d'activer la double authentification sur son compte Cloudflare et de ne pas mettre son nom dans le sous-domaine `workers.dev`.
 
 ## Vérifier
 
@@ -32,10 +34,9 @@ Prérequis : Node.js 24 ou plus, un compte Cloudflare gratuit. Vérifie avec `no
 - `https://…/api/auth/state` doit répondre `"required":true,"configured":true`. Si `configured` vaut `false`, le secret `APP_PASSWORD` manque.
 - La première synchro démarre toute seule après la saisie du token (environ une minute).
 
-## Autres installations
+## Installation sur un serveur (Docker)
 
-- **Docker** : `cp .env.example .env`, renseigner `ECAMPUS_URL` et `APP_PASSWORD`, `docker compose up -d --build`. Il faut du HTTPS devant (reverse proxy ou tunnel) pour les notifications.
-- **Node** : `npm install`, `cp .env.example .env`, `npm run build`, `npm start`.
+Pour un utilisateur qui a son propre serveur (VPS, Raspberry Pi, NAS) : `cp .env.example .env`, renseigner `ECAMPUS_URL` et `APP_PASSWORD` (obligatoire : `docker compose up` s'arrête sans), puis `docker compose up -d --build`. L'appli écoute sur le port 3000 ; il faut du HTTPS devant (reverse proxy ou tunnel) pour l'installation sur téléphone et les notifications. Vérifie avec `curl -s http://127.0.0.1:3000/api/health` (réponse `{"ok":true}`). Il n'y a que ces deux modes d'installation : Cloudflare Workers et Docker.
 
 ## Si tu dois modifier le code
 

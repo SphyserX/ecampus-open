@@ -79,6 +79,14 @@
     <span class="lb">Token eCampus<span class="hint" class:on={app.data?.setup?.tokenSet}>{app.data?.setup?.tokenSet ? (/token/i.test(app.data?.sync?.error ?? '') ? 'Expiré ou refusé' : 'Enregistré sur le serveur') : 'Pas encore saisi'}</span></span>
     <button class="btn" onclick={() => { onclose?.(); ui.token = true; }}>{app.data?.setup?.tokenSet ? 'Remplacer' : 'Saisir'}</button>
   </div>
+  <div class="setrow">
+    <span class="lb">Emploi du temps<span class="hint" class:on={app.data?.setup?.ical}>{app.data?.setup?.ical ? `Lien enregistré · ${app.data.setup.icalEvents} séances` : 'Pas de lien : agenda sans cours'}</span></span>
+    <button class="btn" onclick={() => { onclose?.(); ui.ical = true; }}>{app.data?.setup?.ical ? 'Modifier' : 'Ajouter'}</button>
+  </div>
+  <div class="setrow">
+    <span class="lb">Notes<span class="hint" class:on={app.data?.setup?.scodoc}>{app.data?.setup?.scodoc ? 'Bulletin activé' : 'Désactivées (facultatif)'}</span></span>
+    <button class="btn" onclick={() => { onclose?.(); ui.notes = true; }}>{app.data?.setup?.scodoc ? 'Gérer' : 'Activer'}</button>
+  </div>
   {#if auth.required}
     <div class="setrow">
       <span class="lb">Session<span class="hint">Efface aussi les copies locales</span></span>

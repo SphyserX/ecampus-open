@@ -42,6 +42,14 @@ initRuntime({
   requireAuth: false,
 });
 
+// Sans mot de passe, le serveur ne démarre que sur cette machine : ailleurs, n'importe qui sur le réseau lirait les devoirs.
+const port = Number(env.PORT || 3000);
+const host = env.HOST || '127.0.0.1';
+if (!env.APP_PASSWORD && !['127.0.0.1', 'localhost', '::1'].includes(host) && env.ALLOW_NO_PASSWORD !== '1') {
+  console.error('Arrêt : APP_PASSWORD n’est pas défini et le serveur écouterait hors de cette machine (HOST=' + host + ').\nDéfinis APP_PASSWORD (voir le README), ou ALLOW_NO_PASSWORD=1 si le réseau est entièrement privé.');
+  process.exit(1);
+}
+
 const app = createApp();
 const dist = join(ROOT, 'web', 'dist');
 if (existsSync(dist)) {
@@ -50,13 +58,8 @@ if (existsSync(dist)) {
   app.get('*', serveStatic({ root, path: 'index.html' }));
 }
 
-const port = Number(env.PORT || 3000);
-const host = env.HOST || '127.0.0.1';
 serve({ fetch: app.fetch, port, hostname: host });
 console.log(`ecampus sur http://${host}:${port}`);
-if (!env.APP_PASSWORD && !['127.0.0.1', 'localhost', '::1'].includes(host)) {
-  console.warn('ATTENTION : aucun APP_PASSWORD et le serveur écoute hors de cette machine. Définis APP_PASSWORD ou limite l’accès au réseau privé.');
-}
 
 const minutes = Math.max(15, Number(env.SYNC_MINUTES) || 45);
 const run = () => tick({ minutes }).catch((e) => console.warn(`planificateur : ${e.message}`));

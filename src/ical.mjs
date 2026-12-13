@@ -1,6 +1,6 @@
 // Emploi du temps : flux iCal public (Celcat ou autre), recopié dans SQLite à chaque synchro.
 import { rt } from './runtime.mjs';
-import { setMeta } from './db.mjs';
+import { getMeta, setMeta } from './db.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -59,9 +59,13 @@ export function parseIcs(text) {
   }).filter((e) => e.start && e.end);
 }
 
+// Le lien saisi dans l'appli l'emporte sur la variable ICAL_URL.
+export const icalUrl = () => getMeta('ical_url') || rt.env.ICAL_URL || '';
+
 export async function syncTimetable() {
-  if (!rt.env.ICAL_URL) return { skipped: true };
-  const events = parseIcs(await download(rt.env.ICAL_URL));
+  const url = icalUrl();
+  if (!url) return { skipped: true };
+  const events = parseIcs(await download(url));
   if (!events.length) throw new Error('iCal vide : emploi du temps conservé');
   const ins = rt.db.prepare('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)');
   rt.db.tx(() => {
