@@ -88,7 +88,7 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, su
    npx wrangler secret put APP_PASSWORD
    ```
 
-   La commande te demande le mot de passe (rien ne s'affiche pendant la saisie). Choisis-le long et propre à cette appli. Il est pris en compte en quelques secondes ; si l'appli répond encore « Mot de passe manquant » après une minute, relance `npm run deploy`.
+   La commande te demande le mot de passe (rien ne s'affiche pendant la saisie). Choisis-le long et propre à cette appli. Il est pris en compte en quelques secondes, sans redéployer. Le temps que Cloudflare propage le changement (jusqu'à une minute), l'ancien et le nouveau mot de passe peuvent répondre tour à tour.
 7. **Ouvre l'adresse**, entre ce mot de passe, puis connecte-toi à eCampus (voir [Se connecter à eCampus](#se-connecter-à-ecampus-token)). La première synchro démarre toute seule et dure une minute environ.
 8. **Installe l'appli sur ton téléphone** (Chrome sur Android : menu, « Installer l'application » ; iPhone : voir [Notifications](#notifications)) et active les notifications dans Réglages.
 9. **Ajoute ton emploi du temps** et, si tu veux, tes notes : [Emploi du temps](#emploi-du-temps), [Notes](#notes-bulletin).
@@ -248,9 +248,9 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **Je n'arrive pas à ouvrir l'adresse juste après le déploiement.** Attends une à deux minutes (certificat du sous-domaine), puis recharge.
 
-**« Mot de passe manquant » ou l'appli refuse tout.** Le secret `APP_PASSWORD` n'est pas défini ou n'est pas encore pris en compte (quelques secondes). Lance `npx wrangler secret put APP_PASSWORD`, attends, recharge ; si ça persiste après une minute, relance `npm run deploy`.
+**« Mot de passe manquant » ou l'appli refuse tout.** Le secret `APP_PASSWORD` n'est pas défini ou n'est pas encore pris en compte (quelques secondes). Lance `npx wrangler secret put APP_PASSWORD`, attends quelques secondes, recharge ; si ça persiste après une ou deux minutes, relance `npm run deploy`.
 
-**Je ne me souviens plus du mot de passe de l'appli.** Redéfinis-le avec la même commande : l'ancien cesse de fonctionner et toutes les sessions ouvertes sont fermées. Si tu avais activé les notes, ressaisis alors tes identifiants dans Réglages, Notes.
+**Je ne me souviens plus du mot de passe de l'appli.** Redéfinis-le avec la même commande : l'ancien cesse de fonctionner en quelques secondes et toutes les sessions ouvertes sont fermées (compte jusqu'à une minute, le temps de la propagation). Si tu avais activé les notes, ressaisis alors tes identifiants dans Réglages, Notes.
 
 **La connexion automatique échoue.** Lis le message : identifiant refusé (vérifie-le sur eCampus), établissement introuvable (règle `SSO_IDP`), double authentification ou page inattendue (utilise la [méthode manuelle](#méthode-manuelle)).
 
