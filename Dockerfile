@@ -14,6 +14,8 @@ COPY src ./src
 COPY node ./node
 COPY certs ./certs
 COPY --from=build /app/web/dist ./web/dist
+# /data appartient à l'utilisateur node avant d'être déclaré volume, sinon la base n'y serait pas inscriptible
+RUN mkdir -p /data && chown node:node /data
 VOLUME /data
 EXPOSE 3000
 USER node

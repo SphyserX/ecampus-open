@@ -1,28 +1,44 @@
 # ecampus-open
 
-Tableau de bord personnel pour eCampus (Moodle) : les devoirs à rendre classés par urgence, le détail de chaque devoir, le dépôt de fichiers, des notes perso, l'agenda, les annonces, et des **notifications** de rappel (Web Push) réglables dans l'appli.
+**Tous tes rendus eCampus au même endroit, avec des rappels sur ton téléphone.**
 
-Une installation = **un seul utilisateur** : chacun déploie la sienne avec son propre token eCampus, et personne d'autre n'y a accès. Rien ne passe par un serveur commun.
+eCampus (Moodle) cache les échéances dans les cours, et on s'en rend compte la veille. Cette appli les range **par urgence**, te prévient **quand tu veux** (3 jours avant, la veille, 3 heures avant…), et te laisse **déposer tes fichiers** sans rouvrir eCampus. Elle est gratuite, open source, et **c'est toi seul qui la fais tourner** : personne d'autre n'a accès à tes données.
 
-> **Tu es une IA, ou tu veux en faire installer une ?** Lis [`AGENTS.md`](AGENTS.md). Une ligne suffit à l'utilisateur : « Installe ecampus-open en suivant les instructions de `AGENTS.md` dans ce dépôt. »
+<p align="center">
+  <img src="docs/ecran-devoirs.png" width="230" alt="Liste des devoirs à rendre, classés par échéance">
+  <img src="docs/ecran-reglages.png" width="230" alt="Réglages des rappels : devoirs, DS, nouveaux devoirs, annonces">
+  <img src="docs/ecran-token.png" width="230" alt="Saisie du token eCampus au premier lancement">
+</p>
 
-Trois façons de l'installer, de la plus simple à la plus technique :
+*(Captures avec des données inventées.)*
 
-| | Il te faut | Coût |
-|---|---|---|
-| **Cloudflare Workers** (conseillé) | un compte Cloudflare, un ordinateur pour la mise en place | gratuit |
-| Docker | une machine allumée en permanence | selon la machine |
-| Node | idem, Node 24 ou plus | selon la machine |
+## Ce que tu as
 
-## Installer sur Cloudflare Workers
+- **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne.
+- **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé.
+- **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs et des annonces.
+- **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin ScoDoc, facultatif), et **notes perso** sur chaque devoir.
+- **Application installable** sur Android et iPhone, qui s'ouvre sans recharger et marche un peu hors ligne.
 
-Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare.
+## Choisis ta façon de l'installer
+
+| Tu as… | Choisis | Temps | Coût |
+|---|---|---|---|
+| Rien de particulier, juste un ordinateur pour la mise en place | **Cloudflare Workers** | environ 10 minutes | gratuit |
+| Un serveur, un Raspberry Pi ou un NAS | **Docker** | environ 5 minutes | ton matériel |
+| Un PC qui reste allumé et Node.js | **Node** | environ 5 minutes | ton matériel |
+
+Pas envie de taper les commandes ? Donne ce dépôt à ton assistant IA : « *Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.* » (Claude Code, Codex, Cursor…). Il te posera les questions nécessaires. Les détails sont [plus bas](#le-faire-faire-par-une-ia).
+
+## Installer sur Cloudflare Workers (sans serveur)
+
+Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, sur leur offre gratuite.
 
 1. Crée un compte gratuit sur [dash.cloudflare.com](https://dash.cloudflare.com) (pas de carte bancaire). Dans « Workers & Pages », choisis ton sous-domaine `xxx.workers.dev` quand il le demande. Il apparaîtra dans l'adresse de ton appli : évite d'y mettre ton nom.
 2. Installe [Node.js](https://nodejs.org) (version 24 ou plus), puis dans un terminal :
 
    ```bash
-   git clone <adresse de ce dépôt> ecampus-open
+   git clone https://github.com/SphyserX/ecampus-open.git
    cd ecampus-open
    npm install
    npx wrangler login          # ouvre le navigateur : autorise l'accès
@@ -37,25 +53,23 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare.
    npm run deploy
    ```
 
-   La commande affiche l'adresse `https://ecampus.xxx.workers.dev`. Tant que le mot de passe n'est pas défini (étape suivante), l'appli refuse tout accès.
+   La commande affiche l'adresse `https://ecampus.xxx.workers.dev`. Tant que le mot de passe n'est pas défini (étape suivante), l'appli refuse tout accès. Juste après le premier déploiement, l'adresse peut mettre une à deux minutes à répondre : c'est normal.
 5. Choisis le mot de passe de ton appli (elle est publique sur Internet : sans lui, personne ne peut entrer, pas même toi) :
 
    ```bash
    npx wrangler secret put APP_PASSWORD
    ```
 
-6. Ouvre l'adresse, entre le mot de passe, puis colle ton token eCampus (voir plus bas). La première synchro démarre toute seule.
+6. Ouvre l'adresse, entre le mot de passe, puis colle ton token eCampus (voir [plus bas](#obtenir-ton-token-ecampus)). La première synchro démarre toute seule.
 7. Installe l'appli sur le téléphone (Chrome sur Android : menu, « Installer l'application ») et active les notifications dans Réglages.
 
 ### Le faire faire par une IA
 
-Si tu utilises Claude Code, Codex ou un assistant équivalent, une ligne suffit (le détail est dans [`AGENTS.md`](AGENTS.md)) :
+Une ligne suffit (le détail est dans [`AGENTS.md`](AGENTS.md)) :
 
 > Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.
 
-Ou, pour lui donner toute la marche à suivre d'un coup :
-
-> Installe ce projet sur mon compte Cloudflare Workers en suivant le README, section « Installer sur Cloudflare Workers ». Lance `npm install`, puis `npx wrangler login` (je m'authentifie dans le navigateur), demande-moi le mot de passe à utiliser pour `APP_PASSWORD` et puis lance `npm run deploy` et, une fois le Worker créé, enregistre-le avec `npx wrangler secret put APP_PASSWORD` sans l'afficher. Ne me demande jamais mon token eCampus : je le collerai moi-même dans l'appli. À la fin, donne-moi l'adresse de l'appli.
+L'IA te demandera ton accord avant de créer quoi que ce soit, te fera choisir le mot de passe de l'appli, et **ne te demandera jamais ton token** : tu le colles toi-même dans l'appli.
 
 ## Obtenir ton token eCampus
 
@@ -108,6 +122,20 @@ Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **q
 - **Android** : installe l'appli depuis Chrome. Dans Samsung Internet, la demande d'autorisation peut ne pas s'afficher.
 - **iPhone** (iOS 16.4 ou plus) : seulement depuis l'appli ajoutée à l'écran d'accueil (Partager, « Sur l'écran d'accueil »), ouverte depuis son icône. **Non testé sur un vrai iPhone** : si ça ne marche pas, ouvre une issue avec la version d'iOS.
 - Il faut du HTTPS (Cloudflare l'apporte).
+
+## Questions fréquentes
+
+**Mes camarades peuvent-ils voir mes devoirs ?** Non. Chaque installation est personnelle : ton Worker (ou ton serveur) n'a qu'un utilisateur, protégé par ton mot de passe. Je n'ai accès à rien chez toi, et rien ne passe par un serveur commun.
+
+**Mon token est-il en sécurité ?** Il reste dans la base de ton Worker ou de ton serveur et n'est jamais renvoyé au navigateur. Comme pour tout hébergeur, ta confiance va à Cloudflare (ou à ta machine) : active la double authentification sur ton compte Cloudflare. Tu peux le révoquer à tout moment sur eCampus (Préférences, Clés de sécurité, réinitialiser la clé).
+
+**Ça me coûte quelque chose ?** Non, avec l'offre gratuite de Cloudflare. Pour une personne, tu restes très en dessous des quotas.
+
+**Ça marche sur iPhone ?** L'appli s'installe et s'affiche. Les notifications demandent iOS 16.4 ou plus et l'appli ajoutée à l'écran d'accueil. Elles n'ont pas pu être testées sur un vrai iPhone : dis-moi si ça marche.
+
+**Et si mon établissement n'est pas l'UVSQ ?** Les devoirs, cours, agenda iCal et notifications devraient marcher avec n'importe quel Moodle (change `ECAMPUS_URL`). Le bulletin ScoDoc et la reconnaissance des groupes `A1` à `D9` sont propres à l'IUT.
+
+**Le token a expiré, que faire ?** L'appli te le dit (bandeau et notification). Ouvre Réglages, Token eCampus, et colles-en un nouveau.
 
 ## Limites connues
 
