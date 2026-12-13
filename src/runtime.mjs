@@ -1,0 +1,20 @@
+// Contexte partagé par le cœur : configuration, base SQL synchrone et hooks propres à la plateforme.
+// Chaque entrée (Node, Worker) appelle initRuntime() avant de servir quoi que ce soit.
+export const rt = {
+  env: {},
+  db: null,
+  // Demande d'exécuter la synchro en arrière-plan (Node : tout de suite ; Worker : par alarme).
+  kick: () => {},
+  // fetch avec autorités de certification supplémentaires (Node seulement), pour l'emploi du temps et ScoDoc.
+  fetchExtra: null,
+  // Les Workers sont publics : le mot de passe est obligatoire.
+  requireAuth: false,
+  // Nombre d'appels sortants faits depuis le démarrage (sert à découper la synchro).
+  calls: 0,
+  vapid: null,
+};
+
+export function initRuntime(opts) {
+  Object.assign(rt, { vapid: null }, opts);
+  return rt;
+}

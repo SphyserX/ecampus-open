@@ -1,0 +1,192 @@
+// Bulletin de notes : passerelle ScoDoc (Scodoc_Notes) d'un IUT, connexion par un CAS.
+// Les identifiants viennent de la configuration (UVSQ_USER, UVSQ_PASSWORD_B64) et ne sont jamais journalisés.
+import { rt } from './runtime.mjs';
+import { getMeta, setMeta } from './db.mjs';
+import { courseLabel } from './names.mjs';
+
+const BASE = () => String(rt.env.SCODOC_URL || 'https://bulletins.iut-velizy.uvsq.fr').replace(/\/$/, '');
+const MAX_BYTES = 5 * 1024 * 1024;
+
+export function credentials(env = rt.env) {
+  if (!env.UVSQ_USER || !env.UVSQ_PASSWORD_B64) return null;
+  return { user: env.UVSQ_USER, password: Buffer.from(env.UVSQ_PASSWORD_B64, 'base64').toString('utf8') };
+}
+
+// Petit client HTTP : redirections suivies à la main, cookies gardés par hôte.
+function createSession() {
+  const f = rt.fetchExtra ?? fetch;
+  const jar = new Map();
+  const cookieHeader = (host) => [...(jar.get(host) ?? new Map())].map(([k, v]) => `${k}=${v}`).join('; ');
+  function store(host, setCookie = []) {
+    const m = jar.get(host) ?? new Map();
+    for (const c of setCookie) {
+      const [pair] = c.split(';');
+      const i = pair.indexOf('=');
+      if (i > 0) m.set(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
+    }
+    jar.set(host, m);
+  }
+  async function request(url, { method = 'GET', body = null } = {}) {
+    const u = new URL(url);
+    const headers = { 'User-Agent': 'ecampus-open', Accept: '*/*' };
+    const cookies = cookieHeader(u.host);
+    if (cookies) headers.Cookie = cookies;
+    if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    rt.calls++;
+    let res;
+    try { res = await f(url, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(20000) }); }
+    catch (e) { throw new Error(`ScoDoc : ${e.code || e.cause?.code || e.name}`); }
+    store(u.host, res.headers.getSetCookie?.() ?? []);
+    const text = await res.text();
+    if (text.length > MAX_BYTES) throw new Error('ScoDoc : réponse trop grosse');
+    const loc = res.headers.get('location');
+    return { status: res.status, location: loc ? new URL(loc, u).href : null, text };
+  }
+  async function follow(url, opts) {
+    let res = await request(url, opts);
+    let at = url;
+    for (let hops = 0; res.location && res.status >= 300 && res.status < 400; hops++) {
+      if (hops > 10) throw new Error('ScoDoc : trop de redirections');
+      at = res.location;
+      res = await request(at);
+    }
+    return { ...res, url: at };
+  }
+  return { request, follow };
+}
+
+export class AuthError extends Error {}
+
+let session = null;
+
+async function login(creds) {
+  const s = createSession();
+  // doAuth.php renvoie vers le formulaire du CAS ; on le remplit, le CAS renvoie le ticket à doAuth.php.
+  const form = await s.follow(`${BASE()}/services/doAuth.php`);
+  const execution = form.text.match(/name="execution"\s+value="([^"]+)"/)?.[1];
+  const action = form.text.match(/<form[^>]*id="fm1"[^>]*action="([^"]+)"/)?.[1];
+  if (!execution || !action) throw new Error('ScoDoc : formulaire du CAS introuvable');
+  // action="login" sans paramètre : on garde le « service » de la page du formulaire.
+  const target = new URL(action.replace(/&amp;/g, '&'), form.url);
+  if (!target.search) target.search = new URL(form.url).search;
+  const loginUrl = target.href;
+  const body = new URLSearchParams({ username: creds.user, password: creds.password, execution, _eventId: 'submit', geolocation: '' }).toString();
+  const res = await s.request(loginUrl, { method: 'POST', body });
+  if (!res.location || !/ticket=/.test(res.location)) {
+    throw new AuthError(/password|mot de passe|invalid|incorrect|erron/i.test(res.text) ? 'identifiants UVSQ refusés' : `ScoDoc : connexion CAS refusée (HTTP ${res.status})`);
+  }
+  await s.follow(res.location);
+  return s;
+}
+
+// Appel à data.php ; une session expirée (réponse « redirect ») déclenche une seule reconnexion.
+export async function query(q, params = {}, creds = credentials()) {
+  if (!creds) throw new AuthError('identifiants absents de la configuration');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!session) session = await login(creds);
+    const url = `${BASE()}/services/data.php?${new URLSearchParams({ q, ...params })}`;
+    const res = await session.request(url);
+    let json;
+    try { json = JSON.parse(res.text); } catch { throw new Error(`ScoDoc : réponse illisible (HTTP ${res.status})`); }
+    if (json.redirect) { session = null; continue; }
+    if (json.erreur) throw new Error(`ScoDoc : ${json.erreur}`);
+    return json;
+  }
+  throw new AuthError('ScoDoc : session refusée après reconnexion');
+}
+
+// Seules les notes sont gardées : l'état civil du relevé (INE, NIP, naissance, e-mails) n'est jamais stocké.
+export function keepGrades(r) {
+  if (!r || typeof r !== 'object') return null;
+  const { publie, ues, ressources, saes, options } = r;
+  const sem = r.semestre ?? {};
+  return { publie, ues, ressources, saes, options, semestre: { numero: sem.numero, annee_universitaire: sem.annee_universitaire, date_debut: sem.date_debut, notes: sem.notes, rang: sem.rang, ECTS: sem.ECTS } };
+}
+
+export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
+  if (!credentials()) return { skipped: true };
+  try {
+    const sems = await query('semestresEtudiant');
+    const list = Array.isArray(sems) ? sems : [];
+    const put = rt.db.prepare('INSERT INTO scodoc(semestre,json,synced_at) VALUES(?,?,?) ON CONFLICT(semestre) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at');
+    let n = 0;
+    for (const s of list) {
+      const id = String(s.formsemestre_id ?? '');
+      if (!/^\d+$/.test(id)) continue;
+      const r = await query('relevéEtudiant', { semestre: id });
+      put.run(id, JSON.stringify({ semestre: s, releve: keepGrades(r['relevé']) }), now);
+      n++;
+    }
+    setMeta('scodoc_synced', now);
+    setMeta('scodoc_error', '');
+    return { semestres: n };
+  } catch (e) {
+    setMeta('scodoc_error', e.message);
+    throw e;
+  }
+}
+
+export const scodocStatus = () => ({ configured: !!credentials(), synced: Number(getMeta('scodoc_synced')) || null, error: getMeta('scodoc_error') || null });
+
+// Bulletin ScoDoc (format BUT) ramené à une forme stable pour l'interface.
+// Les notes absentes valent « ~ » ou « - » chez ScoDoc : elles deviennent null.
+const num = (v) => {
+  const x = typeof v === 'object' && v !== null ? v.value : v;
+  const n = Number(String(x ?? '').replace(',', '.'));
+  return x === '' || x == null || Number.isNaN(n) ? null : n;
+};
+const stats = (o) => (o && typeof o === 'object' ? { min: num(o.min), max: num(o.max), moy: num(o.moy) } : null);
+
+// « RT1R04 » devient « R1.04 » et « RT1SA01 » « SAÉ 1.01 », comme dans l'emploi du temps.
+export const displayCode = (c) => String(c).replace(/^RT(\d)R(\d+)$/, 'R$1.$2').replace(/^RT(\d)SA(\d+)$/, 'SAÉ $1.$2');
+
+export function normalizeReleve(r) {
+  if (!r || typeof r !== 'object') return null;
+  const modules = (kind, src) => Object.entries(src ?? {}).map(([code, m]) => {
+    const evaluations = (m.evaluations ?? []).map((e) => {
+      const raw = typeof e.note === 'object' ? e.note?.value : e.note;
+      return {
+        id: e.id, description: e.description || 'Évaluation', date: e.date ?? e.date_debut ?? null,
+        coef: num(e.coef), note: num(e.note), moy: num(e.note?.moy),
+        // « ABS », « EXC »… affichés tels quels ; « ~ » veut dire pas encore de note.
+        mark: num(e.note) == null && raw && raw !== '~' && raw !== '-' ? String(raw) : null,
+      };
+    });
+    // Le bulletin BUT ne donne pas de moyenne par ressource : moyenne des notes pondérée par les coefficients.
+    const noted = evaluations.filter((e) => e.note != null && e.coef);
+    const w = noted.reduce((t, e) => t + e.coef, 0);
+    const own = num(m.moyenne);
+    return {
+      code: displayCode(code), raw: code, kind, titre: m.titre ?? code, evaluations,
+      moyenne: own ?? (w ? Math.round((noted.reduce((t, e) => t + e.note * e.coef, 0) / w) * 100) / 100 : null),
+      computed: own == null && !!w, stats: stats(m.moyenne),
+    };
+  });
+  const ues = Object.entries(r.ues ?? {}).map(([code, u]) => ({
+    code, titre: u.titre ?? code, moyenne: num(u.moyenne), stats: stats(u.moyenne), ects: num(u.ECTS?.acquis ?? u.ects), color: u.color ?? null,
+    rang: u.moyenne?.rang ? { value: u.moyenne.rang, total: u.moyenne.total ?? null } : null,
+  }));
+  return {
+    publie: r.publie !== false,
+    semestre: { numero: r.semestre?.numero ?? null, annee: r.semestre?.annee_universitaire ?? null, groupes: (r.semestre?.groupes ?? []).map((g) => g.group_name).filter(Boolean) },
+    moyenne: num(r.semestre?.notes), rang: r.semestre?.rang ? { value: r.semestre.rang.value ?? null, total: r.semestre.rang.total ?? null } : null,
+    ues, modules: [...modules('ressource', r.ressources), ...modules('sae', r.saes)],
+  };
+}
+
+// Dernier semestre connu, le plus récent d'abord.
+export function latestBulletin() {
+  const rows = rt.db.prepare('SELECT semestre, json, synced_at FROM scodoc').all();
+  if (!rows.length) return null;
+  const parsed = rows.map((r) => ({ ...JSON.parse(r.json), synced: r.synced_at, id: r.semestre }));
+  parsed.sort((a, b) => String(b.semestre?.date_debut ?? b.id).localeCompare(String(a.semestre?.date_debut ?? a.id)) || Number(b.id) - Number(a.id));
+  const last = parsed[0];
+  const b = normalizeReleve(last.releve);
+  // Titres ScoDoc abrégés (« Ini. Rés. ») : on prend le nom du cours eCampus de même code, renommage compris.
+  const courses = rt.db.prepare('SELECT id, fullname FROM courses').all();
+  for (const m of b?.modules ?? []) {
+    const c = courses.find((x) => x.fullname.endsWith(`(${m.raw})`));
+    if (c) m.titre = courseLabel(c.id, c.fullname);
+  }
+  return { id: last.id, titre: last.semestre?.titre_num ?? last.semestre?.titre ?? null, synced: last.synced, ...b };
+}

@@ -1,0 +1,22 @@
+<script>
+  // Pages côte à côte qu'on fait glisser (défilement horizontal avec accroche) : comme les onglets d'une application native.
+  let { index, onchange, progress = $bindable(0), children } = $props();
+  let el = $state();
+
+  $effect(() => {
+    if (!el) return;
+    const target = index * el.clientWidth;
+    if (Math.abs(el.scrollLeft - target) < 2) return;
+    // Changement venu d'un onglet ou de l'historique : saut direct. Le glissement n'existe qu'au doigt.
+    el.scrollTo({ left: target, behavior: 'instant' });
+  });
+
+  const onscroll = () => { progress = el.scrollLeft / el.clientWidth; };
+  // Fin du glissement : la page la plus proche devient la page courante.
+  const onscrollend = () => {
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    if (i !== index) { navigator.vibrate?.(6); onchange(i); }
+  };
+</script>
+
+<div class="pager" bind:this={el} {onscroll} {onscrollend}>{@render children?.()}</div>

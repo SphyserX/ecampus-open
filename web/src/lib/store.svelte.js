@@ -1,0 +1,45 @@
+// État partagé : rendu immédiat depuis le cache local du navigateur, rafraîchi en arrière-plan.
+const KEY = 'overview-v1';
+let initial = null;
+try { initial = JSON.parse(localStorage.getItem(KEY)); } catch { /* cache absent ou corrompu */ }
+
+export const app = $state({
+  data: initial,
+  loading: !initial,
+  offline: false,
+  now: Math.floor(Date.now() / 1000),
+});
+
+export async function loadOverview() {
+  try {
+    const r = await fetch('/api/overview');
+    if (!r.ok) throw new Error(String(r.status));
+    app.data = await r.json();
+    app.offline = false;
+    localStorage.setItem(KEY, JSON.stringify(app.data));
+    // Pastille sur l'icône de l'application installée : nombre de devoirs encore à rendre.
+    const n = app.data.assignments.filter((a) => a.state !== 'rendu').length;
+    if ('setAppBadge' in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  } catch {
+    app.offline = true;
+  } finally {
+    app.loading = false;
+  }
+}
+
+export async function startSync() {
+  await fetch('/api/sync', { method: 'POST' }).catch(() => {});
+  await loadOverview();
+  // La synchro tourne côté serveur : on relit jusqu'à la fin.
+  for (let i = 0; i < 60 && app.data?.sync.running; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    await loadOverview();
+  }
+}
+
+setInterval(() => { app.now = Math.floor(Date.now() / 1000); }, 30000);
+setInterval(loadOverview, 60000);
+
+// État d'interface partagé : la feuille de réglages s'ouvre depuis n'importe quel écran.
+// calDay : jour à ouvrir dans l'agenda (depuis un DS de la liste « À rendre »).
+export const ui = $state({ settings: false, token: false, rev: 0, calDay: null });

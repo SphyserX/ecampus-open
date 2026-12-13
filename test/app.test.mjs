@@ -1,0 +1,154 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { freshRuntime } from './helpers.mjs';
+import { startMock } from './mock-server.mjs';
+import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
+
+const mock = await startMock({ courses: 3, assignmentsPerCourse: 3 });
+after(() => mock.close());
+const rt = freshRuntime({ ECAMPUS_URL: mock.url, APP_PASSWORD: 'un-mot-de-passe-test' });
+const { createApp } = await import('../src/app.mjs');
+const sync = await import('../src/sync.mjs');
+const { getMeta } = await import('../src/db.mjs');
+const app = createApp();
+const req = (path, init = {}, cookie) => app.request(path, { ...init, headers: { ...(init.headers ?? {}), ...(cookie ? { cookie } : {}) } });
+const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+let cookie;
+
+test('sans connexion : tout /api (sauf auth et santé) est refusé', async () => {
+  assert.equal((await req('/api/overview')).status, 401);
+  assert.equal((await req('/api/notif-prefs')).status, 401);
+  assert.equal((await req('/api/health')).status, 200);
+  const st = await (await req('/api/auth/state')).json();
+  assert.deepEqual([st.required, st.authenticated], [true, false]);
+});
+
+test('mauvais mot de passe refusé, bon mot de passe ouvre une session', async () => {
+  const bad = await req('/api/auth/login', json({ password: 'non' }));
+  assert.equal(bad.status, 401);
+  const ok = await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }));
+  assert.equal(ok.status, 200);
+  const set = ok.headers.get('set-cookie');
+  assert.match(set, /HttpOnly/i); assert.match(set, /SameSite=Lax/i);
+  assert.doesNotMatch(set, /Secure/i, 'requête HTTP : pas de Secure');
+  cookie = set.split(';')[0];
+  assert.equal((await req('/api/overview', {}, cookie)).status, 200);
+  assert.equal((await (await req('/api/auth/state', {}, cookie)).json()).authenticated, true);
+});
+
+test('cookie falsifié ou expiré refusé', async () => {
+  assert.equal((await req('/api/overview', {}, 'ecampus_session=9999999999.AAAA')).status, 401);
+  assert.equal((await req('/api/overview', {}, 'ecampus_session=1.AAAA')).status, 401);
+  const forged = cookie.replace(/\.(.)/, '.X$1');
+  assert.equal((await req('/api/overview', {}, forged)).status, 401);
+});
+
+test('cinq échecs verrouillent la connexion, même avec le bon mot de passe', async () => {
+  for (let i = 0; i < 5; i++) await req('/api/auth/login', json({ password: 'faux' }));
+  const r = await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }));
+  assert.equal(r.status, 429);
+  rt.db.prepare("DELETE FROM meta WHERE key = 'login_fail'").run();
+});
+
+test('requête d’écriture venue d’un autre site refusée', async () => {
+  const r = await req('/api/sync', { method: 'POST', headers: { origin: 'https://autre-site.test' } }, cookie);
+  assert.equal(r.status, 403);
+});
+
+test('origine « null » refusée sans erreur, cookie Secure derrière un proxy HTTPS', async () => {
+  const r = await req('/api/sync', { method: 'POST', headers: { origin: 'null' } }, cookie);
+  assert.equal(r.status, 403);
+  const l = await req('/api/auth/login', { ...json({ password: 'un-mot-de-passe-test' }), headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https' } });
+  assert.match(l.headers.get('set-cookie'), /Secure/i);
+});
+
+test('token : refusé s’il est faux, enregistré et jamais renvoyé s’il est bon', async () => {
+  assert.equal((await req('/api/token', json({ value: 'pas un token' }), cookie)).status, 400);
+  const wrong = await req('/api/token', json({ value: 'f'.repeat(32) }), cookie);
+  assert.equal(wrong.status, 400);
+  assert.equal(getMeta('ecampus_token'), null);
+  const ov0 = await (await req('/api/overview', {}, cookie)).json();
+  assert.equal(ov0.setup.tokenSet, false);
+  const url = `moodlemobile://token=${btoa(`signature:::${MOCK_TOKEN}`)}`;
+  const ok = await req('/api/token', json({ value: url }), cookie);
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).site, 'Faux eCampus');
+  const ov = await req('/api/overview', {}, cookie);
+  const text = await ov.text();
+  assert.equal(JSON.parse(text).setup.tokenSet, true);
+  assert.equal(text.includes(MOCK_TOKEN), false, 'le token ne sort jamais');
+});
+
+test('après le token : synchro, aperçu, détail, note, renommage', async () => {
+  while (!(await sync.stepSync()).done);
+  const ov = await (await req('/api/overview', {}, cookie)).json();
+  assert.equal(ov.courses.length, 3);
+  assert.equal(ov.assignments.length, 6, '2 devoirs par cours (le 3e vise le groupe A2)');
+  const id = ov.assignments[0].id;
+  const d = await (await req(`/api/assignments/${id}`, {}, cookie)).json();
+  assert.equal(d.rules.maxFiles, 3);
+  assert.equal(d.ecampusUrl.startsWith(mock.url), true);
+  const put = (path, body) => req(path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, cookie);
+  assert.equal((await put(`/api/assignments/${id}/note`, { body: 'à relire' })).status, 200);
+  assert.equal((await (await req(`/api/assignments/${id}`, {}, cookie)).json()).note, 'à relire');
+  const al = await (await put('/api/courses/101/alias', { alias: 'Maths' })).json();
+  assert.equal(al.name, 'Maths');
+  assert.equal((await (await req('/api/courses', {}, cookie)).json()).find((c) => c.id === 101).name, 'Maths');
+  const news = await (await req('/api/news', {}, cookie)).json();
+  assert.equal(news.announcements.length >= 1, true);
+});
+
+test('réglages des rappels : lecture, écriture, valeurs invalides refusées', async () => {
+  const put = (body) => req('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, cookie);
+  const g = await (await req('/api/notif-prefs', {}, cookie)).json();
+  assert.deepEqual(g.exam, ['2d']);
+  assert.ok(g.presets.assign.includes('3h'));
+  const r = await put({ assign: ['1d', '6h'], exam: ['3d', '1h'], news: false });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await (await req('/api/notif-prefs', {}, cookie)).json().then((x) => [x.assign, x.exam, x.news, x.ann]), [['1d', '6h'], ['3d', '1h'], false, true]);
+  assert.equal((await put({ assign: ['x'] })).status, 400);
+  assert.equal((await put({ exam: ['999d'] })).status, 400);
+  assert.equal((await put({ assign: 'pas une liste' })).status, 400);
+});
+
+test('dépôt de fichiers : relecture, envoi, vérification après coup', async () => {
+  const ov = await (await req('/api/overview', {}, cookie)).json();
+  const id = ov.assignments[0].id;
+  const form = new FormData();
+  form.set('keep', '[]'); form.set('base', '[]');
+  form.append('file', new Blob(['contenu']), 'rendu.pdf');
+  const r = await req(`/api/assignments/${id}/deposit`, { method: 'POST', body: form }, cookie);
+  const out = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(out));
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.actual.map((f) => f.name), ['rendu.pdf']);
+  const bad = new FormData(); bad.set('keep', '[]'); bad.set('base', '["rendu.pdf"]'); bad.append('file', new Blob(['x']), 'rendu.exe');
+  assert.equal((await req(`/api/assignments/${id}/deposit`, { method: 'POST', body: bad }, cookie)).status, 400, 'type refusé');
+  const stale = new FormData(); stale.set('keep', '[]'); stale.set('base', '[]'); stale.append('file', new Blob(['x']), 'a.pdf');
+  assert.equal((await req(`/api/assignments/${id}/deposit`, { method: 'POST', body: stale }, cookie)).status, 409, 'dépôt changé entre-temps');
+});
+
+test('fichiers : relais pour eCampus seulement, types actifs forcés en téléchargement', async () => {
+  assert.equal((await req('/api/file?u=' + encodeURIComponent('https://evil.test/pluginfile.php/1/x.pdf'), {}, cookie)).status, 400);
+  const pdf = await req('/api/file?u=' + encodeURIComponent(`${mock.url}/pluginfile.php/1/mod/c/0/doc.pdf`), {}, cookie);
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.headers.get('content-disposition'), /^inline/);
+  assert.equal(await pdf.text(), 'contenu fictif');
+  const html = await req('/api/file?u=' + encodeURIComponent(`${mock.url}/pluginfile.php/1/mod/c/0/page.html`), {}, cookie);
+  assert.match(html.headers.get('content-disposition'), /^attachment/);
+  assert.equal(html.headers.get('content-security-policy'), 'sandbox');
+});
+
+test('push : clé publique, abonnement invalide refusé', async () => {
+  const key = await (await req('/api/push/key', {}, cookie)).json();
+  assert.equal(key.publicKey.length, 87);
+  assert.equal((await req('/api/push/subscribe', json({ endpoint: 'http://non-https', keys: { p256dh: 'a', auth: 'b' } }), cookie)).status, 400);
+});
+
+test('Worker sans mot de passe : refus clair, rien d’ouvert', async () => {
+  rt.requireAuth = true; rt.env.APP_PASSWORD = '';
+  const r = await req('/api/overview');
+  assert.equal(r.status, 503);
+  assert.equal((await (await req('/api/auth/state')).json()).configured, false);
+});

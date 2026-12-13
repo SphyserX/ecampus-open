@@ -1,0 +1,91 @@
+// Faux eCampus pour les tests : mêmes fonctions web service que le vrai, données inventées.
+// mockMoodle() rend { handle(request) -> Response, state } ; lancé seul, il écoute sur le port MOCK_PORT (8788 par défaut).
+export const MOCK_TOKEN = '0123456789abcdef0123456789abcdef';
+
+export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN } = {}) {
+  const day = 86400;
+  const now = () => Math.floor(Date.now() / 1000);
+  const state = { calls: 0, byFunction: {}, saved: [], uploads: [], submitted: [] };
+  const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: now() + 200 * day });
+  const aid = (ci, k) => 1000 + ci * 10 + k;
+  const assignments = (c, ci) => Array.from({ length: assignmentsPerCourse }, (_, k) => ({
+    id: aid(ci, k), cmid: 5000 + ci * 10 + k, name: k === 2 ? `TP${ci} groupe A2` : `Devoir ${ci}.${k}`,
+    intro: `<p>Consigne du devoir ${ci}.${k}</p>`, introattachments: [], duedate: now() + (k + 1) * 2 * day, cutoffdate: 0, allowsubmissionsfromdate: 0,
+    submissiondrafts: 0, requiresubmissionstatement: 0,
+    configs: [
+      { plugin: 'file', name: 'enabled', value: '1' }, { plugin: 'file', name: 'maxfilesubmissions', value: '3' },
+      { plugin: 'file', name: 'maxsubmissionsizebytes', value: '10485760' }, { plugin: 'file', name: 'filetypeslist', value: '.pdf .zip' },
+      { plugin: 'onlinetext', name: 'enabled', value: '0' },
+    ],
+  }));
+  const list = Array.from({ length: courses }, (_, i) => course(i + 1));
+
+  const fns = {
+    core_webservice_get_site_info: () => ({ userid: 42, sitename: 'Faux eCampus', release: '4.5 (fictif)', functions: [] }),
+    core_enrol_get_users_courses: () => list,
+    core_group_get_course_user_groups: () => ({ groups: [{ name: 'Groupe B1' }] }),
+    mod_assign_get_assignments: (p) => ({ courses: list.map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })).filter((c) => Object.values(p).some((v) => String(v) === String(c.id)) || true) }),
+    mod_assign_get_submission_status: (p) => {
+      const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
+      const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 10, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
+      return { lastattempt: { canedit: true, submission: { status: saved ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } } };
+    },
+    core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
+      { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [] },
+      { id: 9000 + Number(p.courseid), name: 'Support de cours', modname: 'resource', url: `${state.base}/mod/resource/view.php?id=${9000 + Number(p.courseid)}`, description: '',
+        contents: [{ type: 'file', filename: 'support.pdf', filesize: 12, fileurl: `${state.base}/pluginfile.php/1/mod_resource/content/0/support.pdf`, timemodified: now() }] },
+    ] }],
+    core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: Number(p.month) === new Date().getUTCMonth() + 1
+      ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: now() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : [] }] }] }),
+    gradereport_user_get_grade_items: () => ({ usergrades: [{ gradeitems: [] }] }),
+    mod_forum_get_forums_by_courses: () => list.slice(0, 2).map((c) => ({ id: 300 + c.id, type: 'news', numdiscussions: 1, course: c.id })),
+    mod_forum_get_forum_discussions: (p) => ({ discussions: [{ discussion: 900 + Number(p.forumid), name: 'Annonce fictive', message: '<p>Bonjour</p>', userfullname: 'Prof Fictif', created: now(), timemodified: now() }] }),
+    message_popup_get_popup_notifications: () => ({ notifications: [] }),
+    mod_assign_save_submission: (p) => { state.saved.push({ assign: Number(p.assignmentid), files: state.uploads.splice(0).map((u) => u.name) }); return []; },
+    mod_assign_submit_for_grading: (p) => { state.submitted.push(Number(p.assignmentid)); return []; },
+  };
+
+  async function handle(request) {
+    const url = new URL(request.url);
+    state.base ??= url.origin;
+    if (url.pathname === '/__stats') return Response.json({ calls: state.calls, byFunction: state.byFunction, saved: state.saved.length });
+    const bad = (errorcode) => Response.json({ exception: 'moodle_exception', errorcode, message: errorcode });
+    if (url.pathname === '/webservice/rest/server.php' && request.method === 'POST') {
+      const p = Object.fromEntries(new URLSearchParams(await request.text()));
+      state.calls++;
+      state.byFunction[p.wsfunction] = (state.byFunction[p.wsfunction] ?? 0) + 1;
+      if (p.wstoken !== token) return bad('invalidtoken');
+      const fn = fns[p.wsfunction];
+      return fn ? Response.json(fn(p)) : bad('invalidfunction');
+    }
+    if (url.pathname === '/webservice/upload.php' && request.method === 'POST') {
+      state.calls++;
+      const form = await request.formData();
+      if (form.get('token') !== token) return Response.json({ error: 'invalidtoken' });
+      const f = form.get('file_1');
+      state.uploads.push({ name: f.name, size: f.size });
+      return Response.json([{ itemid: 777, filename: f.name }]);
+    }
+    if (/^\/(webservice\/)?pluginfile\.php\//.test(url.pathname)) {
+      state.calls++;
+      if (url.searchParams.get('token') !== token) return new Response('refusé', { status: 403 });
+      return new Response('contenu fictif', { headers: { 'content-type': url.pathname.endsWith('.html') ? 'text/html' : 'application/pdf' } });
+    }
+    return new Response('introuvable', { status: 404 });
+  }
+  return { handle, state };
+}
+
+// Lancement seul : node scripts/mock-moodle.mjs
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  const { createServer } = await import('node:http');
+  const m = mockMoodle({ courses: Number(process.env.MOCK_COURSES || 15), assignmentsPerCourse: Number(process.env.MOCK_ASSIGN || 3) });
+  const port = Number(process.env.MOCK_PORT || 8788);
+  createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const r = await m.handle(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) }));
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    res.end(Buffer.from(await r.arrayBuffer()));
+  }).listen(port, '127.0.0.1', () => console.log(`faux eCampus sur http://127.0.0.1:${port} (token ${MOCK_TOKEN})`));
+}

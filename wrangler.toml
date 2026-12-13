@@ -1,0 +1,30 @@
+name = "ecampus"
+main = "worker/index.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# L'interface construite (npm run build) est servie telle quelle ; seules les routes /api passent par le code.
+[assets]
+directory = "./web/dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[durable_objects.bindings]]
+name = "ECAMPUS"
+class_name = "EcampusDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EcampusDO"]
+
+# Réveil toutes les 5 minutes : synchro si elle date, rappels de notification.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Réglages non secrets. Le mot de passe de l'appli (APP_PASSWORD) se définit en secret : voir le README.
+[vars]
+ECAMPUS_URL = "https://ecampus.paris-saclay.fr"
+SYNC_MINUTES = "45"
+REMINDERS = "3d,1d,3h"
+# ICAL_URL = "https://…"    # lien iCal de l'emploi du temps (facultatif)
+# COURSE_PREFIX = "RT"      # préfixe des codes de cours, pour relier les DS de l'emploi du temps aux cours

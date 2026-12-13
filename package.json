@@ -1,0 +1,37 @@
+{
+  "name": "ecampus-open",
+  "version": "1.0.0",
+  "description": "Tableau de bord des rendus pour eCampus (Moodle) : Cloudflare Workers, Docker ou Node",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vite build",
+    "start": "node node/index.mjs",
+    "dev:worker": "vite build && wrangler dev",
+    "deploy": "vite build && wrangler deploy",
+    "token": "node scripts/get-token.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:worker": "node test/worker-e2e.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.0",
+    "hono": "^4.6.0",
+    "sanitize-html": "^2.18.2"
+  },
+  "devDependencies": {
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.60.2",
+    "vite": "^8.4.2",
+    "web-push": "^4.0.0",
+    "wrangler": "^4.0.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261208.1": true
+  }
+}

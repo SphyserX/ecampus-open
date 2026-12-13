@@ -1,0 +1,182 @@
+// Test de bout en bout du Worker : workerd local (wrangler dev) + faux eCampus + faux service push.
+// Lancer : npm run test:worker
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { createECDH, randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ece = createRequire(import.meta.url)('http_ece');
+const WORKER = 'http://127.0.0.1:8797', MOCK = 'http://127.0.0.1:8798', PUSH_PORT = 8799;
+const PASSWORD = 'mot-de-passe-e2e';
+const b64u = (b) => Buffer.from(b).toString('base64url');
+const procs = [];
+const tmp = mkdtempSync(join(tmpdir(), 'ecampus-e2e-'));
+let failed = 0;
+const step = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); } };
+
+function spawnLogged(cmd, args, opts) {
+  const p = spawn(cmd, args, { cwd: ROOT, ...opts });
+  let out = '';
+  p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
+  p.logs = () => out;
+  procs.push(p);
+  return p;
+}
+async function until(fn, ms, what) {
+  const t = Date.now();
+  for (;;) {
+    try { const v = await fn(); if (v) return v; } catch { /* pas prêt */ }
+    if (Date.now() - t > ms) throw new Error(`délai dépassé : ${what}`);
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+// Faux service push : garde les messages reçus.
+const pushes = [];
+const pushServer = createServer((req, res) => {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c));
+  req.on('end', () => { pushes.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); });
+}).listen(PUSH_PORT, '127.0.0.1');
+
+writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nPAUSE_MS=0\nALLOW_INSECURE_PUSH=1\n`);
+spawnLogged('node', ['scripts/mock-moodle.mjs'], { env: { ...process.env, MOCK_PORT: '8798', MOCK_COURSES: '15', MOCK_ASSIGN: '3' } });
+const wr = spawnLogged('npx', ['wrangler', 'dev', '--port', '8797', '--test-scheduled', '--persist-to', join(tmp, 'state'), '--env-file', join(tmp, '.dev.vars')]);
+
+let cookie = '';
+const api = (path, init = {}) => fetch(`${WORKER}${path}`, { ...init, headers: { ...(init.headers ?? {}), ...(cookie ? { cookie } : {}) } });
+const jpost = (path, body, method = 'POST') => api(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const mockStats = async () => (await fetch(`${MOCK}/__stats`)).json();
+
+try {
+  await until(async () => (await fetch(`${WORKER}/api/health`)).ok, 90000, 'wrangler dev');
+
+  await step('sans connexion : API fermée, interface servie', async () => {
+    assert.equal((await api('/api/overview')).status, 401);
+    const st = await (await api('/api/auth/state')).json();
+    assert.deepEqual([st.required, st.configured, st.authenticated], [true, true, false]);
+    const page = await api('/');
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<div id="app"/);
+    assert.equal((await api('/une/route/de/lappli')).status, 200, 'repli SPA');
+  });
+
+  await step('connexion : mauvais mot de passe refusé, bon accepté, cookie HttpOnly', async () => {
+    assert.equal((await jpost('/api/auth/login', { password: 'non' })).status, 401);
+    const r = await jpost('/api/auth/login', { password: PASSWORD });
+    assert.equal(r.status, 200);
+    const set = r.headers.get('set-cookie');
+    assert.match(set, /HttpOnly/i);
+    cookie = set.split(';')[0];
+    assert.equal((await api('/api/overview')).status, 200);
+  });
+
+  await step('token : faux refusé, bon accepté, jamais renvoyé', async () => {
+    assert.equal((await jpost('/api/token', { value: 'f'.repeat(32) })).status, 400);
+    assert.equal((await (await api('/api/overview')).json()).setup.tokenSet, false);
+    const r = await jpost('/api/token', { value: `moodlemobile://token=${Buffer.from(`sig:::${MOCK_TOKEN}`).toString('base64')}` });
+    assert.equal(r.status, 200);
+    const text = await (await api('/api/overview')).text();
+    assert.equal(text.includes(MOCK_TOKEN), false);
+  });
+
+  await step('synchro en plusieurs invocations (alarmes), données complètes', async () => {
+    const ov = await until(async () => {
+      const o = await (await api('/api/overview')).json();
+      return !o.sync.running && o.sync.finished ? o : null;
+    }, 90000, 'fin de la synchro');
+    assert.equal(ov.courses.length, 15);
+    assert.equal(ov.assignments.length, 30);
+    assert.equal(ov.sync.error, null);
+    const s = await mockStats();
+    assert.ok(s.calls > 50, `plus que le quota d'une invocation, donc plusieurs tranches (${s.calls} appels)`);
+    console.log(`     ${s.calls} appels vers eCampus au total`);
+  });
+
+  await step('détail, note, renommage, réglages des rappels', async () => {
+    const ov = await (await api('/api/overview')).json();
+    const id = ov.assignments[0].id;
+    const d = await (await api(`/api/assignments/${id}`)).json();
+    assert.ok(d.intro.includes('Consigne'), 'HTML nettoyé sous workerd');
+    assert.equal((await jpost(`/api/assignments/${id}/note`, { body: 'note e2e' }, 'PUT')).status, 200);
+    assert.equal((await (await api(`/api/assignments/${id}`)).json()).note, 'note e2e');
+    assert.equal((await (await jpost('/api/courses/101/alias', { alias: 'Maths' }, 'PUT')).json()).name, 'Maths');
+    assert.equal((await jpost('/api/notif-prefs', { assign: ['1d'], exam: ['3d', '1h'], ann: false }, 'PUT')).status, 200);
+    const p = await (await api('/api/notif-prefs')).json();
+    assert.deepEqual([p.assign, p.exam, p.ann], [['1d'], ['3d', '1h'], false]);
+    assert.equal((await jpost('/api/notif-prefs', { assign: ['zz'] }, 'PUT')).status, 400);
+  });
+
+  await step('cours, calendrier, annonces', async () => {
+    const c = await (await api('/api/courses/101')).json();
+    assert.ok(c.sections[0].modules.length >= 2);
+    assert.ok((await (await api('/api/calendar')).json()).length >= 1);
+    assert.ok((await (await api('/api/news')).json()).announcements.length >= 1);
+  });
+
+  await step('dépôt de fichier (formulaire multipart sous workerd)', async () => {
+    const ov = await (await api('/api/overview')).json();
+    const id = ov.assignments[0].id;
+    const form = new FormData();
+    form.set('keep', '[]'); form.set('base', '[]');
+    form.append('file', new Blob(['contenu']), 'rendu.pdf');
+    const r = await api(`/api/assignments/${id}/deposit`, { method: 'POST', body: form });
+    const out = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(out));
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.actual.map((f) => f.name), ['rendu.pdf']);
+    assert.equal((await mockStats()).saved, 1);
+  });
+
+  await step('fichier relayé avec le token côté serveur', async () => {
+    const r = await api('/api/file?u=' + encodeURIComponent(`${MOCK}/pluginfile.php/1/mod/c/0/doc.pdf`));
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'contenu fictif');
+    assert.equal((await api('/api/file?u=' + encodeURIComponent('https://evil.test/pluginfile.php/1/x'))).status, 400);
+  });
+
+  await step('push : abonnement confirmé par un message chiffré, lisible par http_ece', async () => {
+    const key = await (await api('/api/push/key')).json();
+    assert.equal(key.publicKey.length, 87);
+    const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
+    const auth = randomBytes(16);
+    const sub = { endpoint: `http://127.0.0.1:${PUSH_PORT}/push/abc`, keys: { p256dh: b64u(ecdh.getPublicKey()), auth: b64u(auth) } };
+    const r = await jpost('/api/push/subscribe', sub);
+    assert.equal(r.status, 200, await r.text());
+    assert.equal(pushes.length, 1);
+    const got = pushes[0];
+    assert.equal(got.headers['content-encoding'], 'aes128gcm');
+    assert.match(got.headers.authorization, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/);
+    const msg = JSON.parse(ece.decrypt(got.body, { version: 'aes128gcm', privateKey: ecdh, authSecret: b64u(auth) }).toString('utf8'));
+    assert.equal(msg.body, 'Notifications activées sur cet appareil.');
+    assert.equal((await jpost('/api/push/subscribe', { endpoint: 'http://exemple.test/x', keys: { p256dh: 'a', auth: 'b' } })).status, 400, 'HTTP distant refusé');
+  });
+
+  await step('Cron Trigger : le planificateur répond sans erreur', async () => {
+    const r = await fetch(`${WORKER}/cdn-cgi/handler/scheduled?cron=*/5+*+*+*+*`);
+    assert.equal(r.status, 200);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    assert.equal((await (await api('/api/overview')).json()).sync.error, null);
+  });
+
+  await step('déconnexion', async () => {
+    await jpost('/api/auth/logout', {});
+    cookie = '';
+    assert.equal((await api('/api/overview')).status, 401);
+  });
+} catch (e) {
+  failed++;
+  console.log(`FAIL ${e.message}`);
+  console.log(wr.logs().split('\n').slice(-25).join('\n'));
+} finally {
+  for (const p of procs) p.kill('SIGTERM');
+  pushServer.close();
+  setTimeout(() => { rmSync(tmp, { recursive: true, force: true }); process.exit(failed ? 1 : 0); }, 800);
+}

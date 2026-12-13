@@ -1,0 +1,89 @@
+<script>
+  import Sheet from './Sheet.svelte';
+  import { app, startSync } from './store.svelte.js';
+  import { push, togglePush } from './push.svelte.js';
+  import { theme, setTheme } from './theme.svelte.js';
+  import { auth, logout } from './auth.svelte.js';
+  import { ui } from './store.svelte.js';
+
+  let { open = false, onclose } = $props();
+  const MODES = [['dark', 'Sombre'], ['light', 'Clair'], ['auto', 'Auto']];
+  const build = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(__BUILD__)).replace(':', 'h');
+
+  // Réglages des rappels : fréquence pour les devoirs et pour les DS, nouveaux devoirs, annonces.
+  let prefs = $state(null);
+  async function loadPrefs() { try { const r = await fetch('/api/notif-prefs'); if (r.ok) prefs = await r.json(); } catch { /* hors ligne */ } }
+  $effect(() => { if (open && !prefs) loadPrefs(); });
+  async function save(patch) {
+    const prev = prefs;
+    prefs = { ...prefs, ...patch };
+    try {
+      const r = await fetch('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, ann: prefs.ann }) });
+      if (!r.ok) throw new Error(String(r.status));
+      prefs = await r.json();
+    } catch { prefs = prev; }
+  }
+  const toggle = (key, tok) => save({ [key]: prefs[key].includes(tok) ? prefs[key].filter((x) => x !== tok) : [...prefs[key], tok] });
+  const chip = (t) => t.replace(/d$/, ' j').replace(/h$/, ' h').replace(/m$/, ' min');
+
+  const last = $derived.by(() => {
+    const s = app.data?.sync;
+    if (!s) return '';
+    if (s.running) return 'Synchronisation en cours…';
+    if (s.error) return `En échec : ${s.error}`;
+    if (!s.finished) return 'Jamais synchronisé';
+    const m = Math.round((app.now - s.finished) / 60);
+    return m < 1 ? "À l'instant" : m < 60 ? `Il y a ${m} min` : `Il y a ${Math.round(m / 60)} h`;
+  });
+</script>
+
+<Sheet {open} {onclose} title="Réglages">
+  <div class="setrow">
+    <span class="lb">Thème</span>
+    <div class="seg" role="group" aria-label="Thème">
+      {#each MODES as [k, label]}<button aria-pressed={theme.pref === k} onclick={() => setTheme(k)}>{label}</button>{/each}
+    </div>
+  </div>
+  <div class="setrow">
+    <span class="lb">Notifications<span class="hint" class:on={push.subscribed}>{push.supported ? (push.subscribed ? 'Activées sur cet appareil' : push.denied ? 'Bloquées : à autoriser dans les réglages Android' : 'Désactivées : touche pour activer') : push.reason}</span></span>
+    <button class="switch" role="switch" aria-checked={push.subscribed} aria-label="Notifications" disabled={!push.supported || push.busy} onclick={togglePush}></button>
+  </div>
+  {#if push.message}<p class="banner info flush" role="status">{push.message}</p>{/if}
+  {#if prefs}
+    <div class="setgroup">
+      <span class="lb">Rappels des devoirs<span class="hint">Avant l'échéance, tant que le devoir n'est pas rendu</span></span>
+      <div class="chips" role="group" aria-label="Rappels des devoirs">
+        {#each prefs.presets.assign as t}<button aria-pressed={prefs.assign.includes(t)} onclick={() => toggle('assign', t)}>{chip(t)}</button>{/each}
+      </div>
+    </div>
+    <div class="setgroup">
+      <span class="lb">Rappels des DS et soutenances<span class="hint">Avant le début de l'épreuve</span></span>
+      <div class="chips" role="group" aria-label="Rappels des DS et soutenances">
+        {#each prefs.presets.exam as t}<button aria-pressed={prefs.exam.includes(t)} onclick={() => toggle('exam', t)}>{chip(t)}</button>{/each}
+      </div>
+    </div>
+    <div class="setrow">
+      <span class="lb">Nouveaux devoirs</span>
+      <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs" onclick={() => save({ news: !prefs.news })}></button>
+    </div>
+    <div class="setrow">
+      <span class="lb">Annonces des professeurs</span>
+      <button class="switch" role="switch" aria-checked={prefs.ann} aria-label="Annonces des professeurs" onclick={() => save({ ann: !prefs.ann })}></button>
+    </div>
+  {/if}
+  <div class="setrow">
+    <span class="lb">Synchronisation<span class="hint">{last}</span></span>
+    <button class="btn" disabled={app.data?.sync.running} onclick={startSync}>Actualiser</button>
+  </div>
+  <div class="setrow">
+    <span class="lb">Token eCampus<span class="hint" class:on={app.data?.setup?.tokenSet}>{app.data?.setup?.tokenSet ? (/token/i.test(app.data?.sync?.error ?? '') ? 'Expiré ou refusé' : 'Enregistré sur le serveur') : 'Pas encore saisi'}</span></span>
+    <button class="btn" onclick={() => { onclose?.(); ui.token = true; }}>{app.data?.setup?.tokenSet ? 'Remplacer' : 'Saisir'}</button>
+  </div>
+  {#if auth.required}
+    <div class="setrow">
+      <span class="lb">Session<span class="hint">Efface aussi les copies locales</span></span>
+      <button class="btn" onclick={logout}>Se déconnecter</button>
+    </div>
+  {/if}
+  <p class="version">Version du {build}</p>
+</Sheet>

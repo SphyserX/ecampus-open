@@ -1,0 +1,7 @@
+node_modules
+web/dist
+data
+.env
+.dev.vars
+.wrangler
+.git

@@ -1,0 +1,15 @@
+services:
+  ecampus:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ecampus-data:/data
+    environment:
+      ECAMPUS_URL: "https://ecampus.paris-saclay.fr"
+      APP_PASSWORD: "change-moi"
+      # ICAL_URL: "https://…"
+      # SYNC_MINUTES: "45"
+volumes:
+  ecampus-data:
