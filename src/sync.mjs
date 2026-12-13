@@ -8,6 +8,7 @@ import { syncTimetable } from './ical.mjs';
 import { syncScodoc } from './scodoc.mjs';
 import { groupTokens, isMine } from './groups.mjs';
 import { runNotifications, notifyTokenExpired, clearTokenAlert } from './notify.mjs';
+import { renewEnabled, renewToken } from './renew.mjs';
 
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
@@ -39,7 +40,7 @@ export const isSyncing = () => loadState() !== null;
 
 // Démarre une synchro (file vide hormis la première tâche). Rien sans token.
 export function startSync(reason = 'manual') {
-  if (loadState() || !hasToken()) return false;
+  if (loadState() || (!hasToken() && !renewEnabled())) return false;
   const t0 = nowSec();
   saveState({
     t0, reason, queue: ['base'], userid: null, courses: [], groups: {}, events: [], calErrors: 0,
@@ -255,15 +256,23 @@ async function doStep({ budget = Infinity } = {}) {
     const [name, ...args] = st.queue[0].split(':');
     const used = rt.calls - start;
     if (used > 0 && used + (COST[name] ?? 1) > budget) break;
-    st.queue.shift();
+    const task = st.queue.shift();
     try {
       await TASKS[name](st, ...args);
     } catch (e) {
+      let reason = null;
+      // Token refusé : si le renouvellement automatique est activé, on se reconnecte une fois puis on refait la tâche.
+      if (e.errorcode === 'invalidtoken' && !st.renewTried && renewEnabled()) {
+        st.renewTried = true;
+        const r = await renewToken();
+        if (r.ok) { st.queue.unshift(task); saveState(st); continue; }
+        reason = r.reason;
+      }
       // Token refusé, ou échec de la toute première tâche : la synchro s'arrête là.
       if (e.errorcode === 'invalidtoken' || e.errorcode === 'noconfig' || name === 'base') {
-        setMeta('sync_error', e.message);
+        setMeta('sync_error', reason ? `${e.message} (renouvellement automatique : ${reason})` : e.message);
         endSync(st, { fatal: e.errorcode || e.message });
-        if (e.errorcode === 'invalidtoken') await notifyTokenExpired().catch(() => {});
+        if (e.errorcode === 'invalidtoken') await notifyTokenExpired(reason).catch(() => {});
         return { done: true, fatal: e.message };
       }
       st.stats.errors++;

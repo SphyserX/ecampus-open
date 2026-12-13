@@ -10,6 +10,7 @@ const rt = freshRuntime({ ECAMPUS_URL: mock.url, APP_PASSWORD: 'un-mot-de-passe-
 const { createApp } = await import('../src/app.mjs');
 const sync = await import('../src/sync.mjs');
 const { getMeta } = await import('../src/db.mjs');
+const { saveCredentials: saveCredentialsFor } = await import('../src/scodoc.mjs');
 const app = createApp();
 const req = (path, init = {}, cookie) => app.request(path, { ...init, headers: { ...(init.headers ?? {}), ...(cookie ? { cookie } : {}) } });
 const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -196,6 +197,70 @@ test('notes : le mot de passe chiffré ne se relit pas si APP_PASSWORD change', 
   rt.env.APP_PASSWORD = 'autre-mot-de-passe';
   await assert.rejects(decryptSecret(blob), /illisible/);
   rt.env.APP_PASSWORD = old;
+});
+
+const rotate = (to) => fetch(`${mock.url}/__rotate${to ? `?to=${to}` : ''}`);
+const runSync = async (reason = 'test') => { sync.startSync(reason); while (!(await sync.stepSync()).done); };
+const put = (path, b) => req(path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }, cookie);
+
+test('renouvellement automatique : proposé à la connexion, identifiants gardés chiffrés, notes toujours à activer', async () => {
+  await rotate(MOCK_TOKEN);
+  rt.db.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','scodoc_user','scodoc_pass','notes_on','renew_token','renew_error','renew_last','renew_last_try','sso_fail','sync_state')").run();
+  const r = await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif', keep: true }), cookie);
+  assert.equal(r.status, 200);
+  const ov = (await (await req('/api/overview', {}, cookie)).json()).setup;
+  assert.deepEqual([ov.renew.on, ov.renew.stored, ov.scodoc], [true, true, false], 'renouvellement actif, identifiants gardés, notes non activées');
+  assert.equal(rt.db.prepare('SELECT group_concat(key || value) v FROM meta').get().v.includes('mot-de-passe-fictif'), false);
+  await runSync('après connexion');
+});
+
+test('renouvellement automatique : token refusé par eCampus, l’appli se reconnecte seule et la synchro aboutit', async () => {
+  await rotate('fedcba9876543210fedcba9876543210');
+  assert.equal(getMeta('ecampus_token'), MOCK_TOKEN, 'ancien token encore en base');
+  await runSync('après expiration');
+  assert.equal(getMeta('ecampus_token'), 'fedcba9876543210fedcba9876543210', 'nouveau token enregistré');
+  assert.equal(getMeta('sync_error'), '');
+  const ov = (await (await req('/api/overview', {}, cookie)).json());
+  assert.ok(ov.setup.renew.last > 0 && ov.setup.renew.error === null);
+  assert.equal(ov.courses.length, 3, 'la synchro est allée au bout');
+});
+
+test('renouvellement automatique : mot de passe devenu faux, renouvellement désactivé et erreur claire, sans réessai en boucle', async () => {
+  await rotate('0123456789abcdef0123456789abcdef');
+  await saveCredentialsFor('etudiant', 'ancien-mot-de-passe');
+  const before = mock.state.calls;
+  await runSync('refusé');
+  assert.match(getMeta('sync_error'), /renouvellement automatique : Identifiant ou mot de passe refusé/);
+  assert.equal(getMeta('renew_token'), '', 'désactivé après un refus');
+  const ov = (await (await req('/api/overview', {}, cookie)).json()).setup.renew;
+  assert.deepEqual([ov.on, typeof ov.error], [false, 'string']);
+  assert.ok(mock.state.calls - before < 15, 'un seul essai de connexion');
+});
+
+test('renouvellement automatique : activer depuis les réglages, puis désactiver efface les identifiants', async () => {
+  rt.db.prepare("DELETE FROM meta WHERE key IN ('renew_error','renew_last_try','sync_error','sync_state')").run();
+  assert.equal((await put('/api/settings/renew', { enabled: true })).status, 400, 'sans identifiants gardés ni saisis');
+  assert.equal((await put('/api/settings/renew', { enabled: true, username: 'etudiant', password: 'faux' })).status, 400);
+  const ok = await put('/api/settings/renew', { enabled: true, username: 'etudiant', password: 'mot-de-passe-fictif' });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).renew.on, true);
+  assert.equal(getMeta('ecampus_token'), MOCK_TOKEN);
+  const off = await put('/api/settings/renew', { enabled: false });
+  assert.equal((await off.json()).renew.on, false);
+  assert.equal(getMeta('scodoc_pass'), '', 'identifiants effacés : les notes n’en ont pas besoin');
+});
+
+test('renouvellement et notes partagent les identifiants : chacun peut s’éteindre sans effacer l’autre', async () => {
+  rt.env.SCODOC_URL = `${mock.url}/scodoc`;
+  assert.equal((await put('/api/settings/scodoc', { username: 'etudiant', password: 'mot-de-passe-fictif' })).status, 200);
+  // Notes activées : activer le renouvellement ne redemande rien (identifiants déjà gardés).
+  const on = await put('/api/settings/renew', { enabled: true });
+  assert.equal(on.status, 200, await on.clone().text());
+  assert.equal((await req('/api/settings/scodoc', { method: 'DELETE' }, cookie)).status, 200);
+  assert.notEqual(getMeta('scodoc_pass'), '', 'identifiants gardés : le renouvellement en a besoin');
+  assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.scodoc, false, 'notes désactivées');
+  await put('/api/settings/renew', { enabled: false });
+  assert.equal(getMeta('scodoc_pass'), '', 'plus rien ne les utilise : effacés');
 });
 
 test('après le token : synchro, aperçu, détail, note, renommage', async () => {

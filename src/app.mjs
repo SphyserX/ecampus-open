@@ -10,7 +10,8 @@ import { isMine, myGroups } from './groups.mjs';
 import { courseLabel, defaultName, hasAlias } from './names.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal } from './ical.mjs';
 import { tokenFromCredentials, SsoError } from './sso.mjs';
-import { latestBulletin, scodocStatus, saveCredentials, forgetCredentials, query as scodocQuery, AuthError as ScodocAuthError } from './scodoc.mjs';
+import { latestBulletin, scodocStatus, saveCredentials, clearCredentials, disableNotes, hasStoredCredentials, notesEnabled, storedCredentials, query as scodocQuery, AuthError as ScodocAuthError } from './scodoc.mjs';
+import { renewEnabled, renewState } from './renew.mjs';
 import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscription, subscriptionCount, pushAll, pushOne } from './notify.mjs';
 import { extractToken } from './token.mjs';
 import { COOKIE, authRequired, passwordSet, issueSession, checkSession, checkPassword, lockedFor, recordFailure, clearFailures } from './auth.mjs';
@@ -122,8 +123,46 @@ export function createApp() {
       return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie, ou colle le token à la main.');
     }
     clearFailures('sso_fail');
-    return saveToken(c, token);
+    const saved = await saveToken(c, token);
+    // Case « renouveler automatiquement » cochée : les identifiants sont gardés chiffrés et le renouvellement activé.
+    if (saved.ok && b.keep === true) {
+      if (!hasStoredCredentials()) setMeta('notes_on', ''); // identifiants gardés pour le token seulement : les notes restent à activer
+      await saveCredentials(String(b.username).trim(), String(b.password));
+      setMeta('renew_token', '1'); setMeta('renew_error', '');
+    }
+    return saved;
   });
+  // Renouvellement automatique du token. Activer : avec identifiants déjà gardés (notes), sans ressaisie ; sinon identifiant et mot
+  // de passe, vérifiés par une vraie connexion. Désactiver : efface les identifiants s'ils ne servent plus aux notes.
+  app.put('/api/settings/renew', async (c) => {
+    const b = await body(c);
+    if (b.enabled !== true) {
+      setMeta('renew_token', ''); setMeta('renew_error', '');
+      if (!notesEnabled()) clearCredentials();
+      return c.json({ ok: true, renew: renewState() });
+    }
+    const wait = lockedFor(nowSec(), 'sso_fail');
+    if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
+    let user = String(b.username ?? '').trim(), password = String(b.password ?? '');
+    if (!user && !password) {
+      const stored = await storedCredentials();
+      if (!stored) return err(c, 400, 'Identifiant et mot de passe requis.');
+      ({ user, password } = stored);
+    }
+    let token;
+    try { token = await tokenFromCredentials({ username: user, password }); } catch (e) {
+      if (e instanceof SsoError) { if (/refusé/.test(e.message)) recordFailure(nowSec(), 'sso_fail'); return err(c, 400, e.message); }
+      return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie plus tard.');
+    }
+    clearFailures('sso_fail');
+    const saved = await saveToken(c, token);
+    if (!saved.ok) return saved;
+    if (!hasStoredCredentials()) setMeta('notes_on', '');
+    await saveCredentials(user, password);
+    setMeta('renew_token', '1'); setMeta('renew_error', '');
+    return c.json({ ok: true, renew: renewState() });
+  });
+
   // Lien iCal de l'emploi du temps, saisi dans l'appli (vide : retire le lien). « webcal(s):// » est converti en https, et le lien
   // est vérifié (il doit renvoyer un calendrier) avant d'être gardé.
   app.put('/api/settings/ical', async (c) => {
@@ -159,10 +198,12 @@ export function createApp() {
     }
     clearFailures('scodoc_fail');
     await saveCredentials(user, password);
+    setMeta('notes_on', '1');
     requestTasks('notes', ['scodoc']) && rt.kick();
     return c.json({ ok: true });
   });
-  app.delete('/api/settings/scodoc', (c) => { forgetCredentials(); return c.json({ ok: true }); });
+  // Désactive les notes ; les identifiants ne restent que si le renouvellement automatique du token en a besoin.
+  app.delete('/api/settings/scodoc', (c) => { disableNotes(); if (!renewEnabled()) clearCredentials(); return c.json({ ok: true }); });
 
   // ---- Données ----
   app.get('/api/overview', (c) => {
@@ -174,7 +215,7 @@ export function createApp() {
     const courses = rt.db.prepare('SELECT id, fullname, shortname FROM courses ORDER BY fullname').all().map((x) => ({ ...x, name: courseLabel(x.id, x.fullname) }));
     return c.json({
       now,
-      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
+      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, renew: { ...renewState(), stored: hasStoredCredentials() }, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
       sync: { ...lastSync(), running: isSyncing(), everyMinutes: syncMinutes() },
       courses,
       assignments: rows.map((r) => ({

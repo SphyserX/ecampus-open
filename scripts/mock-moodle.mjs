@@ -7,6 +7,8 @@ export const MOCK_TOKEN = '0123456789abcdef0123456789abcdef';
 export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
   const day = 86400;
   const now = () => Math.floor(Date.now() / 1000);
+  // Token en vigueur : /__rotate?to=<32 hex> le change (le token précédent devient invalide, la connexion rend le nouveau).
+  let valid = token;
   const state = { calls: 0, byFunction: {}, saved: [], uploads: [], submitted: [] };
   const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: now() + 200 * day });
   const aid = (ci, k) => 1000 + ci * 10 + k;
@@ -57,7 +59,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     const page = (body, status = 200, headers = {}) => new Response(`<!doctype html><html><body>${body}</body></html>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
     const go = (to, status = 302, headers = {}) => new Response(null, { status, headers: { location: to, ...headers } });
     const SAML = 'PHNhbWw+dGVzdD09';
-    if (url.pathname === '/admin/tool/mobile/launch.php') return logged ? go(`moodlemobile://token=${btoa(`signature:::${token}`)}`) : go('/login/index.php', 303);
+    if (url.pathname === '/admin/tool/mobile/launch.php') return logged ? go(`moodlemobile://token=${btoa(`signature:::${valid}`)}`) : go('/login/index.php', 303);
     if (url.pathname === '/login/index.php') {
       const wants = encodeURIComponent(`${origin}/admin/tool/mobile/launch.php?service=moodle_mobile_app`);
       return page(`<form action="${origin}/login/index.php" method="post"><input name="username"><input type="password" name="password"></form>
@@ -124,27 +126,28 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
     }
     if (url.pathname === '/cal/page.html') return new Response('<html>pas un calendrier</html>', { headers: { 'content-type': 'text/html' } });
+    if (url.pathname === '/__rotate') { valid = url.searchParams.get('to') || 'fedcba9876543210fedcba9876543210'; return Response.json({ ok: true }); }
     if (url.pathname === '/__stats') return Response.json({ calls: state.calls, byFunction: state.byFunction, saved: state.saved.length });
     const bad = (errorcode) => Response.json({ exception: 'moodle_exception', errorcode, message: errorcode });
     if (url.pathname === '/webservice/rest/server.php' && request.method === 'POST') {
       const p = Object.fromEntries(new URLSearchParams(await request.text()));
       state.calls++;
       state.byFunction[p.wsfunction] = (state.byFunction[p.wsfunction] ?? 0) + 1;
-      if (p.wstoken !== token) return bad('invalidtoken');
+      if (p.wstoken !== valid) return bad('invalidtoken');
       const fn = fns[p.wsfunction];
       return fn ? Response.json(fn(p)) : bad('invalidfunction');
     }
     if (url.pathname === '/webservice/upload.php' && request.method === 'POST') {
       state.calls++;
       const form = await request.formData();
-      if (form.get('token') !== token) return Response.json({ error: 'invalidtoken' });
+      if (form.get('token') !== valid) return Response.json({ error: 'invalidtoken' });
       const f = form.get('file_1');
       state.uploads.push({ name: f.name, size: f.size });
       return Response.json([{ itemid: 777, filename: f.name }]);
     }
     if (/^\/(webservice\/)?pluginfile\.php\//.test(url.pathname)) {
       state.calls++;
-      if (url.searchParams.get('token') !== token) return new Response('refusé', { status: 403 });
+      if (url.searchParams.get('token') !== valid) return new Response('refusé', { status: 403 });
       return new Response('contenu fictif', { headers: { 'content-type': url.pathname.endsWith('.html') ? 'text/html' : 'application/pdf' } });
     }
     return new Response('introuvable', { status: 404 });

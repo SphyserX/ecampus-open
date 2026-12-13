@@ -5,6 +5,7 @@
   let username = $state('');
   let password = $state('');
   let manual = $state('');
+  let keep = $state(false);
   let busy = $state(false);
   let autoError = $state('');
   let manualError = $state('');
@@ -28,20 +29,24 @@
       const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { fail(j.error ?? `Échec (${r.status})`); return; }
-      username = ''; password = ''; manual = ''; ui.token = false;
+      username = ''; password = ''; manual = ''; keep = false; ui.token = false;
       startSync();
     } catch { fail('Serveur injoignable.'); } finally { busy = false; password = ''; }
   }
-  const auto = (e) => { e.preventDefault(); if (username.trim() && password) send('/api/token/login', { username, password }, 'auto'); };
+  const auto = (e) => { e.preventDefault(); if (username.trim() && password) send('/api/token/login', { username, password, keep }, 'auto'); };
   const byHand = (e) => { e.preventDefault(); if (manual.trim()) send('/api/token', { value: manual }, 'manual'); };
 </script>
 
 <Sheet open={ui.token} onclose={() => (ui.token = false)} title="Connexion à eCampus">
   {#if expired}<p class="banner err flush" role="status">Le token a expiré ou été refusé : reconnecte-toi.</p>{/if}
   <form onsubmit={auto}>
-    <p class="hint-p">Entre l'identifiant et le mot de passe de ton établissement (ceux d'eCampus). Ils sont envoyés <b>uniquement à ton propre serveur</b>, servent <b>une seule fois</b> à obtenir ton token et <b>ne sont pas gardés</b>. La page de consentement de ton établissement est validée pour toi, sans mémoriser ta réponse.</p>
+    <p class="hint-p">Entre l'identifiant et le mot de passe de ton établissement (ceux d'eCampus). Ils sont envoyés <b>uniquement à ton propre serveur</b>, servent <b>une seule fois</b> à obtenir ton token et <b>ne sont pas gardés</b>, sauf si tu coches la case ci-dessous. La page de consentement de ton établissement est validée pour toi, sans mémoriser ta réponse.</p>
     <input class="tokenfield" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Identifiant" bind:value={username} />
     <input class="tokenfield" type="password" autocomplete="current-password" placeholder="Mot de passe" bind:value={password} />
+    <label class="keepbox">
+      <input type="checkbox" bind:checked={keep} />
+      <span><b>Renouveler mon token automatiquement</b> quand il expire. Mon identifiant et mon mot de passe sont alors <b>gardés, chiffrés, sur mon serveur</b> (sinon rien n'est gardé et il faudra se reconnecter à chaque expiration). Désactivable à tout moment dans Réglages.</span>
+    </label>
     {#if autoError}<p class="banner err flush" role="alert">{autoError}</p>{/if}
     <button class="btn pri block" disabled={busy || !username.trim() || !password}>{busy ? 'Connexion…' : 'Me connecter'}</button>
   </form>

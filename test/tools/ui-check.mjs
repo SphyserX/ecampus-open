@@ -41,6 +41,9 @@ await step('bon mot de passe : on entre, la feuille de connexion à eCampus s’
   await page.fill('input[type=password]', PASSWORD);
   await page.click('button:has-text("Se connecter")');
   await page.waitForSelector('dialog[open] input[placeholder="Identifiant"]');
+  assert.equal(await page.isChecked('dialog[open] label.keepbox input'), false, 'renouvellement automatique : désactivé par défaut');
+  assert.match(await page.textContent('dialog[open] label.keepbox'), /Renouveler mon token automatiquement.*chiffrés/s);
+  await page.screenshot({ path: `${out}/2-connexion.png` });
 });
 await step('connexion automatique : mauvais mot de passe refusé, bon identifiant accepté, la synchro remplit l’écran', async () => {
   await page.fill('dialog[open] input[placeholder="Identifiant"]', 'etudiant');
@@ -67,6 +70,31 @@ await step('saisie manuelle du token : explications dépliables, faux token refu
   await page.click('dialog[open] details.manual button:has-text("Enregistrer")');
   await page.waitForSelector('dialog[open] details.manual .banner.err[role=alert]'); // l'erreur s'affiche dans la zone manuelle, pas sous les identifiants
   await page.screenshot({ path: `${out}/2-token.png` });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+});
+await step('renouvellement du token : activation depuis les réglages (vérifiée par une vraie connexion), puis désactivation', async () => {
+  await openSettings();
+  assert.match(await page.textContent('dialog[open] .setrow:has-text("Renouvellement")'), /Désactivé/);
+  await page.click('dialog[open] .setrow:has-text("Renouvellement") button');
+  await page.waitForSelector('dialog[open] input[placeholder="Identifiant"]');
+  assert.match(await page.textContent('dialog[open]'), /ouvrent tout ton compte universitaire/);
+  await page.screenshot({ path: `${out}/8-renouvellement.png` });
+  await page.fill('dialog[open] input[placeholder="Identifiant"]', 'etudiant');
+  await page.fill('dialog[open] input[placeholder="Mot de passe"]', 'mauvais');
+  await page.click('dialog[open] button:has-text("Activer le renouvellement")');
+  await page.waitForSelector('dialog[open] .banner.err[role=alert]');
+  await page.fill('dialog[open] input[placeholder="Mot de passe"]', 'mot-de-passe-fictif');
+  await page.click('dialog[open] button:has-text("Activer le renouvellement")');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await openSettings();
+  await page.waitForFunction(() => /Actif/.test(document.querySelector('dialog[open] .setrow:nth-of-type(5)')?.textContent ?? document.querySelector('dialog[open]')?.textContent ?? ''), null, { timeout: 15000 });
+  assert.match(await page.textContent('dialog[open] .setrow:has-text("Renouvellement")'), /Actif/);
+  await page.click('dialog[open] .setrow:has-text("Renouvellement") button');
+  await page.click('dialog[open] button:has-text("Désactiver et effacer mes identifiants")');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await openSettings();
+  await page.waitForFunction(() => /Désactivé/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
 });

@@ -80,6 +80,10 @@
     <button class="btn" onclick={() => { onclose?.(); ui.token = true; }}>{app.data?.setup?.tokenSet ? 'Remplacer' : 'Saisir'}</button>
   </div>
   <div class="setrow">
+    <span class="lb">Renouvellement du token<span class="hint" class:on={app.data?.setup?.renew?.on}>{app.data?.setup?.renew?.on ? (app.data.setup.renew.error ? `Actif · dernier échec : ${app.data.setup.renew.error}` : 'Actif · identifiants gardés chiffrés') : app.data?.setup?.renew?.error ? `Désactivé : ${app.data.setup.renew.error}` : 'Désactivé (facultatif)'}</span></span>
+    <button class="btn" onclick={() => { onclose?.(); ui.renew = true; }}>{app.data?.setup?.renew?.on ? 'Gérer' : 'Activer'}</button>
+  </div>
+  <div class="setrow">
     <span class="lb">Emploi du temps<span class="hint" class:on={app.data?.setup?.ical && !app.data?.setup?.icalError}>{app.data?.setup?.icalError ? `Erreur : ${app.data.setup.icalError}` : app.data?.setup?.ical ? `Lien enregistré · ${app.data.setup.icalEvents} séances` : 'Pas de lien : agenda sans cours'}</span></span>
     <button class="btn" onclick={() => { onclose?.(); ui.ical = true; }}>{app.data?.setup?.ical ? 'Modifier' : 'Ajouter'}</button>
   </div>

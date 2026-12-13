@@ -136,6 +136,19 @@ Entre l'identifiant et le mot de passe de ton établissement, ceux que tu utilis
 - Cette connexion cherche, sur la page d'eCampus, le lien de connexion dont le nom contient « Versailles » ou « UVSQ ». Pour un autre établissement, règle `SSO_IDP` (une expression régulière sur le nom, par exemple `Paris-Saclay`).
 - **État des tests** : testée avec un vrai compte de l'IUT de Vélizy (page de connexion d'eCampus, serveur d'identité Shibboleth, CAS, page de consentement, retour du token), depuis un Worker Cloudflare gratuit, et contre un faux eCampus qui reproduit l'enchaînement. Si elle échoue chez toi, **le message affiché décrit les étapes parcourues** (sans donnée personnelle) : copie-le dans une issue, et passe à la méthode manuelle.
 
+### Renouvellement automatique du token (facultatif)
+
+Le token expire un jour. Par défaut, l'appli te le signale (bandeau, notification) et tu te reconnectes à la main. Si tu préfères que **l'appli se reconnecte toute seule**, tu peux l'autoriser :
+
+- **à la connexion** : coche « Renouveler mon token automatiquement » sous les champs ;
+- **plus tard** : Réglages, Renouvellement du token, Activer.
+
+Dans ce cas, ton identifiant et ton mot de passe sont **gardés chiffrés sur ton serveur** (AES-256-GCM, clé dérivée de `APP_PASSWORD`). Quand eCampus refuse le token, l'appli rejoue la connexion, enregistre le nouveau token et reprend la synchro, sans notification. Si les identifiants sont refusés un jour (mot de passe changé), le renouvellement **se désactive de lui-même** et tu reçois la notification « token expiré » ; après un échec, aucun nouvel essai pendant une heure, pour ne pas verrouiller ton compte.
+
+- Ces identifiants sont ceux qui servent aussi aux [notes](#notes-bulletin) : si tu as activé les notes, activer le renouvellement **ne stocke rien de plus**. Chacune des deux options s'éteint sans effacer l'autre ; les identifiants ne sont effacés que quand plus rien ne les utilise.
+- Désactivé par défaut. **Ce mot de passe ouvre tout ton compte universitaire** : c'est un choix de confort contre un risque réel. Active la double authentification sur ton compte Cloudflare (ou protège ton serveur) si tu le coches.
+- État des tests : le mécanisme est testé contre un faux eCampus dont le token est invalidé en cours de route (reconnexion, reprise de la synchro, mot de passe refusé, pas de réessai en boucle). L'activation depuis les réglages, qui fait une vraie connexion, est testable avec ton compte ; l'expiration réelle d'un token ne peut pas être provoquée à la demande.
+
 ### Méthode manuelle
 
 1. Dans la feuille de connexion, déplie « Ça ne marche pas ? Saisir le token à la main » et ouvre le lien de connexion proposé (ou lance `node scripts/get-token.mjs`, qui l'affiche).
@@ -229,7 +242,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **« Token expiré » ou « invalidtoken ».** Reconnecte-toi : Réglages, Token eCampus.
 
-**La synchro est « en échec ».** Réglages affiche le message. Cas fréquents : token expiré, eCampus en maintenance (la prochaine synchro réessaie), lien iCal ou bulletin injoignable (le reste continue de fonctionner).
+**La synchro est « en échec ».** Réglages affiche le message. Cas fréquents : token expiré (active le [renouvellement automatique](#renouvellement-automatique-du-token-facultatif) pour ne plus avoir à t'en occuper), eCampus en maintenance (la prochaine synchro réessaie), lien iCal ou bulletin injoignable (le reste continue de fonctionner).
 
 **Pas de notifications.**
 1. Réglages doit afficher « Activées sur cet appareil ». Sinon touche le bouton et accepte la demande.
@@ -249,7 +262,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **Ça me coûte quelque chose ?** Non, avec l'offre gratuite de Cloudflare. Pour une personne, tu restes très en dessous des quotas.
 
-**Pourquoi taper mon mot de passe d'établissement dans l'appli ?** Seulement pour la connexion automatique (utilisé une fois, jamais gardé) et pour les notes (gardé chiffré, à ta demande). Tu peux t'en passer : la méthode manuelle n'en a pas besoin, et les notes sont facultatives. Ne tape jamais ce mot de passe dans une installation qui n'est pas la tienne ou dont tu n'as pas déployé toi-même le code.
+**Pourquoi taper mon mot de passe d'établissement dans l'appli ?** Seulement pour la connexion automatique (utilisé une fois, jamais gardé) et pour les notes (gardé chiffré, à ta demande). Tu peux t'en passer : la méthode manuelle n'en a pas besoin, et les notes et le renouvellement automatique sont facultatifs. Ne tape jamais ce mot de passe dans une installation qui n'est pas la tienne ou dont tu n'as pas déployé toi-même le code.
 
 **Ça marche sur iPhone ?** L'appli s'installe et s'affiche. Les notifications demandent iOS 16.4 ou plus et l'appli ajoutée à l'écran d'accueil ; elles n'ont pas pu être testées sur un vrai iPhone.
 
@@ -273,8 +286,8 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 |---|---|---|
 | Mot de passe de l'appli (`APP_PASSWORD`) | secret Cloudflare, ou `.env` | jamais dans la base ; les sessions sont des cookies signés (HttpOnly, SameSite) |
 | Token eCampus | base de ton installation | jamais renvoyé au navigateur ni écrit dans les journaux |
-| Identifiant et mot de passe de la connexion automatique | nulle part | utilisés une fois, en mémoire |
-| Identifiants des notes | base de ton installation | mot de passe chiffré (AES-256-GCM), clé dérivée de `APP_PASSWORD` |
+| Identifiant et mot de passe de la connexion automatique | nulle part, sauf case « Renouveler mon token automatiquement » cochée | utilisés une fois, en mémoire |
+| Identifiants des notes et du renouvellement du token (facultatifs) | base de ton installation | mot de passe chiffré (AES-256-GCM), clé dérivée de `APP_PASSWORD` |
 | Lien iCal | base de ton installation | en clair, traité comme un secret léger |
 | Devoirs, cours, annonces, notes perso | base de ton installation | copie locale d'eCampus |
 

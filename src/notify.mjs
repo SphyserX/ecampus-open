@@ -200,9 +200,13 @@ export function relativeDay(ts, now) {
 }
 
 // Token refusé par eCampus : une seule alerte par épisode, remise à zéro quand une synchro réussit.
-export async function notifyTokenExpired() {
+export async function notifyTokenExpired(renewReason) {
   if (getMeta('token_alert') === '1') return;
   setMeta('token_alert', '1');
-  await pushAll({ title: 'Token eCampus expiré', body: 'Ouvre les réglages de l’appli et colle un nouveau token.', url: '/', tag: 'token' });
+  await pushAll({
+    title: 'Token eCampus expiré',
+    body: renewReason ? `Renouvellement automatique impossible : ${renewReason}` : 'Ouvre les réglages de l’appli et reconnecte-toi.',
+    url: '/', tag: 'token',
+  });
 }
 export const clearTokenAlert = () => setMeta('token_alert', '0');

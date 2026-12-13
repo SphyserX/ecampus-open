@@ -136,6 +136,24 @@ try {
     console.log(`     ${s.calls} appels vers eCampus au total`);
   });
 
+  await step('renouvellement automatique du token : identifiants gardés chiffrés, token refusé par eCampus, reconnexion toute seule', async () => {
+    const r = await jpost('/api/token/login', { username: 'etudiant', password: 'mot-de-passe-fictif', keep: true });
+    assert.equal(r.status, 200, await r.clone().text());
+    const before = (await (await api('/api/overview')).json()).setup.renew;
+    assert.deepEqual([before.on, before.stored], [true, true]);
+    await fetch(`${MOCK}/__rotate`); // le token enregistré devient invalide côté eCampus
+    assert.equal((await jpost('/api/sync', {})).status, 200);
+    const ov = await until(async () => {
+      const o = await (await api('/api/overview')).json();
+      return !o.sync.running && o.setup.renew.last ? o : null;
+    }, 90000, 'renouvellement du token');
+    assert.equal(ov.sync.error, null);
+    assert.equal(ov.courses.length, 15, 'la synchro est allée au bout avec le nouveau token');
+    const off = await (await jpost('/api/settings/renew', { enabled: false }, 'PUT')).json();
+    assert.equal(off.renew.on, false);
+    assert.equal((await (await api('/api/overview')).json()).setup.renew.stored, false, 'identifiants effacés');
+  });
+
   await step('détail, note, renommage, réglages des rappels', async () => {
     const ov = await (await api('/api/overview')).json();
     const id = ov.assignments[0].id;

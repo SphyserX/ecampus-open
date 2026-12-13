@@ -10,11 +10,20 @@ const BASE = () => String(rt.env.SCODOC_URL || 'https://bulletins.iut-velizy.uvs
 
 let session = null;
 
-// Identifiants : saisis dans l'appli (mot de passe chiffré en base) ou, à défaut, UVSQ_USER / UVSQ_PASSWORD_B64 de la configuration.
-export const hasCredentials = () => !!((getMeta('scodoc_user') && getMeta('scodoc_pass')) || (rt.env.UVSQ_USER && rt.env.UVSQ_PASSWORD_B64));
+// Identifiants de l'établissement. Gardés chiffrés en base quand l'utilisateur le demande (notes, renouvellement automatique du
+// token) ; à défaut, UVSQ_USER / UVSQ_PASSWORD_B64 de la configuration pour les notes.
+export const hasStoredCredentials = () => !!(getMeta('scodoc_user') && getMeta('scodoc_pass'));
+const hasEnvCredentials = () => !!(rt.env.UVSQ_USER && rt.env.UVSQ_PASSWORD_B64);
+// Les notes sont actives si des identifiants sont gardés et que l'utilisateur ne les a pas désactivées (notes_on vide).
+export const notesEnabled = () => (hasStoredCredentials() && getMeta('notes_on') !== '') || hasEnvCredentials();
+export const hasCredentials = notesEnabled;
+export async function storedCredentials() {
+  if (!hasStoredCredentials()) return null;
+  return { user: getMeta('scodoc_user'), password: await decryptSecret(getMeta('scodoc_pass')) };
+}
 export async function credentials() {
-  if (getMeta('scodoc_user') && getMeta('scodoc_pass')) return { user: getMeta('scodoc_user'), password: await decryptSecret(getMeta('scodoc_pass')) };
-  if (!rt.env.UVSQ_USER || !rt.env.UVSQ_PASSWORD_B64) return null;
+  if (hasStoredCredentials() && getMeta('notes_on') !== '') return storedCredentials();
+  if (!hasEnvCredentials()) return null;
   return { user: rt.env.UVSQ_USER, password: new TextDecoder().decode(Uint8Array.from(atob(rt.env.UVSQ_PASSWORD_B64), (c) => c.charCodeAt(0))) };
 }
 export async function saveCredentials(user, password) {
@@ -22,8 +31,14 @@ export async function saveCredentials(user, password) {
   setMeta('scodoc_pass', await encryptSecret(password));
   session = null;
 }
-export function forgetCredentials() {
-  setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', '');
+// Efface seulement l'identifiant et le mot de passe.
+export function clearCredentials() {
+  setMeta('scodoc_user', ''); setMeta('scodoc_pass', '');
+  session = null;
+}
+// Désactive les notes : efface le bulletin enregistré (les identifiants restent s'ils servent encore au renouvellement du token).
+export function disableNotes() {
+  setMeta('notes_on', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', '');
   rt.db.exec('DELETE FROM scodoc');
   session = null;
 }
@@ -77,7 +92,7 @@ export function keepGrades(r) {
 }
 
 export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
-  if (!hasCredentials()) return { skipped: true };
+  if (!notesEnabled()) return { skipped: true };
   try {
     const sems = await query('semestresEtudiant');
     const list = Array.isArray(sems) ? sems : [];
@@ -99,7 +114,7 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
   }
 }
 
-export const scodocStatus = () => ({ configured: hasCredentials(), synced: Number(getMeta('scodoc_synced')) || null, error: getMeta('scodoc_error') || null });
+export const scodocStatus = () => ({ configured: notesEnabled(), synced: Number(getMeta('scodoc_synced')) || null, error: getMeta('scodoc_error') || null });
 
 // Bulletin ScoDoc (format BUT) ramené à une forme stable pour l'interface.
 // Les notes absentes valent « ~ » ou « - » chez ScoDoc : elles deviennent null.

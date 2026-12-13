@@ -25,7 +25,7 @@ Prérequis (mode Cloudflare) : Node.js 24 ou plus, un compte Cloudflare gratuit.
    - Erreur « You need to register a workers.dev subdomain » : l'utilisateur doit choisir un sous-domaine dans le tableau de bord Cloudflare (Workers & Pages). Conseille-lui de ne pas y mettre son nom, puis relance.
 5. Définis le mot de passe : `npx wrangler secret put APP_PASSWORD`, valeur lue sur l'entrée standard. L'appli le prend en compte après une dizaine de secondes : tant que `/api/auth/state` répond `"configured":false`, attends.
 6. Donne l'adresse à l'utilisateur. Il l'ouvre, entre le mot de passe de l'appli, puis se connecte à eCampus : connexion automatique (identifiant et mot de passe de l'établissement, utilisés une fois), ou méthode manuelle décrite dans le README, section « Se connecter à eCampus ».
-7. Optionnel, à proposer : l'emploi du temps (Réglages, Emploi du temps ; pour l'IUT de Vélizy le lien se trouve sur `https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx`) et les notes (Réglages, Notes). Les deux se règlent dans l'appli, rien à configurer en ligne de commande.
+7. Optionnel, à proposer : le renouvellement automatique du token (case à cocher à la connexion, ou Réglages ; il garde les identifiants chiffrés, à ne cocher que si l'utilisateur le veut), l'emploi du temps (Réglages, Emploi du temps ; pour l'IUT de Vélizy le lien se trouve sur `https://celcat.iut-velizy.uvsq.fr/cal/groups.aspx`) et les notes (Réglages, Notes). Les deux se règlent dans l'appli, rien à configurer en ligne de commande.
 8. Rappelle-lui d'activer la double authentification sur son compte Cloudflare et de ne pas mettre son nom dans le sous-domaine `workers.dev`.
 
 ## Vérifier
