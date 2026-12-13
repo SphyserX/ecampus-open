@@ -1,5 +1,6 @@
 import { rt } from './runtime.mjs';
 import { getMeta } from './db.mjs';
+import { timeoutSignal } from './timeout.mjs';
 
 export const siteUrl = () => String(rt.env.ECAMPUS_URL || '').replace(/\/$/, '');
 // Le token saisi dans l'appli prime sur la variable d'environnement.
@@ -35,7 +36,7 @@ export async function call(wsfunction, params = {}, override = {}) {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body,
-      signal: AbortSignal.timeout(30000),
+      signal: timeoutSignal(30000),
     });
   } catch (e) {
     if (trace) console.warn(`trace échec ${wsfunction} (${e.name}) après ${Date.now() - trace} ms`);
@@ -68,7 +69,7 @@ export async function uploadDraft(itemid, filename, data) {
   rt.calls++;
   let res;
   try {
-    res = await fetch(`${siteUrl()}/webservice/upload.php`, { method: 'POST', body: form, signal: AbortSignal.timeout(300000) });
+    res = await fetch(`${siteUrl()}/webservice/upload.php`, { method: 'POST', body: form, signal: timeoutSignal(300000) });
   } catch (e) { throw new Error(`envoi de « ${filename} » : réseau (${e.name})`); }
   const out = await res.json().catch(() => null);
   if (!res.ok || !Array.isArray(out) || !out[0]?.itemid) {

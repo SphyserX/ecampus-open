@@ -1,6 +1,7 @@
 // Petit client HTTP avec cookies, pour les connexions CAS / SAML : redirections suivies à la main (on peut s'arrêter
 // sur une adresse qui n'est pas du web, comme moodlemobile://), cookies gardés par hôte, jamais de journal des corps.
 import { rt } from './runtime.mjs';
+import { timeoutSignal } from './timeout.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -27,7 +28,7 @@ export function createSession({ label = 'Session', userAgent = 'ecampus-open' } 
     if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
     rt.calls++;
     let res;
-    try { res = await f(url, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(20000) }); }
+    try { res = await f(url, { method, headers, body, redirect: 'manual', signal: timeoutSignal(20000) }); }
     catch (e) { throw new Error(`${label} : ${e.code || e.cause?.code || e.name}`); }
     store(u.host, res.headers.getSetCookie?.() ?? []);
     history.push({ status: res.status, host: u.host, path: u.pathname.replace(/;[^/]*/g, '').replace(/[0-9a-f]{16,}/gi, '…') });

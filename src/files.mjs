@@ -1,4 +1,5 @@
 import { getToken, siteUrl } from './moodle.mjs';
+import { timeoutSignal } from './timeout.mjs';
 import { rt } from './runtime.mjs';
 
 // Seules les URLs de fichiers d'eCampus passent par le relais.
@@ -18,7 +19,7 @@ export async function fetchFile(u) {
   url.pathname = url.pathname.replace(/^\/pluginfile\.php\//, '/webservice/pluginfile.php/');
   url.searchParams.set('token', getToken());
   rt.calls++;
-  const res = await fetch(url, { signal: AbortSignal.timeout(120000) });
+  const res = await fetch(url, { signal: timeoutSignal(120000) });
   if (!res.ok) { res.body?.cancel(); throw Object.assign(new Error('fichier indisponible'), { status: res.status === 404 ? 404 : 502 }); }
   return res;
 }

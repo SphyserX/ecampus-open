@@ -1,6 +1,7 @@
 // Emploi du temps : flux iCal public (Celcat ou autre), recopié dans SQLite à chaque synchro.
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
+import { timeoutSignal } from './timeout.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -32,7 +33,7 @@ export async function download(url) {
     const refused = internalHostError(target);
     if (refused) throw new Error(refused);
     let res;
-    try { res = await (rt.fetchExtra ?? fetch)(target.href, { redirect: 'manual', signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Error(`iCal : ${e.code || e.cause?.code || e.name}`); }
+    try { res = await (rt.fetchExtra ?? fetch)(target.href, { redirect: 'manual', signal: timeoutSignal(20000) }); } catch (e) { throw new Error(`iCal : ${e.code || e.cause?.code || e.name}`); }
     rt.calls++;
     const loc = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && loc) {
