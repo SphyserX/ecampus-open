@@ -16,7 +16,7 @@ Trois façons de l'installer, de la plus simple à la plus technique :
 
 Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare.
 
-1. Crée un compte gratuit sur [dash.cloudflare.com](https://dash.cloudflare.com) (pas de carte bancaire). Dans « Workers & Pages », choisis ton sous-domaine `xxx.workers.dev` quand il le demande.
+1. Crée un compte gratuit sur [dash.cloudflare.com](https://dash.cloudflare.com) (pas de carte bancaire). Dans « Workers & Pages », choisis ton sous-domaine `xxx.workers.dev` quand il le demande. Il apparaîtra dans l'adresse de ton appli : évite d'y mettre ton nom.
 2. Installe [Node.js](https://nodejs.org) (version 24 ou plus), puis dans un terminal :
 
    ```bash
@@ -29,20 +29,19 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare.
    Si `npm install` signale des scripts bloqués (esbuild, workerd) : `npm install-scripts approve esbuild workerd`, puis relance `npm install`.
 
 3. Si ton eCampus n'est pas `https://ecampus.paris-saclay.fr`, change `ECAMPUS_URL` dans `wrangler.toml`.
-4. Choisis le mot de passe de ton appli (elle est publique sur Internet : sans lui, personne ne peut entrer, pas même toi) :
-
-   ```bash
-   npx wrangler secret put APP_PASSWORD
-   ```
-
-   Le premier `secret put` demande de créer le Worker : réponds oui.
-5. Construis et déploie :
+4. Construis et déploie :
 
    ```bash
    npm run deploy
    ```
 
-   La commande affiche l'adresse `https://ecampus.xxx.workers.dev`.
+   La commande affiche l'adresse `https://ecampus.xxx.workers.dev`. Tant que le mot de passe n'est pas défini (étape suivante), l'appli refuse tout accès.
+5. Choisis le mot de passe de ton appli (elle est publique sur Internet : sans lui, personne ne peut entrer, pas même toi) :
+
+   ```bash
+   npx wrangler secret put APP_PASSWORD
+   ```
+
 6. Ouvre l'adresse, entre le mot de passe, puis colle ton token eCampus (voir plus bas). La première synchro démarre toute seule.
 7. Installe l'appli sur le téléphone (Chrome sur Android : menu, « Installer l'application ») et active les notifications dans Réglages.
 
@@ -50,7 +49,7 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare.
 
 Si tu utilises Claude Code, Codex ou un assistant équivalent dans le dossier du projet, colle-lui ceci :
 
-> Installe ce projet sur mon compte Cloudflare Workers en suivant le README, section « Installer sur Cloudflare Workers ». Lance `npm install`, puis `npx wrangler login` (je m'authentifie dans le navigateur), demande-moi le mot de passe à utiliser pour `APP_PASSWORD` et enregistre-le avec `npx wrangler secret put APP_PASSWORD` sans l'afficher, puis `npm run deploy`. Ne me demande jamais mon token eCampus : je le collerai moi-même dans l'appli. À la fin, donne-moi l'adresse de l'appli.
+> Installe ce projet sur mon compte Cloudflare Workers en suivant le README, section « Installer sur Cloudflare Workers ». Lance `npm install`, puis `npx wrangler login` (je m'authentifie dans le navigateur), demande-moi le mot de passe à utiliser pour `APP_PASSWORD` et puis lance `npm run deploy` et, une fois le Worker créé, enregistre-le avec `npx wrangler secret put APP_PASSWORD` sans l'afficher. Ne me demande jamais mon token eCampus : je le collerai moi-même dans l'appli. À la fin, donne-moi l'adresse de l'appli.
 
 ## Obtenir ton token eCampus
 
@@ -106,8 +105,8 @@ Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **q
 
 ## Limites connues
 
-- **Cloudflare, plan gratuit** : l'appli découpe la synchro en tranches pour rester sous le plafond d'appels par exécution. Testé sur un compte gratuit avec un faux eCampus (15 cours, 30 devoirs) : synchro complète en une trentaine de secondes, sans dépasser de limite. Les quotas gratuits sont largement suffisants pour une personne ; les limites évoluent, vérifie-les sur la page des tarifs de Cloudflare.
-- **Cloudflare : emploi du temps et ScoDoc** : si le serveur de ton établissement n'envoie pas son certificat intermédiaire, Cloudflare ne peut pas s'y connecter (Node et Docker contournent le problème avec `certs/`). L'agenda de l'emploi du temps ou le bulletin affichent alors une erreur ; le reste fonctionne.
+- **Cloudflare, plan gratuit** : l'appli découpe la synchro en tranches pour rester sous le plafond d'appels par exécution. Testé sur un compte gratuit, avec un faux eCampus (15 cours, 30 devoirs : environ 30 secondes) puis avec un vrai compte étudiant (environ 45 secondes), sans dépasser de limite. Les quotas gratuits sont largement suffisants pour une personne ; les limites évoluent, vérifie-les sur la page des tarifs de Cloudflare.
+- **Emploi du temps et ScoDoc** : l'emploi du temps (Celcat de l'IUT) a été testé depuis Cloudflare et fonctionne ; ScoDoc n'a pas été testé depuis Cloudflare. Si le serveur de ton établissement n'envoie pas son certificat intermédiaire et que Cloudflare refuse de s'y connecter, l'agenda ou le bulletin affichent une erreur et le reste fonctionne ; Node et Docker contournent le problème avec le dossier `certs/`.
 - **Cloudflare : dépôt de fichiers** limité à 50 Mo par dépôt (réglable par `MAX_UPLOAD_MB` sur Node et Docker).
 - Les groupes de TP sont reconnus dans les intitulés (`A1` à `D9`) : un devoir visant un autre groupe que le tien est masqué.
 - Conçu pour le Moodle de l'UVSQ / Paris-Saclay ; d'autres Moodle devraient fonctionner pour les devoirs, mais ce n'est pas testé.
