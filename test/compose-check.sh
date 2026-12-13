@@ -22,6 +22,8 @@ fail() {
 cleanup() { $P --profile tunnel down -v --rmi local >/dev/null 2>&1; [ -n "${MOCK_PID:-}" ] && kill "$MOCK_PID" 2>/dev/null; cd /; rm -rf "$WORK"; }
 trap cleanup EXIT
 json() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
+# Code de sortie 0 seulement quand la synchro est terminée (et non pas simplement lancée).
+sync_done() { python3 -c "import json,sys;d=json.load(sys.stdin);sys.exit(0 if d['sync']['finished'] and not d['sync']['running'] else 1)" 2>/dev/null; }
 api() { curl -s -m 20 -H "cookie: ${COOKIE:-}" "$@"; }
 
 # A. Sans mot de passe, docker compose refuse de démarrer.
@@ -81,7 +83,7 @@ GOOD="$(api -X POST -H 'content-type: application/json' -d '{"username":"etudian
 echo "$GOOD" | grep -q '"ok":true' || fail "connexion automatique échouée : $GOOD"
 for i in $(seq 1 60); do
   OV="$(api "http://127.0.0.1:$PORT/api/overview")"
-  echo "$OV" | json "0 if d['sync']['finished'] and not d['sync']['running'] else 1" 2>/dev/null && break; sleep 2
+  echo "$OV" | sync_done && break; sleep 2
 done
 echo "$OV" | json "print('cours', len(d['courses']), '| devoirs', len(d['assignments']), '| erreur', d['sync']['error'])" | grep -q "cours 5 .*erreur None" || fail "synchro incomplète : $(echo "$OV" | json "(len(d['courses']), d['sync'])")"
 echo "$OV" | json "d['setup']['renew']['on'] and d['setup']['renew']['stored']" | grep -q True || fail "renouvellement automatique non enregistré"

@@ -61,9 +61,6 @@ if (existsSync(dist)) {
 serve({ fetch: app.fetch, port, hostname: host });
 console.log(`ecampus sur http://${host}:${port}`);
 
-// SYNC_TRACE=1 : un battement toutes les 5 secondes prouve que les minuteurs du processus fonctionnent (diagnostic).
-if (env.SYNC_TRACE === '1') setInterval(() => console.warn(`trace battement ${Math.round(process.uptime())} s`), 5000).unref();
-
 const minutes = Math.max(15, Number(env.SYNC_MINUTES) || 45);
 const run = () => tick({ minutes }).catch((e) => console.warn(`planificateur : ${e.message}`));
 run();

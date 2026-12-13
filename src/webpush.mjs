@@ -1,4 +1,3 @@
-import { timeoutSignal } from './timeout.mjs';
 // Web Push avec WebCrypto seulement (Node 24 et Workers) : chiffrement aes128gcm (RFC 8291) et jeton VAPID (RFC 8292).
 const enc = new TextEncoder();
 const subtle = globalThis.crypto.subtle;
@@ -72,7 +71,7 @@ export async function sendPush(sub, payload, { vapid, subject, ttl = 6 * 3600 })
       Urgency: 'normal',
     },
     body,
-    signal: timeoutSignal(15000),
+    signal: AbortSignal.timeout(15000),
   });
   if (res.status < 200 || res.status > 299) {
     const text = await res.text().catch(() => '');

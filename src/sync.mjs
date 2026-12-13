@@ -21,12 +21,7 @@ export const decode = (s) => (s ?? '')
   .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, k) => ENT[k]);
 const text = (html) => decode((html ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
-const pause = async () => {
-  const ms = Number(rt.env.PAUSE_MS ?? 300);
-  if (rt.env.SYNC_TRACE === '1') console.warn(`trace pause ${ms} ms`);
-  await sleep(ms);
-  if (rt.env.SYNC_TRACE === '1') console.warn('trace pause terminée');
-};
+const pause = () => sleep(Number(rt.env.PAUSE_MS ?? 300));
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 function loadState() {
@@ -292,7 +287,6 @@ async function runSteps(st, { budget = Infinity } = {}) {
       }
       st.stats.errors++;
     }
-    if (rt.env.SYNC_TRACE === '1') console.warn(`trace fin ${name}, file : ${st.queue.length} tâches`);
     if (!st.queue.length || !loadState()) break;
     saveState(st);
     await pause();

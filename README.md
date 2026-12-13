@@ -260,6 +260,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `UVSQ_PASSWORD_B64` | mot de passe pour les notes, encodé en base64 | **secret** |
 | `PUBLIC_URL` | adresse publique de l'appli (sinon déduite des requêtes en HTTPS) | variable |
 | `MAX_UPLOAD_MB` | taille maximale d'un dépôt de fichiers (50 par défaut) | variable |
+| `SYNC_TRACE` | `1` affiche dans les journaux les tâches de synchro et les fonctions eCampus appelées (jamais de paramètre ni de secret) : utile pour comprendre une synchro qui n'avance pas | variable |
 | `ALLOW_NO_PASSWORD` | Docker : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé. **À éviter** | sans objet |
 
 ## Mettre à jour, sauvegarder, désinstaller
