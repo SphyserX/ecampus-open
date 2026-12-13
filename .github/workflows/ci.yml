@@ -25,9 +25,9 @@ jobs:
         run: docker build -t ecampus-open .
       - name: Lancer l'image et interroger l'API
         run: |
-          docker run -d --name e -p 3000:3000 -e APP_PASSWORD=ci-test ecampus-open
+          docker run -d --name ecampus-ci -p 3000:3000 -e APP_PASSWORD=ci-test ecampus-open
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:3000/api/health && break; sleep 1; done
           curl -fs http://127.0.0.1:3000/api/health
           curl -fs http://127.0.0.1:3000/ | grep -q 'id="app"'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/overview)" = 401
-          docker logs e
+          docker logs ecampus-ci

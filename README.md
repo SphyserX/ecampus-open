@@ -60,6 +60,7 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, su
    npx wrangler secret put APP_PASSWORD
    ```
 
+   Compte une dizaine de secondes avant que l'appli le prenne en compte.
 6. Ouvre l'adresse, entre le mot de passe, puis colle ton token eCampus (voir [plus bas](#obtenir-ton-token-ecampus)). La première synchro démarre toute seule.
 7. Installe l'appli sur le téléphone (Chrome sur Android : menu, « Installer l'application ») et active les notifications dans Réglages.
 

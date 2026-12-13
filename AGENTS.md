@@ -23,7 +23,7 @@ Prérequis : Node.js 24 ou plus, un compte Cloudflare gratuit. Vérifie avec `no
 3. Si l'eCampus de l'utilisateur n'est pas `https://ecampus.paris-saclay.fr`, change `ECAMPUS_URL` dans `wrangler.toml`.
 4. `npm run deploy`. La commande affiche l'adresse de l'appli (`https://ecampus.<sous-domaine>.workers.dev`).
    - Erreur « You need to register a workers.dev subdomain » : l'utilisateur doit choisir un sous-domaine dans le tableau de bord Cloudflare (Workers & Pages). Conseille-lui de ne pas y mettre son nom, puis relance.
-5. Définis le mot de passe : `npx wrangler secret put APP_PASSWORD`, valeur lue sur l'entrée standard.
+5. Définis le mot de passe : `npx wrangler secret put APP_PASSWORD`, valeur lue sur l'entrée standard. L'appli le prend en compte après une dizaine de secondes : tant que `/api/auth/state` répond `"configured":false`, attends.
 6. Donne l'adresse à l'utilisateur. Il l'ouvre, entre le mot de passe, colle son token (`https://<son eCampus>/user/managetoken.php`, clé du service « Moodle mobile web service » ; sinon `node scripts/get-token.mjs` explique l'autre voie).
 
 ## Vérifier
