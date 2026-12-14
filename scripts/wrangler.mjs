@@ -5,35 +5,53 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const URL_FILE = '.wrangler/app-url';
+const isDeploy = args[0] === 'deploy';
+const isPassword = args[0] === 'secret' && args[1] === 'put' && args[2] === 'APP_PASSWORD';
 
-const child = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['wrangler', ...args], {
-  shell: process.platform === 'win32',
-  stdio: ['inherit', 'pipe', 'pipe'],
-  env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
-});
-
-let seen = '';
-child.stdout.on('data', (d) => {
-  const t = d.toString();
-  seen += t;
-  process.stdout.write(t);
-});
-child.stderr.pipe(process.stderr);
-
-child.on('close', (code) => {
-  const isDeploy = args[0] === 'deploy';
-  const isPassword = args[0] === 'secret' && args[1] === 'put' && args[2] === 'APP_PASSWORD';
-  if (code === 0 && isDeploy) {
-    const m = seen.match(/https:\/\/[^\s]+\.workers\.dev/);
-    if (m) {
-      mkdirSync('.wrangler', { recursive: true });
-      writeFileSync(URL_FILE, m[0] + '\n');
+// Lance wrangler. `piped` : sortie capturée (pour lire l'adresse) ; sinon terminal direct.
+function run(piped) {
+  return new Promise((resolve) => {
+    const child = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['wrangler', ...args], {
+      shell: process.platform === 'win32',
+      stdio: piped ? ['inherit', 'pipe', 'pipe'] : 'inherit',
+      env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
+    });
+    let seen = '';
+    if (piped) {
+      child.stdout.on('data', (d) => { seen += d; process.stdout.write(d); });
+      child.stderr.on('data', (d) => { seen += d; process.stderr.write(d); });
     }
+    child.on('close', (code) => resolve({ code: code ?? 1, seen }));
+  });
+}
+
+function saveUrl(seen) {
+  const m = seen.match(/https:\/\/[^\s]+\.workers\.dev/);
+  if (m) {
+    mkdirSync('.wrangler', { recursive: true });
+    writeFileSync(URL_FILE, m[0] + '\n');
   }
-  if (code === 0 && isPassword) {
-    let url = '';
-    try { url = readFileSync(URL_FILE, 'utf8').trim(); } catch {}
-    console.log(url ? `\nMot de passe défini. Adresse de l'appli : ${url}` : "\nMot de passe défini. Adresse de l'appli : lance `npm run deploy` (elle s'affiche), ou tableau de bord Cloudflare, Workers & Pages.");
+}
+
+let { code, seen } = await run(true);
+
+if (code !== 0 && isDeploy && /register a workers\.dev subdomain/i.test(seen)) {
+  if (process.stdin.isTTY && process.stdout.isTTY) {
+    // Sans terminal, wrangler refuse de demander le nom ; avec, il le demande et crée le sous-domaine.
+    console.log("\nTon compte Cloudflare n'a pas encore de sous-domaine workers.dev. Wrangler va te proposer d'en créer un\n(il apparaîtra dans l'adresse de l'appli : évite d'y mettre ton nom).\n");
+    ({ code } = await run(false));
+    // Le déploiement est fait ; on le rejoue (sans effet) pour relever l'adresse.
+    if (code === 0) ({ code, seen } = await run(true));
+  } else {
+    const link = seen.match(/https:\/\/dash\.cloudflare\.com\/[^\s"')]+/)?.[0] ?? 'https://dash.cloudflare.com (Workers & Pages)';
+    console.error(`\nTon compte Cloudflare n'a pas encore de sous-domaine workers.dev, il faut en choisir un :\n  1. Ouvre ${link}\n  2. Choisis un nom (il apparaîtra dans l'adresse de l'appli : évite d'y mettre ton nom).\n  3. Relance \`npm run deploy\`.`);
   }
-  process.exit(code ?? 1);
-});
+}
+
+if (code === 0 && isDeploy) saveUrl(seen);
+if (code === 0 && isPassword) {
+  let url = '';
+  try { url = readFileSync(URL_FILE, 'utf8').trim(); } catch {}
+  console.log(url ? `\nMot de passe défini. Adresse de l'appli : ${url}` : "\nMot de passe défini. Adresse de l'appli : lance `npm run deploy` (elle s'affiche), ou tableau de bord Cloudflare, Workers & Pages.");
+}
+process.exit(code);

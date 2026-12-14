@@ -78,7 +78,7 @@ Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, su
 **Il te faut** : un compte Cloudflare (gratuit, sans carte bancaire), [Git](https://git-scm.com), et [Node.js](https://nodejs.org) en version 24 ou plus pour la mise en place (`node -v` donne la version). Sans Git, tu peux télécharger le dépôt en ZIP (bouton « Code », « Download ZIP » sur GitHub), le décompresser et ouvrir le terminal dans ce dossier.
 
 1. **Crée ton compte** sur [dash.cloudflare.com](https://dash.cloudflare.com), confirme ton e-mail, et active la double authentification (Profil, Authentification).
-2. **Choisis ton sous-domaine** : dans « Workers & Pages », Cloudflare te demande un nom `xxx.workers.dev`. Il apparaîtra dans l'adresse de ton appli : évite d'y mettre ton nom. S'il ne le demande pas, le premier déploiement te dira quoi faire.
+2. **Choisis ton sous-domaine** : dans « Workers & Pages », Cloudflare te demande un nom `xxx.workers.dev`. Il apparaîtra dans l'adresse de ton appli : évite d'y mettre ton nom. S'il ne le demande pas, `npm run deploy` s'arrête avec un lien pour le créer : choisis un nom sur cette page, puis relance la commande.
 3. **Récupère le projet et connecte-toi** :
 
    ```bash
