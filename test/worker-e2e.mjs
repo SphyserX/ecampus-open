@@ -238,8 +238,7 @@ try {
 
   await step('mise à jour : le Durable Object lit la release, une seule requête malgré plusieurs passages du planificateur', async () => {
     await fetch(`${WORKER}/cdn-cgi/handler/scheduled?cron=*/5+*+*+*+*`);
-    await new Promise((ok) => setTimeout(ok, 1500));
-    const ov = await (await api('/api/overview')).json();
+    const ov = await until(async () => { const o = await (await api('/api/overview')).json(); return o.update ? o : null; }, 20000, 'release détectée par le Durable Object');
     assert.equal(ov.version, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version);
     assert.deepEqual(ov.update, { current: ov.version, latest: '99.0.0', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' });
     assert.deepEqual(ghHits, ['ecampus-open'], 'un seul appel, avec le User-Agent générique');

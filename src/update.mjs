@@ -26,10 +26,13 @@ export function isNewer(latest, current) {
 // Le lien de la release doit rester sur github.com : il est affiché tel quel dans l'interface.
 const RELEASE_URL = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._~%/-]*)?$/;
 
-let inflight = null;
-// Deux passages du planificateur qui se chevauchent (cron et alarme) ne font qu'une requête.
-export function checkUpdate(now = nowSec()) {
-  return (inflight ??= runCheck(now).finally(() => { inflight = null; }));
+let checking = false;
+// Deux passages du planificateur qui se chevauchent (cron et alarme) ne font qu'une requête : le second ne fait rien
+// (il n'attend pas la requête de l'autre, qui appartient à une autre invocation du Worker).
+export async function checkUpdate(now = nowSec()) {
+  if (checking) return;
+  checking = true;
+  try { await runCheck(now); } finally { checking = false; }
 }
 
 async function runCheck(now) {
@@ -48,6 +51,11 @@ async function runCheck(now) {
       setMeta('update_checked', now);
       return;
     }
+    if (res.status === 403 || res.status === 429) { // limite de débit de l'API sans authentification : réessayer chaque heure ne servirait à rien
+      console.warn(`mise à jour : GitHub répond ${res.status} (limite de débit), nouvel essai dans 24 h`);
+      setMeta('update_checked', now);
+      return;
+    }
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
     const j = await res.json();
     const v = parseTag(j?.tag_name);
@@ -57,12 +65,9 @@ async function runCheck(now) {
       return;
     }
     if (!v || typeof j.html_url !== 'string' || j.html_url.length > 300 || !RELEASE_URL.test(j.html_url)) throw new Error('réponse inattendue');
-    // « latest » est la release créée en dernier, pas la plus haute : un correctif 1.0.5 publié après la 1.1.0 ne fait pas redescendre l'annonce.
-    const stored = getMeta('update_latest');
-    if (!stored || !isNewer(stored, v.join('.'))) {
-      setMeta('update_latest', v.join('.'));
-      setMeta('update_url', j.html_url);
-    }
+    // GitHub désigne « latest » : l'annonce suit cette release, qui est la dernière créée (publier dans l'ordre croissant).
+    setMeta('update_latest', v.join('.'));
+    setMeta('update_url', j.html_url);
     setMeta('update_checked', now);
   } catch (e) {
     console.warn(`mise à jour : contrôle échoué (${String(e?.message ?? e).slice(0, 80)}), nouvel essai dans une heure`);

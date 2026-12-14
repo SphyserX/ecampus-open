@@ -105,7 +105,7 @@ test('échec réseau, 500, JSON cassé, délai dépassé : silencieux, la propos
   await checkUpdate(10);
   const before = updateInfo();
   assert.ok(before);
-  for (const bad of [{ status: 500, body: 'oops' }, { status: 200, body: '{pas du json' }, { status: 200, body: '"une chaîne"' }, { status: 403, body: { message: 'rate limit' } }]) {
+  for (const bad of [{ status: 500, body: 'oops' }, { status: 200, body: '{pas du json' }, { status: 200, body: '"une chaîne"' }, { status: 502, body: 'bad gateway' }]) {
     reply = bad;
     const t = 10 + DAY;
     await assert.doesNotReject(checkUpdate(t));
@@ -276,23 +276,33 @@ test('tick() : pas de contrôle sur une tranche qui a épuisé son budget, il pa
   assert.equal(hits.length, 1);
 });
 
-test('échec du contrôle (403 de limite de débit, 500, réseau) : une ligne dans les journaux avec le statut', async () => {
+test('échec du contrôle (500, réseau) : une ligne dans les journaux avec le statut, nouvel essai dans l\'heure', async () => {
   setup();
-  reply = { status: 403, body: { message: 'rate limit' } };
+  reply = { status: 500, body: 'oops' };
   const seen = await captureWarn(() => checkUpdate(1));
   assert.equal(seen.length, 1);
-  assert.match(seen[0], /contrôle échoué \(GitHub 403\)/);
+  assert.match(seen[0], /contrôle échoué \(GitHub 500\)/);
 });
 
-test('une release plus basse publiée après (1.0.5 après 9.9.9) ne fait pas redescendre l\'annonce ; une plus haute la remplace', async () => {
+test('limite de débit GitHub (403, 429) : une ligne dans les journaux, pas de nouvel essai avant 24 h', async () => {
+  for (const status of [403, 429]) {
+    setup();
+    reply = { status, body: { message: 'rate limit' } };
+    const seen = await captureWarn(() => checkUpdate(1));
+    assert.equal(seen.length, 1); assert.match(seen[0], new RegExp(`GitHub répond ${status}`));
+    await checkUpdate(1 + 3600); await checkUpdate(DAY - 1);
+    assert.equal(hits.length, 1, `${status} : pas de réessai horaire`);
+    await checkUpdate(1 + DAY);
+    assert.equal(hits.length, 2, `${status} : réessai après 24 h`);
+  }
+});
+
+test('l\'annonce suit « latest » : une release publiée par erreur puis retirée ne reste pas, un correctif plus bas la remplace', async () => {
   setup();
+  reply.body = release('v2.0.0');
   await checkUpdate(1);
-  assert.equal(updateInfo().latest, '9.9.9');
-  reply.body = release('v1.0.5');
+  assert.equal(updateInfo().latest, '2.0.0');
+  reply.body = release('v1.1.5'); // 2.0.0 supprimée : GitHub désigne maintenant 1.1.5
   await checkUpdate(1 + DAY);
-  assert.equal(updateInfo().latest, '9.9.9');
-  assert.match(updateInfo().url, /v9\.9\.9$/, 'le lien suit la version gardée');
-  reply.body = release('v10.0.0');
-  await checkUpdate(1 + 2 * DAY);
-  assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-7)], ['10.0.0', 'v10.0.0']);
+  assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-6)], ['1.1.5', 'v1.1.5']);
 });

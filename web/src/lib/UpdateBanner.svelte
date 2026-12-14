@@ -6,6 +6,12 @@
   const KEY = 'update-dismissed';
   const read = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
   let dismissed = $state(read());
+  // Masquer dans un onglet ou une fenêtre de l'appli masque aussi dans les autres.
+  $effect(() => {
+    const on = (e) => { if (e.key === KEY) dismissed = e.newValue; };
+    addEventListener('storage', on);
+    return () => removeEventListener('storage', on);
+  });
   const u = $derived(app.data?.update ?? null);
   const repo = $derived(u?.url.match(/^https:\/\/github\.com\/[^/]+\/[^/]+/)?.[0] ?? null);
   const show = $derived(!!u && !!repo && dismissed !== u.latest);
