@@ -129,7 +129,7 @@ a.evrow:active { background: var(--raise); }
 .detail, .pane-detail { display: none; }
 .app.open .detail, .split.open .pane-detail { display: block; position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow-y: auto; overscroll-behavior-y: contain; padding-bottom: 0; }
 .body { padding: 0 16px calc(28px + var(--sb)); max-width: 760px; }
-.dtitle { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; margin: 4px 0 6px; }
+.dtitle { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; margin: 4px 0 6px; }
 .crumb { display: flex; align-items: center; gap: 8px; color: var(--mu); font-size: 14px; }
 .panel { margin: 16px 0 4px; padding: 14px 16px; border-radius: 16px; background: var(--surf); border: 1px solid var(--line); display: grid; gap: 12px; }
 .panel .r { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
