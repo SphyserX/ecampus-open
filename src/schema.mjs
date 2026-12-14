@@ -1,4 +1,5 @@
 // Schéma SQLite, une instruction par entrée (le Durable Object n'exécute qu'une instruction à la fois).
+// SCHEMA est la version 1 : ne plus le modifier. Toute évolution (colonne, table, index) s'ajoute à MIGRATIONS.
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)`,
   `CREATE TABLE IF NOT EXISTS courses (
@@ -53,3 +54,9 @@ export const SCHEMA = [
   )`,
   `CREATE TABLE IF NOT EXISTS scodoc (semestre TEXT PRIMARY KEY, json TEXT NOT NULL, synced_at INTEGER NOT NULL)`,
 ];
+
+// Évolutions du schéma, appliquées dans l'ordre aux bases existantes au démarrage.
+// Une entrée : { version, up: [instructions] }, avec version = 2, 3, 4… sans trou. Les instructions d'une entrée
+// passent dans une transaction : si l'une échoue, aucune n'est gardée. Ne pas supprimer ni recréer une table
+// référencée par une clé étrangère (ON DELETE CASCADE vide les tables liées).
+export const MIGRATIONS = [];

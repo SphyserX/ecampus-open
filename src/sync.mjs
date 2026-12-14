@@ -9,6 +9,7 @@ import { syncScodoc } from './scodoc.mjs';
 import { groupTokens, isMine } from './groups.mjs';
 import { runNotifications, notifyTokenExpired, clearTokenAlert } from './notify.mjs';
 import { renewEnabled, renewToken } from './renew.mjs';
+import { checkUpdate } from './update.mjs';
 
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
@@ -309,6 +310,7 @@ export async function syncAll({ reason = 'manual' } = {}) {
 // Un passage du planificateur : lance une synchro si la dernière est trop ancienne, avance la file, envoie les rappels.
 // Rend { done: false } quand il reste des tâches (le Worker se rappelle alors tout de suite).
 export async function tick({ budget = Infinity, minutes = 45 } = {}) {
+  await checkUpdate();
   if (!isSyncing() && nowSec() - (Number(getMeta('sync_finished')) || 0) >= minutes * 60) startSync('planifiée');
   const r = isSyncing() ? await stepSync({ budget }) : { done: true };
   if (r.done && !r.idle) return r;

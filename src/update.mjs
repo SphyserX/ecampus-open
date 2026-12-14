@@ -1,0 +1,62 @@
+// Savoir si une version plus récente est publiée : une requête par jour vers l'API des releases GitHub.
+// Rien de l'utilisateur n'est envoyé (ni cookie, ni identifiant) ; un échec ne gêne jamais l'appli.
+import { rt } from './runtime.mjs';
+import { getMeta, setMeta } from './db.mjs';
+import { VERSION, REPO } from './version.mjs';
+
+const DAY = 86400;
+const RETRY = 3600; // après un échec, nouvel essai dans l'heure
+const TIMEOUT_MS = 5000;
+const nowSec = () => Math.floor(Date.now() / 1000);
+const enabled = () => !['off', '0', 'false'].includes(String(rt.env.UPDATE_CHECK ?? '').trim().toLowerCase());
+
+// « v1.2.3 », « 1.2 » ou « 2 » : trois nombres, rien d'autre (les préversions sont refusées).
+export function parseTag(tag) {
+  const m = typeof tag === 'string' && tag.match(/^v?(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?$/);
+  return m ? [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)] : null;
+}
+
+export function isNewer(latest, current) {
+  const a = parseTag(latest), b = parseTag(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+}
+
+// Le lien de la release doit rester sur github.com : il est affiché tel quel dans l'interface.
+const RELEASE_URL = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._~%/-]*)?$/;
+
+export async function checkUpdate(now = nowSec()) {
+  if (!enabled()) return;
+  const last = getMeta('update_checked');
+  if (last !== null && now - Number(last) < DAY) return;
+  try {
+    const res = await fetch(rt.env.UPDATE_URL || `https://api.github.com/repos/${REPO}/releases/latest`, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'ecampus-open' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.status === 404) { // aucune release publiée
+      setMeta('update_latest', '');
+      setMeta('update_url', '');
+      setMeta('update_checked', now);
+      return;
+    }
+    if (!res.ok) throw new Error(`GitHub ${res.status}`);
+    const j = await res.json();
+    const v = parseTag(j?.tag_name);
+    if (!v || typeof j.html_url !== 'string' || j.html_url.length > 300 || !RELEASE_URL.test(j.html_url)) throw new Error('réponse inattendue');
+    setMeta('update_latest', v.join('.'));
+    setMeta('update_url', j.html_url);
+    setMeta('update_checked', now);
+  } catch {
+    setMeta('update_checked', now - DAY + RETRY);
+  }
+}
+
+// { current, latest, url } quand une version plus récente que la nôtre est publiée, sinon null.
+export function updateInfo() {
+  if (!enabled()) return null;
+  const latest = getMeta('update_latest');
+  const url = getMeta('update_url');
+  return latest && url && isNewer(latest, VERSION) ? { current: VERSION, latest, url } : null;
+}
