@@ -104,6 +104,10 @@ a.evrow:active { background: var(--raise); }
 .banner { margin: 4px 16px 8px; padding: 10px 14px; border-radius: 14px; background: var(--soonbg); color: var(--soon); font-size: 14px; }
 .banner.err { background: var(--latebg); color: var(--late); }
 .banner.info { background: var(--acbg); color: var(--tx); }
+.banner.update { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-right: 4px; }
+.banner.update span { flex: 1 1 100%; }
+.banner.update a { color: var(--ac); font-weight: 600; text-decoration: underline; min-height: 44px; display: inline-flex; align-items: center; }
+.banner.update .iconbtn { margin-left: auto; }
 .sk { background: linear-gradient(90deg, var(--surf) 25%, var(--raise) 50%, var(--surf) 75%); background-size: 200% 100%; animation: sk 1.3s linear infinite; border-radius: 10px; }
 @keyframes sk { to { background-position: -200% 0; } }
 .skrow { display: grid; gap: 8px; padding: 14px 16px; } .skrow .sk:first-child { height: 18px; width: 70%; } .skrow .sk:last-child { height: 14px; width: 40%; }
