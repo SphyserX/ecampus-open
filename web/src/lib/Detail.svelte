@@ -61,7 +61,7 @@
       <div class="sk title"></div><div class="sk tall"></div>
     {:else}
       <div class="crumb"><i class="dot" style="--c:{courseColor(d.courseId)}"></i>{d.course}</div>
-      <h1 class="dtitle">{d.name}</h1>
+      <h1 class="dtitle">{#each d.name.split('_') as part, i}{#if i}_<wbr>{/if}{part}{/each}</h1>
 
       <section class="panel" aria-label="Échéance et statut">
         <div class="r">
