@@ -297,12 +297,12 @@ test('limite de débit GitHub (403, 429) : une ligne dans les journaux, pas de n
   }
 });
 
-test('l\'annonce suit « latest » : une release publiée par erreur puis retirée ne reste pas, un correctif plus bas la remplace', async () => {
+test('l\'annonce suit « latest » : une release publiée par erreur puis retirée ne reste pas, une version plus basse la remplace', async () => {
   setup();
-  reply.body = release('v2.0.0');
+  reply.body = release('v9.0.0');
   await checkUpdate(1);
-  assert.equal(updateInfo().latest, '2.0.0');
-  reply.body = release('v1.1.5'); // 2.0.0 supprimée : GitHub désigne maintenant 1.1.5
+  assert.equal(updateInfo().latest, '9.0.0');
+  reply.body = release('v1.9.5'); // 9.0.0 supprimée : GitHub désigne maintenant 1.9.5
   await checkUpdate(1 + DAY);
-  assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-6)], ['1.1.5', 'v1.1.5']);
+  assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-6)], ['1.9.5', 'v1.9.5']);
 });
