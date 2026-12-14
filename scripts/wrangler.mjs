@@ -2,6 +2,7 @@
 // et l'affiche une fois le mot de passe de l'appli défini.
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { shellLine } from './setup-lib.mjs';
 
 const args = process.argv.slice(2);
 const URL_FILE = '.wrangler/app-url';
@@ -11,8 +12,9 @@ const isPassword = args[0] === 'secret' && args[1] === 'put' && args[2] === 'APP
 // Lance wrangler. `piped` : sortie capturée (pour lire l'adresse) ; sinon terminal direct.
 function run(piped) {
   return new Promise((resolve) => {
-    const child = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['wrangler', ...args], {
-      shell: process.platform === 'win32',
+    const win = process.platform === 'win32';
+    const child = (win ? (c, a, o) => spawn(shellLine(c, a), o) : spawn)('npx', ['wrangler', ...args], {
+      shell: win,
       stdio: piped ? ['inherit', 'pipe', 'pipe'] : 'inherit',
       env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
     });

@@ -640,7 +640,7 @@ test('Mot de passe : liste illisible au tout premier déploiement : défini (rie
 });
 
 test('Le nom est vérifié avec --name, y compris en --check (pas le nom de wrangler.toml)', async () => {
-  const sb = sandbox({ rules: cfRules('http://x') });
+  const sb = sandbox({ rules: cfRules('http://x'), deps: true });
   const r = await sb.run(['--check', '--name', 'mon-ecampus']);
   assert.equal(r.code, 0, r.out);
   const list = sb.called('deployments list');
@@ -691,4 +691,56 @@ test('Terminal réel : Ctrl+D à une question : message clair, pas de plantage d
   assert.equal(code, 1, out);
   assert.match(out, /Plus de réponse possible/);
   assert.ok(!/unsettled|Warning: Detected unsettled/i.test(out));
+});
+
+test('--check sans dépendances : n\'appelle ni npx ni wrangler (rien n\'est téléchargé), le dit, et va au bout', async () => {
+  const sb = sandbox({ rules: cfRules('http://x') });
+  const r = await sb.run(['--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.calls().filter((c) => c.name === 'npx').length, 0);
+  assert.match(r.out, /non vérifiée/);
+  assert.match(r.out, /Contrôle terminé/);
+});
+
+test('--check pas connecté à Cloudflare : le dit sans échouer, n\'interroge pas le nom', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('http://x', [{ match: 'wrangler whoami', out: 'You are not authenticated. Please run `wrangler login`.' }]) });
+  const r = await sb.run(['--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Pas connecté à Cloudflare/);
+  assert.match(r.out, /non vérifiée : pas connecté/);
+  assert.match(r.out, /Contrôle terminé/);
+  assert.equal(sb.called('deployments list').length, 0);
+});
+
+test('Connexion interrompue (login sans sortie, whoami muet) : l\'explication « pas connecté » s\'affiche', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('http://x', [{ match: 'wrangler whoami', code: 1, out: '' }, { match: 'wrangler login', code: 1, out: '' }]) });
+  const r = await sb.run([], { stdin: '\n' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Tu n'es pas connecté à Cloudflare/);
+  assert.match(r.out, /npx wrangler login/);
+});
+
+test('Le lanceur n\'utilise ni await ni syntaxe récente : il explique un Node trop ancien jusqu\'à Node 12', () => {
+  const code = readFileSync(join(REPO, 'scripts/setup.mjs'), 'utf8').replace(/^\/\/.*$/gm, '');
+  assert.ok(!/\bawait\b/.test(code), 'aucun await dans le lanceur');
+  assert.ok(!/\?\.|\?\?|\blet\b|\bconst\b|=>/.test(code), 'pas de syntaxe récente');
+});
+
+test('Terminal réel : Ctrl+C à une question : « Interrompu », code 130, pas de fausse erreur', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  writeFileSync(join(sb.dir, 'driver.py'), PTY_DRIVER);
+  const outFile = join(sb.dir, 'pty-out.json');
+  await new Promise((resolve) => {
+    const c = spawn('python3', [join(sb.dir, 'driver.py'), process.execPath, join(sb.dir, 'scripts/setup.mjs'), '[]', JSON.stringify([['eCampus (Moodle)', '\u0003']]), outFile], {
+      cwd: sb.dir, stdio: 'ignore',
+      env: { ...process.env, PATH: `${join(sb.dir, 'bin')}:${process.env.PATH}`, FAKE_SCENARIO: join(sb.dir, 'scenario.json'), FAKE_LOG: join(sb.dir, 'calls.jsonl'), SETUP_NET_TIMEOUT_MS: '300', NO_COLOR: '1' },
+    });
+    c.on('close', resolve);
+  });
+  const { code, out } = JSON.parse(readFileSync(outFile, 'utf8'));
+  assert.equal(code, 130, out);
+  assert.match(out, /Interrompu/);
+  assert.ok(!/Plus de réponse possible/.test(out), 'pas de fausse erreur');
 });

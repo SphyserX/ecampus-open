@@ -53,7 +53,7 @@ Il y a **deux modes d'installation**, et un seul à choisir :
 | **Pas de serveur** : juste un ordinateur pour la mise en place | **Cloudflare Workers** | environ 10 minutes | gratuit |
 | **Un serveur** (VPS, Raspberry Pi, NAS, machine toujours allumée avec Docker) | **Docker** | environ 5 minutes | ton matériel |
 
-Les deux donnent exactement la même appli. Ça marche sous Windows, macOS et Linux. Sous Windows, ouvre **PowerShell** ; les commandes de ce README y fonctionnent, sauf quand une variante est indiquée. Si PowerShell refuse de lancer `npm`, l'assistant l'explique (ouvre alors l'« Invite de commandes »).
+Les deux donnent exactement la même appli. Ça marche sous Windows, macOS et Linux. Sous Windows, ouvre **PowerShell** ; les commandes de ce README y fonctionnent, sauf quand une variante est indiquée. Si PowerShell répond « l'exécution de scripts est désactivée » avant même de lancer `npm run setup`, ouvre l'« Invite de commandes » (cmd) à la place, ou autorise-le une fois : `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 **Tu préfères ne pas taper les commandes ?** Donne ce dépôt à ton assistant IA (Claude Code, Codex, Cursor…) avec cette phrase : « *Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.* » (ou « …sur mon serveur avec Docker… »). Il te posera les questions nécessaires ([détails](#le-faire-faire-par-une-ia)).
 
@@ -144,7 +144,7 @@ cd ecampus-open
 npm run setup -- --docker
 ```
 
-L'assistant vérifie Docker (installé, démarré, droits, Compose, port libre), crée `.env` (lisible par toi seul) avec l'adresse de ton eCampus et un mot de passe de l'appli, démarre le conteneur et attend que l'appli réponde. Il garde un `.env` existant et ne change pas un mot de passe déjà défini.
+L'assistant vérifie Docker (installé, démarré, droits, Compose, port libre), crée `.env` (lisible par toi seul) avec l'adresse de ton eCampus et un mot de passe de l'appli, démarre le conteneur et attend que l'appli réponde. Il garde un `.env` existant et ne change pas un mot de passe déjà défini (sauf si tu donnes `--password-file`, qui le remplace).
 
 **À la main** :
 
@@ -321,7 +321,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `--url <adresse>` | adresse de ton eCampus, sans la demander |
 | `--name <nom>` | nom du Worker Cloudflare (minuscules, chiffres, tirets) |
 | `--update` | met à jour l'installation existante sans poser la question |
-| `--password-file <fichier>` | fichier contenant le mot de passe de l'appli (il ne se donne jamais en argument : il serait visible dans la liste des processus) |
+| `--password-file <fichier>` | fichier contenant le mot de passe de l'appli ; **remplace** le mot de passe existant (il ne se donne jamais en argument : il serait visible dans la liste des processus) |
 | `--yes` | ne pose aucune question ; génère le mot de passe s'il n'existe pas encore et l'affiche une fois |
 
 Le token eCampus n'est jamais demandé par l'assistant : tu le saisis dans l'appli.

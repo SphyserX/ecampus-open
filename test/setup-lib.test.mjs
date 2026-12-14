@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MIN_NODE, parseArgs, nodeOk, normalizeEcampusUrl, readTomlVar, setTomlVar, validatePassword, generatePassword,
-  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName,
+  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName, shellLine,
 } from '../scripts/setup-lib.mjs';
 
 const TOML = `name = "ecampus"
@@ -246,4 +246,13 @@ test('parseSecretNames : avertissements au format « ▲ [WARNING] » avant et a
   assert.deepEqual(parseSecretNames(out), ['APP_PASSWORD', 'X']);
   assert.deepEqual(parseSecretNames('[INFO] début\n[]\n[INFO] fin'), []);
   assert.equal(parseSecretNames('[WARNING] seulement un avertissement'), null);
+});
+
+test('shellLine : une seule ligne pour Windows, arguments protégés, .cmd seulement pour npm et npx', () => {
+  assert.equal(shellLine('npm', ['run', 'deploy'], 'win32'), 'npm.cmd run deploy');
+  assert.equal(shellLine('docker', ['compose', 'up', '-d', '--build'], 'win32'), 'docker compose up -d --build');
+  assert.equal(shellLine('npx', ['wrangler', 'secret', 'put', 'APP_PASSWORD'], 'win32'), 'npx.cmd wrangler secret put APP_PASSWORD');
+  assert.equal(shellLine('npx', ['wrangler', 'deployments', 'list', '--name', 'mon ecampus'], 'win32'), 'npx.cmd wrangler deployments list --name "mon ecampus"');
+  assert.equal(shellLine('npx', ['a&b', 'c"d'], 'win32'), 'npx.cmd "a&b" "c""d"', 'caractères du shell neutralisés');
+  assert.equal(shellLine('npm', ['run', 'deploy'], 'linux'), 'npm run deploy');
 });

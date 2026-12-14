@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ISSUES_URL, parseArgs, normalizeEcampusUrl, validatePassword, generatePassword, readTomlVar, setTomlVar, setEnvVar,
-  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName,
+  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine,
 } from './setup-lib.mjs';
 import { readHidden, readLine } from './prompt.mjs';
 
@@ -84,7 +84,6 @@ function makePrompter() {
 }
 
 // ---------- Commandes ----------
-const exe = (cmd) => exeName(cmd);
 
 // Lance une commande. `stream` : la sortie s'affiche en direct ; `input` : texte envoyé sur l'entrée standard.
 function run(cmd, args, { input = null, stream = false, inherit = false, env = {} } = {}) {
@@ -92,8 +91,9 @@ function run(cmd, args, { input = null, stream = false, inherit = false, env = {
     let out = '';
     let child;
     try {
-      child = spawn(exe(cmd), args, {
-        cwd: ROOT, shell: process.platform === 'win32',
+      const win = process.platform === 'win32';
+      child = (win ? (c, a, o) => spawn(shellLine(c, a), o) : spawn)(cmd, args, {
+        cwd: ROOT, shell: win,
         stdio: inherit ? 'inherit' : [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
         env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', ...env },
       });
@@ -250,8 +250,14 @@ async function cloudflare(args, p) {
   }
 
   step(3, CF_STEPS, 'Connexion à Cloudflare');
-  let who = await run('npx', ['wrangler', 'whoami']);
-  if (!isLoggedIn(who.out, who.code)) {
+  // En contrôle seul sans dépendances, npx téléchargerait un wrangler quelconque : on ne l'appelle pas.
+  const canProbe = !checkOnly || hasDeps;
+  let loggedIn = false;
+  let who = { out: '', code: 1 };
+  if (!canProbe) warn('Connexion à Cloudflare non vérifiée : il faut d\'abord installer les dépendances (npm install).');
+  else who = await run('npx', ['wrangler', 'whoami']);
+  loggedIn = canProbe && isLoggedIn(who.out, who.code);
+  if (canProbe && !loggedIn) {
     if (checkOnly) warn('Pas connecté à Cloudflare (l\'assistant ouvrira ton navigateur)');
     else if (args.yes) throw new Fail('Pas connecté à Cloudflare.', { output: 'You are not authenticated. Please run `wrangler login`.' });
     else {
@@ -259,10 +265,10 @@ async function cloudflare(args, p) {
       say('  Pas encore de compte ? Crée-le sur https://dash.cloudflare.com/sign-up, puis reviens ici.');
       const lg = await run('npx', ['wrangler', 'login'], { inherit: true });
       who = await run('npx', ['wrangler', 'whoami']);
-      if (lg.code !== 0 || !isLoggedIn(who.out, who.code)) throw new Fail('La connexion à Cloudflare n\'a pas abouti.', { output: `${lg.out}\n${who.out}` || 'Not logged in, exiting...' });
+      if (lg.code !== 0 || !isLoggedIn(who.out, who.code)) throw new Fail('La connexion à Cloudflare n\'a pas abouti.', { output: [lg.out, who.out].join('\n').trim() || 'Not logged in, exiting...' });
       ok('Connecté à Cloudflare');
     }
-  } else ok('Connecté à Cloudflare');
+  } else if (canProbe) ok('Connecté à Cloudflare');
 
   step(4, CF_STEPS, 'Adresse de ton eCampus');
   const toml = read('wrangler.toml');
@@ -288,6 +294,11 @@ async function cloudflare(args, p) {
     if (!checkOnly) write('wrangler.toml', setTomlVar(read('wrangler.toml'), 'name', name));
   }
   let updating = false;
+  if (checkOnly && !(canProbe && loggedIn)) {
+    warn(`Disponibilité du nom « ${name} » non vérifiée : ${canProbe ? 'pas connecté à Cloudflare' : 'dépendances à installer'}.`);
+    say('\nContrôle terminé : rien n\'a été modifié. Lance npm run setup pour installer.\n');
+    return null;
+  }
   for (let tries = 0; ; tries++) {
     const d = await run('npx', ['wrangler', 'deployments', 'list', '--name', name]);
     const st = workerState(d.out, d.code);

@@ -233,3 +233,7 @@ export const exeName = (cmd, platform = process.platform) => (platform === 'win3
 export function ownsName(appUrl, name) {
   try { return new URL(String(appUrl).trim()).hostname.startsWith(`${name}.`); } catch { return false; }
 }
+
+// Sous Windows, les .cmd passent par un shell : une seule ligne de commande (avec un tableau d'arguments, Node 24 signale DEP0190).
+const winQuote = (a) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`);
+export const shellLine = (cmd, args, platform = process.platform) => [exeName(cmd, platform), ...args.map(winQuote)].join(' ');
