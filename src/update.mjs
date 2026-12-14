@@ -6,7 +6,7 @@ import { VERSION, REPO } from './version.mjs';
 
 const DAY = 86400;
 const RETRY = 3600; // après un échec, nouvel essai dans l'heure
-const TIMEOUT_MS = 5000;
+const TIMEOUT_MS = 3000;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const enabled = () => !['off', '0', 'false'].includes(String(rt.env.UPDATE_CHECK ?? '').trim().toLowerCase());
 
@@ -57,10 +57,15 @@ async function runCheck(now) {
       return;
     }
     if (!v || typeof j.html_url !== 'string' || j.html_url.length > 300 || !RELEASE_URL.test(j.html_url)) throw new Error('réponse inattendue');
-    setMeta('update_latest', v.join('.'));
-    setMeta('update_url', j.html_url);
+    // « latest » est la release créée en dernier, pas la plus haute : un correctif 1.0.5 publié après la 1.1.0 ne fait pas redescendre l'annonce.
+    const stored = getMeta('update_latest');
+    if (!stored || !isNewer(stored, v.join('.'))) {
+      setMeta('update_latest', v.join('.'));
+      setMeta('update_url', j.html_url);
+    }
     setMeta('update_checked', now);
-  } catch {
+  } catch (e) {
+    console.warn(`mise à jour : contrôle échoué (${String(e?.message ?? e).slice(0, 80)}), nouvel essai dans une heure`);
     setMeta('update_checked', now - DAY + RETRY);
   }
 }

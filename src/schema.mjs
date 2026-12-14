@@ -59,5 +59,5 @@ export const SCHEMA = [
 // Une entrée : { version, up: [instructions] }, avec version = 2, 3, 4… sans trou. Les instructions d'une entrée
 // passent dans une transaction : si l'une échoue, aucune n'est gardée. Ne pas supprimer ni recréer une table
 // référencée par une clé étrangère (ON DELETE CASCADE vide les tables liées). Une instruction ne contient pas de « ; »
-// suivi d'un retour à la ligne (le Durable Object les découpe là) : pas de déclencheur écrit sur plusieurs lignes.
+// suivi d'un retour à la ligne ni de ligne commençant par « -- » (le Durable Object les découpe et les retire) : pas de déclencheur écrit sur plusieurs lignes.
 export const MIGRATIONS = [];

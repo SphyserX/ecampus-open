@@ -27,5 +27,4 @@ ECAMPUS_URL = "https://ecampus.paris-saclay.fr"
 SYNC_MINUTES = "45"
 REMINDERS = "3d,1d,3h"
 # ICAL_URL = "https://…"    # lien iCal de l'emploi du temps (facultatif)
-# UPDATE_CHECK = "off"      # désactive la vérification quotidienne des nouvelles versions (bandeau)
 # COURSE_PREFIX = "RT"      # préfixe des codes de cours, pour relier les DS de l'emploi du temps aux cours

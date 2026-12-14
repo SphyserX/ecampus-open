@@ -1,3 +1,4 @@
+import { statementsOf } from '../src/sqlsplit.mjs';
 // Adapte le SQLite synchrone d'un Durable Object (storage.sql) à l'interface du cœur : prepare().get/all/run, exec, tx.
 export function wrapStorage(storage) {
   const sql = storage.sql;
@@ -9,10 +10,7 @@ export function wrapStorage(storage) {
       run: (...a) => { const c = sql.exec(q, ...a); c.toArray(); return { changes: c.rowsWritten }; },
     }),
     // Une instruction par appel ; les commentaires de ligne sont retirés.
-    exec: (q) => {
-      const text = q.split('\n').filter((l) => !/^\s*--/.test(l)).join('\n');
-      for (const stmt of text.split(/;\s*(?:\n|$)/)) if (stmt.trim()) sql.exec(stmt);
-    },
+    exec: (q) => { for (const stmt of statementsOf(q)) sql.exec(stmt); },
     tx: (fn) => storage.transactionSync(fn),
   };
 }

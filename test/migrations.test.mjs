@@ -160,3 +160,11 @@ test('une fois une migration passée, SCHEMA ne se rejoue plus aux démarrages s
   assert.ok(!names.includes('events_time'), 'index retiré non recréé');
   assert.ok(cols(db, 'calendar_events').includes('starts_at'));
 });
+
+test('le refus suit la vraie découpe du Worker : ligne « -- », « ; » + retour à la ligne dans une chaîne, plusieurs instructions', () => {
+  for (const bad of ["ALTER TABLE notes ADD COLUMN a INTEGER\n-- commentaire\n", "INSERT INTO meta(key, value) VALUES ('x', 'a;\nb')", 'ALTER TABLE notes ADD COLUMN b INTEGER;\nALTER TABLE notes ADD COLUMN c INTEGER']) {
+    const db = legacyDb();
+    assert.throws(() => ensureSchema(db, [{ version: 2, up: [bad] }]), /Worker/, JSON.stringify(bad));
+    assert.equal(version(db), undefined);
+  }
+});

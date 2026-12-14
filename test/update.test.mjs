@@ -125,7 +125,7 @@ test('serveur qui ne répond pas : le contrôle abandonne vite et ne lève pas',
   reply = { hang: true };
   const t0 = Date.now();
   await assert.doesNotReject(checkUpdate(1));
-  assert.ok(Date.now() - t0 < 8000, `abandon en ${Date.now() - t0} ms`);
+  assert.ok(Date.now() - t0 < 6000, `abandon en ${Date.now() - t0} ms`);
   assert.equal(updateInfo(), null);
 });
 
@@ -224,6 +224,7 @@ test('/api/overview : version et update, derrière le mot de passe', async () =>
   assert.deepEqual(ov.update, { current: VERSION, latest: '9.9.9', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v9.9.9' });
   // À jour : le champ reste présent mais vide.
   reply.body = release(`v${VERSION}`);
+  setMeta('update_latest', ''); setMeta('update_url', ''); // installation qui n'avait rien annoncé avant
   setMeta('update_checked', '0');
   await checkUpdate(Math.floor(Date.now() / 1000));
   const ov2 = await (await app.request('/api/overview', { headers: { cookie } })).json();
@@ -273,4 +274,25 @@ test('tick() : pas de contrôle sur une tranche qui a épuisé son budget, il pa
   assert.equal(hits.length, 0, 'pas de contrôle pendant que le budget est épuisé');
   for (let i = 0; i < 60 && !(await tick({ minutes: 45 })).done; i++);
   assert.equal(hits.length, 1);
+});
+
+test('échec du contrôle (403 de limite de débit, 500, réseau) : une ligne dans les journaux avec le statut', async () => {
+  setup();
+  reply = { status: 403, body: { message: 'rate limit' } };
+  const seen = await captureWarn(() => checkUpdate(1));
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /contrôle échoué \(GitHub 403\)/);
+});
+
+test('une release plus basse publiée après (1.0.5 après 9.9.9) ne fait pas redescendre l\'annonce ; une plus haute la remplace', async () => {
+  setup();
+  await checkUpdate(1);
+  assert.equal(updateInfo().latest, '9.9.9');
+  reply.body = release('v1.0.5');
+  await checkUpdate(1 + DAY);
+  assert.equal(updateInfo().latest, '9.9.9');
+  assert.match(updateInfo().url, /v9\.9\.9$/, 'le lien suit la version gardée');
+  reply.body = release('v10.0.0');
+  await checkUpdate(1 + 2 * DAY);
+  assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-7)], ['10.0.0', 'v10.0.0']);
 });

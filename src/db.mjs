@@ -1,5 +1,6 @@
 import { rt } from './runtime.mjs';
 import { SCHEMA, MIGRATIONS } from './schema.mjs';
+import { statementsOf, hasLineComment } from './sqlsplit.mjs';
 
 // Version du schéma que ce code attend : 1 (SCHEMA) plus une par migration.
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;
@@ -17,8 +18,8 @@ export function ensureSchema(db, migrations = MIGRATIONS) {
     if (m.version !== i + 2) throw new Error(`liste de migrations incohérente : version ${m.version} à la place de ${i + 2}`);
   });
   migrations.forEach((m) => {
-    // Le Durable Object découpe chaque entrée sur « ; » suivi d'un retour à la ligne : une telle instruction (déclencheur multi-lignes) y serait cassée.
-    if (m.up.some((q) => /;\s*\n\s*\S/.test(q))) throw new Error(`migration ${m.version} : une instruction contient « ; » suivi d'un retour à la ligne, le Worker la découperait`);
+    // Le Durable Object découpe et nettoie le texte (sqlsplit.mjs) : une instruction que ce découpage change y serait cassée (déclencheur multi-lignes, ligne « -- »).
+    if (m.up.some((q) => statementsOf(q).length !== 1 || hasLineComment(q))) throw new Error(`migration ${m.version} : une instruction contient « ; » suivi d'un retour à la ligne, ou une ligne commençant par « -- » : le Worker la découperait`);
   });
   const target = 1 + migrations.length;
   db.exec(SCHEMA[0]); // la table meta d'abord : la version se lit avant de toucher au reste
