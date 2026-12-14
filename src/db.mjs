@@ -26,7 +26,8 @@ export function ensureSchema(db, migrations = MIGRATIONS) {
   if (current > target) {
     throw new Error(`la base est en version ${current}, plus récente que ce code (${target}) : il faut mettre à jour l'appli, pas revenir en arrière`);
   }
-  for (const q of SCHEMA.slice(1)) db.exec(q);
+  // Le reste de SCHEMA ne sert qu'à une base neuve ou d'avant les migrations : une fois une migration passée, il ne se rejoue plus.
+  if (current === 1) for (const q of SCHEMA.slice(1)) db.exec(q);
   db.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', '1') ON CONFLICT(key) DO NOTHING").run();
   for (const m of migrations.filter((x) => x.version > current)) {
     try {

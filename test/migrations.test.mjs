@@ -149,3 +149,14 @@ test('schema_version illisible (texte, vide, zéro, négatif, décimal) : refus�
     assert.ok(!cols(db, 'notes').includes('pinned'), `aucune migration pour ${JSON.stringify(bad)}`);
   }
 });
+
+test('une fois une migration passée, SCHEMA ne se rejoue plus aux démarrages suivants (table retirée, colonne renommée)', () => {
+  const db = legacyDb();
+  const list = [{ version: 2, up: ['DROP TABLE announcements', 'DROP INDEX events_time', 'ALTER TABLE calendar_events RENAME COLUMN timestart TO starts_at'] }];
+  ensureSchema(db, list);
+  for (let i = 0; i < 3; i++) ensureSchema(db, list); // redémarrages
+  const names = db.prepare("SELECT name FROM sqlite_master").all().map((r) => r.name);
+  assert.ok(!names.includes('announcements'), 'table retirée non recréée');
+  assert.ok(!names.includes('events_time'), 'index retiré non recréé');
+  assert.ok(cols(db, 'calendar_events').includes('starts_at'));
+});

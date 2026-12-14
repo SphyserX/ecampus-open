@@ -42,6 +42,7 @@ async function runCheck(now) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (res.status === 404) { // aucune release publiée
+      if (rt.env.UPDATE_URL) console.warn(`mise à jour : ${rt.env.UPDATE_URL} répond 404 (adresse fausse, ou aucune release publiée)`);
       setMeta('update_latest', '');
       setMeta('update_url', '');
       setMeta('update_checked', now);
@@ -51,6 +52,7 @@ async function runCheck(now) {
     const j = await res.json();
     const v = parseTag(j?.tag_name);
     if (typeof j?.tag_name === 'string' && !v) { // étiquette qui n'est pas une version (préversion, nom libre) : on garde ce qui était annoncé
+      console.warn(`mise à jour : étiquette ${JSON.stringify(j.tag_name.slice(0, 40))} ignorée (seules les étiquettes vX.Y.Z sont annoncées)`);
       setMeta('update_checked', now);
       return;
     }

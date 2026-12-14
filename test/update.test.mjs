@@ -246,3 +246,31 @@ test('tick() : le contrôle part même si la tranche de synchro lève une erreur
   assert.equal(hits.length, 1);
   assert.equal(updateInfo()?.latest, '9.9.9');
 });
+
+const captureWarn = async (fn) => { const seen = []; const w = console.warn; console.warn = (...a) => seen.push(a.join(' ')); try { await fn(); } finally { console.warn = w; } return seen; };
+
+test('UPDATE_URL qui répond 404 : une ligne dans les journaux ; étiquette ignorée : une ligne aussi', async () => {
+  setup();
+  reply = { status: 404, body: {} };
+  const a = await captureWarn(() => checkUpdate(1));
+  assert.equal(a.length, 1); assert.match(a[0], /répond 404/);
+  setup();
+  reply.body = release('v1.2.0-rc1');
+  const b = await captureWarn(() => checkUpdate(1));
+  assert.equal(b.length, 1); assert.match(b[0], /étiquette "v1\.2\.0-rc1" ignorée/);
+  setup();
+  reply.body = release('x'.repeat(500));
+  const c = await captureWarn(() => checkUpdate(1));
+  assert.ok(c[0].length < 200, 'étiquette tronquée dans le journal');
+});
+
+test('tick() : pas de contrôle sur une tranche qui a épuisé son budget, il part à la tranche qui termine', async () => {
+  const { MOCK_TOKEN } = await import('../scripts/mock-moodle.mjs');
+  setup();
+  setMeta('ecampus_token', MOCK_TOKEN);
+  const first = await tick({ budget: 2, minutes: 45 });
+  assert.equal(first.done, false, 'la synchro a encore des tâches');
+  assert.equal(hits.length, 0, 'pas de contrôle pendant que le budget est épuisé');
+  for (let i = 0; i < 60 && !(await tick({ minutes: 45 })).done; i++);
+  assert.equal(hits.length, 1);
+});

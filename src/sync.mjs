@@ -310,10 +310,13 @@ export async function syncAll({ reason = 'manual' } = {}) {
 // Un passage du planificateur : lance une synchro si la dernière est trop ancienne, avance la file, envoie les rappels.
 // Rend { done: false } quand il reste des tâches (le Worker se rappelle alors tout de suite).
 export async function tick(opts = {}) {
+  let r;
   try {
-    return await runTick(opts);
+    r = await runTick(opts);
+    return r;
   } finally {
-    await checkUpdate().catch(() => {});
+    // Pas sur une tranche qui a épuisé son budget d'appels : le plafond d'appels sortants d'une invocation Worker est proche.
+    if (!r || r.done) await checkUpdate().catch(() => {});
   }
 }
 
