@@ -16,11 +16,11 @@ export function parseArgs(argv) {
     if (/^--(app-)?password$/.test(flag)) {
       if (inline === undefined && argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) i++; // la valeur donnée n'est ni répétée ni prise pour une option
       out.errors.push("Le mot de passe ne se donne pas en argument de commande (il serait visible dans la liste des processus). Utilise --password-file <fichier>, ou laisse l'assistant te le demander.");
-    } else if (FLAG_OPTS[flag] && inline === undefined) {
+    } else if (Object.hasOwn(FLAG_OPTS, flag) && inline === undefined) {
       out[FLAG_OPTS[flag]] = true;
-    } else if (VALUE_OPTS[flag]) {
+    } else if (Object.hasOwn(VALUE_OPTS, flag)) {
       const v = inline ?? argv[++i];
-      if (v === undefined || v.startsWith('--')) out.errors.push(`${flag} demande une valeur.`);
+      if (v === undefined || v === '' || v.startsWith('--')) out.errors.push(`${flag} demande une valeur (elle est vide ou absente : variable d'environnement non définie ?).`);
       else out[VALUE_OPTS[flag]] = v;
     } else {
       out.errors.push(`Option inconnue : ${argv[i]}`);
@@ -153,6 +153,11 @@ const RULES = [
     why: 'La connexion existe mais Cloudflare n\'accepte pas l\'opération : session expirée, ou jeton d\'API (CLOUDFLARE_API_TOKEN) sans le droit de modifier des Workers.',
     steps: ['Déconnecte puis reconnecte-toi : npx wrangler logout, puis npx wrangler login.', 'Si tu utilises la variable CLOUDFLARE_API_TOKEN, crée un jeton avec le modèle « Edit Cloudflare Workers », ou retire la variable pour passer par npx wrangler login.', 'Relance npm run setup : il reprend où il s\'était arrêté.'],
   }],
+  ['multi-account', /More than one account available/i, {
+    title: 'Ton identifiant Cloudflare donne accès à plusieurs comptes',
+    why: 'Wrangler ne sait pas dans lequel déployer et ne peut pas te le demander dans ce mode.',
+    steps: ['Choisis le compte : définis la variable CLOUDFLARE_ACCOUNT_ID avec l\'identifiant du compte voulu (dash.cloudflare.com, Workers & Pages, colonne de droite « Account ID »).', 'Ou ajoute une ligne account_id = "…" en haut de wrangler.toml.', 'Relance npm run setup.'],
+  }],
   ['not-authenticated', /not authenticated|not logged in/i, {
     title: 'Tu n\'es pas connecté à Cloudflare',
     why: 'Wrangler (l\'outil de déploiement de Cloudflare) ne connaît pas encore ton compte.',
@@ -213,6 +218,11 @@ const RULES = [
     why: 'Une ligne de la configuration est mal formée (guillemet manquant, caractère étrange).',
     steps: ['Remets la version d\'origine : git checkout wrangler.toml (ou retélécharge le fichier depuis le dépôt).', 'Relance npm run setup : il écrira lui-même les valeurs.'],
   }],
+  ['deps-missing', /npx canceled due to missing packages|could not determine executable to run|vite: (command )?not found|command not found: vite/i, {
+    title: 'Les dépendances du projet ne sont pas installées',
+    why: 'Un outil du projet (vite ou wrangler) est introuvable : npm install n\'a pas été lancé, ou il n\'a pas abouti.',
+    steps: ['Lance npm install dans le dossier du projet, puis relance la commande.', 'Ou lance simplement npm run setup : il installe tout lui-même.'],
+  }],
   ['network', /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|fetch failed|network request .* failed|getaddrinfo/i, {
     title: 'Pas d\'accès à Internet, ou un site est bloqué',
     why: 'Le script n\'a pas pu joindre un site nécessaire (registre npm, Cloudflare, Docker). Connexion coupée, VPN, proxy d\'entreprise ou pare-feu en cause.',
@@ -236,5 +246,20 @@ export function ownsName(appUrl, name) {
 }
 
 // Sous Windows, les .cmd passent par un shell : une seule ligne de commande (avec un tableau d'arguments, Node 24 signale DEP0190).
-const winQuote = (a) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`);
+const winQuote = (a) => {
+  if (/[%\r\n]/.test(a)) throw new Error(`argument non pris en charge sous Windows : ${JSON.stringify(a)}`); // cmd.exe développerait %VAR%
+  return /^[A-Za-z0-9_./:=@+-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`;
+};
 export const shellLine = (cmd, args, platform = process.platform) => [exeName(cmd, platform), ...args.map(winQuote)].join(' ');
+
+// Adresse de l'appli collée par l'utilisateur : schéma ajouté au besoin, chemin et requête retirés.
+export function normalizeAppUrl(input) {
+  let s = String(input ?? '').trim();
+  if (!s || /[\s"'\\<>`]/.test(s)) return null;
+  if (!s.includes('://')) s = `https://${s}`;
+  try {
+    const u = new URL(s);
+    if (!['https:', 'http:'].includes(u.protocol) || !u.hostname || u.username || u.password) return null;
+    return u.origin;
+  } catch { return null; }
+}

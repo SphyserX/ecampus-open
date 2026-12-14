@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MIN_NODE, parseArgs, nodeOk, normalizeEcampusUrl, readTomlVar, setTomlVar, validatePassword, generatePassword,
-  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName, shellLine,
+  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName, shellLine, normalizeAppUrl,
 } from '../scripts/setup-lib.mjs';
 
 const TOML = `name = "ecampus"
@@ -168,6 +168,9 @@ const CASES = [
   ['compose-missing', "docker: 'compose' is not a docker command."],
   ['port-busy', 'Error response from daemon: driver failed programming external connectivity: Bind for 0.0.0.0:3000 failed: port is already allocated'],
   ['port-busy', 'Error: listen EADDRINUSE: address already in use :::3000'],
+  ['deps-missing', 'npm error npx canceled due to missing packages and no YES option: ["vite@8.4.3"]'],
+  ['deps-missing', 'sh: 1: vite: not found'],
+  ['multi-account', '✘ [ERROR] More than one account available but unable to select one in non-interactive mode.\n  Please set the appropriate `account_id` in your Wrangler configuration file'],
   ['toml-parse', '✘ [ERROR] Unexpected character "x" in wrangler.toml at line 5'],
 ];
 
@@ -271,4 +274,30 @@ test('explain : « Unexpected character » d\'un autre outil n\'est pas pris pou
   assert.equal(explain('SyntaxError: Unexpected character in JSON at position 0'), null);
   assert.equal(explain('Error parsing TOML: unexpected character at line 3')?.id, 'toml-parse');
   assert.equal(explain('Unexpected character "x" in wrangler.toml at line 5').id, 'toml-parse');
+});
+
+test('parseArgs : valeur vide (variable non définie) ou nom hérité de Object : refusés', () => {
+  for (const argv of [['--password-file='], ['--name='], ['--url='], ['--password-file', ''], ['--url', '--yes']]) {
+    const r = parseArgs(argv);
+    assert.ok(r.errors.length >= 1, argv.join(' '));
+  }
+  for (const word of ['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty']) {
+    const r = parseArgs([word]);
+    assert.match(r.errors[0] ?? '', /Option inconnue/, word);
+    assert.ok(!Object.hasOwn(r, word), 'aucune clé parasite dans le résultat');
+  }
+  assert.equal(parseArgs(['--url', 'https://a.fr']).errors.length, 0);
+});
+
+test('shellLine : un « % » est refusé (cmd.exe le développerait), pas de retour à la ligne', () => {
+  assert.throws(() => shellLine('npx', ['--name', '%PATH%'], 'win32'), /non pris en charge/);
+  assert.throws(() => shellLine('npx', ['a\nb'], 'win32'), /non pris en charge/);
+  assert.equal(shellLine('npx', ['--name', 'mon-ecampus'], 'win32'), 'npx.cmd --name mon-ecampus');
+});
+
+test('normalizeAppUrl : adresse collée nettoyée, ou refusée', () => {
+  assert.equal(normalizeAppUrl('ecampus.moi.workers.dev'), 'https://ecampus.moi.workers.dev');
+  assert.equal(normalizeAppUrl('  https://ecampus.moi.workers.dev/api/health?x=1  '), 'https://ecampus.moi.workers.dev');
+  assert.equal(normalizeAppUrl('http://127.0.0.1:8787/abc'), 'http://127.0.0.1:8787');
+  for (const bad of ['', 'pas une adresse', 'a b.dev', 'ftp://x.dev', 'https://u:p@x.dev', 'https://"x".dev', null]) assert.equal(normalizeAppUrl(bad), null, String(bad));
 });

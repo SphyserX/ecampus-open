@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ISSUES_URL, parseArgs, normalizeEcampusUrl, validatePassword, generatePassword, readTomlVar, setTomlVar, setEnvVar,
-  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine,
+  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine, normalizeAppUrl,
 } from './setup-lib.mjs';
 import { readHidden, readLine } from './prompt.mjs';
 
@@ -314,7 +314,12 @@ async function cloudflare(args, p) {
     let previous = ''; try { previous = readFileSync(join(ROOT, '.wrangler', 'app-url'), 'utf8'); } catch { /* jamais déployé d'ici */ }
     const mine = ownsName(previous, name);
     if (args.update || mine) { updating = true; ok(`« ${name} » existe déjà : mise à jour de cette installation`); break; }
-    if (args.yes || checkOnly || tries >= 3) {
+    if (checkOnly) {
+      warn(`Un Worker « ${name} » existe déjà sur ton compte : si c'est ton installation, lance npm run setup -- --update ; sinon choisis un autre nom avec --name.`);
+      say('\nContrôle terminé : rien n\'a été modifié.\n');
+      return null;
+    }
+    if (args.yes || tries >= 3) {
       throw new Fail(`Un Worker nommé « ${name} » existe déjà sur ton compte.`, { custom: { title: `Un Worker « ${name} » existe déjà sur ton compte`, why: 'Le déployer l\'écraserait. Si c\'est une ancienne installation de cette appli, c\'est une mise à jour ; sinon il faut un autre nom.', steps: ['Mise à jour de l\'installation existante : npm run setup -- --update', 'Autre nom : npm run setup -- --name mon-ecampus'] } });
     }
     const a = await p.ask(`  Un Worker « ${name} » existe déjà. C'est une ancienne installation d'ecampus à mettre à jour ? (o/N)`, 'n');
@@ -342,7 +347,11 @@ async function cloudflare(args, p) {
   appUrl ??= depOut.match(/https:\/\/[^\s]+\.workers\.dev/)?.[0] ?? null;
   if (!appUrl) {
     if (args.yes) throw new Fail('Déployé, mais l\'adresse de l\'appli n\'a pas été relevée.', { custom: { title: 'Adresse de l\'appli introuvable', why: 'Le déploiement a réussi mais son adresse n\'est pas apparue dans la sortie.', steps: ['Ouvre https://dash.cloudflare.com, « Workers & Pages », ton Worker : l\'adresse y est.', 'Relance ensuite npm run setup -- --update pour terminer (mot de passe, vérification).'] } });
-    appUrl = (await p.ask('  Colle l\'adresse de l\'appli affichée ci-dessus (https://….workers.dev) :')).replace(/\/$/, '');
+    for (let i = 0; i < 3 && !appUrl; i++) {
+      appUrl = normalizeAppUrl(await p.ask('  Colle l\'adresse de l\'appli affichée ci-dessus (https://….workers.dev) :'));
+      if (!appUrl) warn('Cette adresse n\'est pas valide : colle-la telle qu\'elle apparaît (par exemple https://ecampus.mon-nom.workers.dev).');
+    }
+    if (!appUrl) throw new Fail('Adresse de l\'appli non valide.', { custom: { title: 'Adresse de l\'appli non valide', why: 'Trois saisies de suite ont été refusées.', steps: ['Relis l\'adresse dans le tableau de bord (dash.cloudflare.com, Workers & Pages), puis relance npm run setup -- --update.'] } });
   }
   ok(`Déployé : ${appUrl}`);
 
@@ -360,7 +369,11 @@ async function cloudflare(args, p) {
     hasPw = configured !== false;
   }
   let pw = null;
-  if (hasPw && !args.passwordFile) {
+  if (hasPw && args.passwordFile) {
+    warn('Un mot de passe existe déjà : celui du fichier va le remplacer. Les appareils déjà connectés devront se reconnecter.');
+    const go = args.yes ? 'o' : await p.ask('  Le remplacer ? (o/N)', 'n');
+    if (/^o/i.test(go)) pw = await choosePassword(args, p); else ok('Mot de passe existant conservé');
+  } else if (hasPw) {
     const keep = args.yes ? 'o' : await p.ask('  Un mot de passe existe déjà. Le garder ? (O/n)', 'o');
     if (/^o/i.test(keep)) ok('Mot de passe existant conservé');
     else pw = await choosePassword(args, p);

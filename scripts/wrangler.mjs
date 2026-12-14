@@ -10,7 +10,7 @@ const isDeploy = args[0] === 'deploy';
 const isPassword = args[0] === 'secret' && args[1] === 'put' && args[2] === 'APP_PASSWORD';
 
 // Lance une commande npx (wrangler par défaut). `piped` : sortie capturée (pour lire l'adresse) ; sinon terminal direct.
-function run(piped, cmdArgs = ['wrangler', ...args]) {
+function run(piped, cmdArgs = ['--no-install', 'wrangler', ...args]) {
   return new Promise((resolve) => {
     const win = process.platform === 'win32';
     const child = (win ? (c, a, o) => spawn(shellLine(c, a), o) : spawn)('npx', cmdArgs, {
@@ -43,7 +43,7 @@ function saveLog(text) {
 
 if (isDeploy) {
   // Le build passe aussi par ici : son échec (disque plein, droits…) laisse un journal que l'assistant sait expliquer.
-  const b = await run(true, ['vite', 'build']);
+  const b = await run(true, ['--no-install', 'vite', 'build']); // --no-install : jamais de téléchargement d'un vite quelconque si les dépendances manquent
   if (b.code !== 0) { saveLog(b.seen); process.exit(b.code); }
 }
 

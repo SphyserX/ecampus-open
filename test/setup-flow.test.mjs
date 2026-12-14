@@ -859,3 +859,72 @@ test('Docker : APP_PASSWORD="" dans .env est un mot de passe vide : généré et
   assert.match(sb.env(), /^APP_PASSWORD=[A-Za-z0-9]{24}$/m);
   assert.doesNotMatch(r.out, /déjà défini dans \.env/);
 });
+
+// =================== REVUE 4 ===================
+
+test('Options à valeur vide : refusées avant toute commande (variable non définie), pas de mot de passe aléatoire', async () => {
+  const sb = sandbox({ deps: true, rules: [] });
+  for (const a of [['--yes', '--password-file='], ['--yes', '--name='], ['--yes', '--url=']]) {
+    const r = await sb.run(a);
+    assert.equal(r.code, 2, a.join(' ') + r.out);
+    assert.match(r.out, /variable d'environnement non définie/);
+  }
+  assert.equal(sb.calls().length, 0);
+});
+
+test('--check sur une installation déjà déployée (autre copie du projet) : un avertissement, pas une erreur', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('http://x', [{ match: 'wrangler deployments list', out: 'Created: 2026-12-13' }]) });
+  const r = await sb.run(['--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Un Worker « ecampus » existe déjà/);
+  assert.match(r.out, /--update/);
+  assert.match(r.out, /rien n'a été modifié/);
+});
+
+test('Adresse de l\'appli introuvable puis collée avec un chemin : nettoyée, la vérification aboutit', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'npm run deploy', out: 'Deployed.' }]) });
+  const r = await sb.run([], { stdin: `\n${app.url}/une/page?x=1\n2\n` });
+  assert.equal(r.code, 0, r.out);
+  assert.ok(app.hits.health >= 1, 'la santé est interrogée sur l\'adresse nettoyée');
+  assert.ok(r.out.includes(app.url) && !r.out.includes('une/page'));
+});
+
+test('Adresse de l\'appli collée invalide trois fois : expliqué', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('http://x', [{ match: 'npm run deploy', out: 'Deployed.' }]) });
+  const r = await sb.run([], { stdin: '\nn est pas une adresse\n???\n   \n' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Adresse de l'appli non valide/);
+});
+
+test('Mot de passe existant + --password-file : avertissement visible ; --yes le remplace, sans --yes on demande', async () => {
+  const app = await appServer();
+  const existingRules = [{ match: 'wrangler deployments list', out: 'Created: x' }, { match: 'wrangler secret list', out: '[{"name":"APP_PASSWORD"}]' }];
+  const a = sandbox({ deps: true, rules: cfRules(app.url, existingRules) });
+  const ya = await a.run(['--yes', '--update', '--password-file', writePw(a)]);
+  assert.equal(ya.code, 0, ya.out);
+  assert.match(ya.out, /celui du fichier va le remplacer/);
+  assert.equal(a.called('secret put').length, 1);
+  const b = sandbox({ deps: true, rules: cfRules(app.url, existingRules) });
+  const nb = await b.run(['--update', '--password-file', writePw(b)], { stdin: '\nn\n' });
+  assert.equal(nb.code, 0, nb.out);
+  assert.match(nb.out, /celui du fichier va le remplacer/);
+  assert.equal(b.called('secret put').length, 0, 'refus : le mot de passe existant reste');
+  assert.match(nb.out, /Mot de passe existant conservé/);
+});
+
+test('Wrapper : le build et wrangler sont lancés avec --no-install (jamais de téléchargement d\'un outil quelconque)', async () => {
+  const sb = sandbox({ rules: [{ match: 'wrangler deploy', out: 'Deployed ecampus\n  https://ecampus.demo.workers.dev' }] });
+  const r = await runWrapper(sb);
+  assert.equal(r.code, 0, r.out);
+  for (const c of sb.calls()) assert.equal(c.args[0], '--no-install', JSON.stringify(c.args));
+});
+
+test('Plusieurs comptes Cloudflare : le nom ne peut pas être vérifié, la cause et la marche à suivre sont données', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('http://x', [{ match: 'wrangler deployments list', code: 1, out: '✘ [ERROR] More than one account available but unable to select one in non-interactive mode.\n  Please set the appropriate `account_id` in your Wrangler configuration file or assign it to the `CLOUDFLARE_ACCOUNT_ID` environment variable.' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /plusieurs comptes/);
+  assert.match(r.out, /CLOUDFLARE_ACCOUNT_ID/);
+  assert.ok(!/n'est pas dans la liste des cas connus/.test(r.out));
+});
