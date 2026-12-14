@@ -301,3 +301,37 @@ test('normalizeAppUrl : adresse collée nettoyée, ou refusée', () => {
   assert.equal(normalizeAppUrl('http://127.0.0.1:8787/abc'), 'http://127.0.0.1:8787');
   for (const bad of ['', 'pas une adresse', 'a b.dev', 'ftp://x.dev', 'https://u:p@x.dev', 'https://"x".dev', null]) assert.equal(normalizeAppUrl(bad), null, String(bad));
 });
+
+const BINDING_TOML = `main = "worker/index.mjs"
+
+[[durable_objects.bindings]]
+name = "ECAMPUS"
+class_name = "EcampusDO"
+
+[vars]
+ECAMPUS_URL = "https://ecampus.paris-saclay.fr"
+`;
+
+test('wrangler.toml : « name » est celui du haut du fichier, jamais le name d\'un binding ; ECAMPUS_URL se lit sous [vars]', () => {
+  assert.equal(readTomlVar(BINDING_TOML, 'name'), null, 'pas de name en haut : le binding ECAMPUS n\'est pas pris pour lui');
+  assert.throws(() => setTomlVar(BINDING_TOML, 'name', 'mon-ecampus'), /introuvable/);
+  const withTop = `name = "ecampus"\n${BINDING_TOML}`;
+  assert.equal(readTomlVar(withTop, 'name'), 'ecampus');
+  const renamed = setTomlVar(withTop, 'name', 'mon-ecampus');
+  assert.match(renamed, /^name = "mon-ecampus"$/m);
+  assert.match(renamed, /^name = "ECAMPUS"$/m, 'le binding est intact');
+  assert.equal(readTomlVar(BINDING_TOML, 'ECAMPUS_URL'), 'https://ecampus.paris-saclay.fr');
+  assert.equal(readTomlVar('ECAMPUS_URL = "https://hors-vars.fr"\n[autre]\nx = 1\n', 'ECAMPUS_URL'), null, 'hors de [vars] : ignoré');
+  assert.throws(() => setTomlVar('[autre]\nECAMPUS_URL = "x"\n', 'ECAMPUS_URL', 'https://a.fr'), /sous \[vars\]/);
+});
+
+test('wrangler.toml du dépôt : name et ECAMPUS_URL se lisent et se modifient', async () => {
+  const { readFileSync } = await import('node:fs');
+  const real = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+  assert.equal(readTomlVar(real, 'name'), 'ecampus');
+  assert.match(readTomlVar(real, 'ECAMPUS_URL'), /^https:\/\//);
+  const out = setTomlVar(setTomlVar(real, 'name', 'autre'), 'ECAMPUS_URL', 'https://m.exemple.fr');
+  assert.equal(readTomlVar(out, 'name'), 'autre');
+  assert.equal(readTomlVar(out, 'ECAMPUS_URL'), 'https://m.exemple.fr');
+  assert.match(out, /^name = "ECAMPUS"$/m, 'le binding Durable Object est intact');
+});

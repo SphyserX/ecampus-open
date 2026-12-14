@@ -363,7 +363,9 @@ test('--check : vérifie sans rien installer, déployer ni modifier', async () =
 
 test('Node trop ancien : message clair, aucune commande lancée', async () => {
   const sb = sandbox({ rules: [] });
-  const r = await sb.run(['--yes'], { env: { ECAMPUS_SETUP_NODE_VERSION: '18.19.1' } });
+  // Version simulée par un fichier préchargé : aucun crochet de test dans le lanceur livré.
+  writeFileSync(join(sb.dir, 'fakever.cjs'), "Object.defineProperty(process.versions, 'node', { value: '18.19.1' });");
+  const r = await sb.run(['--yes'], { env: { NODE_OPTIONS: `--require ${join(sb.dir, 'fakever.cjs')}` } });
   assert.equal(r.code, 1);
   assert.match(r.out, /Node\.js \(18\.19\.1\) est trop ancienne/);
   assert.match(r.out, /nodejs\.org/);
@@ -694,6 +696,8 @@ test('Terminal réel : Ctrl+D à une question : message clair, pas de plantage d
   const { code, out } = JSON.parse(readFileSync(outFile, 'utf8'));
   assert.equal(code, 1, out);
   assert.match(out, /Plus de réponse possible/);
+  assert.match(out, /Tu as fermé la saisie \(Ctrl\+D\)/);
+  assert.ok(!/sans terminal/.test(out), 'pas le message du mode sans terminal');
   assert.ok(!/unsettled|Warning: Detected unsettled/i.test(out));
 });
 
@@ -927,4 +931,53 @@ test('Plusieurs comptes Cloudflare : le nom ne peut pas être vérifié, la caus
   assert.match(r.out, /plusieurs comptes/);
   assert.match(r.out, /CLOUDFLARE_ACCOUNT_ID/);
   assert.ok(!/n'est pas dans la liste des cas connus/.test(r.out));
+});
+
+// =================== REVUE 5 ===================
+
+test('Lanceur : une option gardée par npm (npm run setup --check sans « -- ») arrête tout au lieu d\'installer', async () => {
+  for (const opt of ['check', 'docker', 'update']) {
+    const sb = sandbox({ deps: true, rules: cfRules('http://x') });
+    const r = await sb.run([], { env: { [`npm_config_${opt}`]: 'true' } });
+    assert.equal(r.code, 2, opt + r.out);
+    assert.match(r.out, new RegExp(`npm run setup -- --${opt}`));
+    assert.equal(sb.calls().length, 0, 'aucune commande lancée');
+  }
+  // Bien écrit (avec « -- »), l'option arrive dans les arguments : le contrôle tourne.
+  const ok = sandbox({ deps: true, rules: cfRules('http://x') });
+  const r = await ok.run(['--check'], { env: { npm_config_check: 'true' } });
+  assert.equal(r.code, 0, r.out);
+});
+
+test('Le lanceur livré ne lit aucune variable de test', () => {
+  const code = readFileSync(join(REPO, 'scripts/setup.mjs'), 'utf8');
+  assert.ok(!/ECAMPUS_SETUP/.test(code));
+});
+
+test('Docker : --password-file sur un .env qui a déjà un mot de passe : avertissement ; --yes remplace, sinon on demande', async () => {
+  const port = await freePort();
+  const a = sandbox({ composePort: port, rules: dkRules(port) });
+  writeFileSync(join(a.dir, '.env'), 'ECAMPUS_URL=https://ecampus.paris-saclay.fr\nAPP_PASSWORD=AncienMotDePasse1234\n');
+  const ya = await a.run(['--docker', '--yes', '--password-file', writePw(a)]);
+  assert.equal(ya.code, 0, ya.out);
+  assert.match(ya.out, /celui du fichier va le remplacer/);
+  assert.match(a.env(), new RegExp(`^APP_PASSWORD=${STRONG}$`, 'm'));
+  const port2 = await freePort();
+  const b = sandbox({ composePort: port2, rules: dkRules(port2) });
+  writeFileSync(join(b.dir, '.env'), 'ECAMPUS_URL=https://ecampus.paris-saclay.fr\nAPP_PASSWORD=AncienMotDePasse1234\n');
+  const nb = await b.run(['--docker', '--password-file', writePw(b)], { stdin: '\nn\n' });
+  assert.equal(nb.code, 0, nb.out);
+  assert.match(b.env(), /^APP_PASSWORD=AncienMotDePasse1234$/m, 'refus : l\'ancien mot de passe reste');
+  assert.match(nb.out, /Mot de passe existant conservé/);
+});
+
+test('wrangler.toml sans « name » en haut : le name du binding n\'est jamais réécrit', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  writeFileSync(join(sb.dir, 'wrangler.toml'), readFileSync(join(sb.dir, 'wrangler.toml'), 'utf8').replace(/^name = "ecampus"\n/m, ''));
+  const before = sb.toml();
+  const r = await sb.run(['--yes', '--name', 'mon-ecampus', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /la ligne name est introuvable/);
+  assert.equal(sb.toml(), before, 'fichier intact');
 });

@@ -13,11 +13,14 @@ const isPassword = args[0] === 'secret' && args[1] === 'put' && args[2] === 'APP
 function run(piped, cmdArgs = ['--no-install', 'wrangler', ...args]) {
   return new Promise((resolve) => {
     const win = process.platform === 'win32';
-    const child = (win ? (c, a, o) => spawn(shellLine(c, a), o) : spawn)('npx', cmdArgs, {
-      shell: win,
-      stdio: piped ? ['inherit', 'pipe', 'pipe'] : 'inherit',
-      env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
-    });
+    let child;
+    try {
+      child = (win ? (c, a, o) => spawn(shellLine(c, a), o) : spawn)('npx', cmdArgs, {
+        shell: win,
+        stdio: piped ? ['inherit', 'pipe', 'pipe'] : 'inherit',
+        env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
+      });
+    } catch (e) { console.error(e.message); return resolve({ code: 1, seen: e.message }); }
     let seen = '';
     if (piped) {
       child.stdout.on('data', (d) => { seen += d; process.stdout.write(d); });

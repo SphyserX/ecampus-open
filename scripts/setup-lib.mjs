@@ -78,15 +78,28 @@ export function generatePassword(len = 24) {
 const TOML_VALUE = /^[\x20-\x7E]*$/;
 const keyRe = (key) => new RegExp(`^(\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=\\s*)"([^"\\n]*)"`, 'm');
 
+// Portée d'une clé : « name » est au niveau supérieur (avant le premier [titre]) ; les autres clés sont dans [vars].
+// Une ligne de même nom ailleurs (par exemple le « name » d'un binding Durable Object) n'est jamais touchée.
+function scopeOf(toml, key) {
+  const headers = [...toml.matchAll(/^[ \t]*\[{1,2}[^\]\n]+\]{1,2}[ \t]*$/gm)];
+  if (key === 'name') return { start: 0, end: headers.length ? headers[0].index : toml.length };
+  const v = headers.findIndex((h) => /^[ \t]*\[vars\][ \t]*$/.test(h[0]));
+  if (v < 0) return { start: 0, end: 0 };
+  return { start: headers[v].index + headers[v][0].length, end: headers[v + 1]?.index ?? toml.length };
+}
+
 export function readTomlVar(toml, key) {
-  const m = toml.match(keyRe(key));
+  const { start, end } = scopeOf(toml, key);
+  const m = toml.slice(start, end).match(keyRe(key));
   return m ? m[2] : null;
 }
 
 export function setTomlVar(toml, key, value) {
   if (!TOML_VALUE.test(value) || /["\\]/.test(value)) throw new Error(`caractère non autorisé dans la valeur de ${key}`);
-  if (!keyRe(key).test(toml)) throw new Error(`ligne ${key} introuvable dans wrangler.toml`);
-  return toml.replace(keyRe(key), (_, head) => `${head}"${value}"`);
+  const { start, end } = scopeOf(toml, key);
+  const part = toml.slice(start, end);
+  if (!keyRe(key).test(part)) throw new Error(`ligne ${key} introuvable dans wrangler.toml (au bon endroit : ${key === 'name' ? 'en haut du fichier' : 'sous [vars]'})`);
+  return toml.slice(0, start) + part.replace(keyRe(key), (_, head) => `${head}"${value}"`) + toml.slice(end);
 }
 
 export function setEnvVar(env, key, value) {

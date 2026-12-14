@@ -61,7 +61,7 @@ function makePrompter() {
   };
   const line = () => { init(); if (queue.length) return Promise.resolve(queue.shift()); if (closed) return Promise.resolve(null); return new Promise((r) => { waiting = r; }); };
   const eof = () => new Fail("L'assistant attend une réponse mais n'en reçoit plus.", {
-    custom: { title: 'Plus de réponse possible', why: 'La saisie est fermée (script lancé sans terminal) alors qu\'une question restait à poser.', steps: ['Lance npm run setup directement dans un terminal pour répondre aux questions.', 'Ou ajoute --yes avec les options nécessaires (--url, --name, --password-file) : npm run setup -- --help.'] },
+    custom: tty ? { title: 'Plus de réponse possible', why: 'Tu as fermé la saisie (Ctrl+D) avant de répondre : rien n\'a été modifié par cette question.', steps: ['Relance npm run setup quand tu veux continuer : il reprend où il s\'était arrêté.'] } : { title: 'Plus de réponse possible', why: 'La saisie est fermée (script lancé sans terminal) alors qu\'une question restait à poser.', steps: ['Lance npm run setup directement dans un terminal pour répondre aux questions.', 'Ou ajoute --yes avec les options nécessaires (--url, --name, --password-file) : npm run setup -- --help.'] },
   });
   return {
     tty,
@@ -460,7 +460,11 @@ async function docker(args, p) {
   if (!url) throw new Fail('Trois essais sans adresse valide.', { custom: { title: 'Adresse eCampus non définie', why: 'Trois saisies de suite ont été refusées.', steps: ['Relance npm run setup -- --docker.'] } });
   try { env = setEnvVar(env, 'ECAMPUS_URL', url); } catch (e) { throw new Fail(e.message, { custom: { title: 'Adresse eCampus impossible à écrire dans .env', why: e.message, steps: ['Donne une adresse simple, sans espace ni symbole inhabituel.'] } }); }
   let pw = null;
-  if (cur('APP_PASSWORD') && !args.passwordFile) ok('Mot de passe de l\'appli déjà défini dans .env : conservé');
+  if (cur('APP_PASSWORD') && args.passwordFile) {
+    warn('Un mot de passe existe déjà dans .env : celui du fichier va le remplacer. Les appareils déjà connectés devront se reconnecter.');
+    const go = args.yes ? 'o' : await p.ask('  Le remplacer ? (o/N)', 'n');
+    if (/^o/i.test(go)) { pw = await choosePassword(args, p, { envSafe: true }); env = setEnvVar(env, 'APP_PASSWORD', pw.password); } else ok('Mot de passe existant conservé');
+  } else if (cur('APP_PASSWORD')) ok('Mot de passe de l\'appli déjà défini dans .env : conservé');
   else {
     pw = await choosePassword(args, p, { envSafe: true });
     env = setEnvVar(env, 'APP_PASSWORD', pw.password);

@@ -12,7 +12,7 @@ Ce fichier s'adresse à un assistant IA (Claude Code, Codex, Cursor…) à qui u
 - **Ne fais jamais passer un secret en argument de commande** ni dans une sortie : mot de passe de l'appli par l'entrée standard ou un fichier temporaire supprimé ensuite (`npx wrangler secret put APP_PASSWORD < fichier`). Ne l'affiche pas.
 - Le mot de passe de l'appli (`APP_PASSWORD`) est choisi **par l'utilisateur** : demande-le-lui, ou propose d'en générer un fort et donne-le-lui une seule fois.
 - Avant de déployer sur son compte Cloudflare, dis-lui ce que tu vas faire (création d'un Worker nommé `ecampus`) et attends son accord.
-- Ne modifie pas le code pour installer. Seuls `wrangler.toml` (`ECAMPUS_URL`, `[vars]`) et les secrets changent.
+- Ne modifie pas le code pour installer. Seuls `wrangler.toml` (`ECAMPUS_URL`, `name`, `[vars]`), `.env` (mode Docker) et les secrets changent ; l'assistant d'installation (`npm run setup`) écrit lui-même ces valeurs.
 
 ## Installer avec l'assistant (méthode à préférer)
 
@@ -21,7 +21,7 @@ Ce fichier s'adresse à un assistant IA (Claude Code, Codex, Cursor…) à qui u
 1. Lance d'abord `npm run setup -- --check` : il ne modifie rien et dit ce qui manque.
 2. Dis à l'utilisateur ce qui va se passer (création d'un Worker nommé `ecampus`) et attends son accord, comme plus haut.
 3. Le plus simple et le plus sûr : l'utilisateur lance `! npm run setup` dans ce terminal. Il répond lui-même aux questions (connexion Cloudflare dans le navigateur, mot de passe de l'appli tapé sans écho ou généré) : tu ne vois jamais le mot de passe.
-4. Sans terminal interactif : `npm run setup -- --yes --url <adresse> --password-file <fichier temporaire>` (supprime le fichier ensuite). **Le mot de passe ne passe jamais en argument** (l'assistant le refuse). `--password-file` remplace un mot de passe déjà défini : ne l'utilise pas sur une installation qui marche sans l'accord de l'utilisateur. Sans `--password-file`, `--yes` génère un mot de passe et l'affiche une fois : donne-le à l'utilisateur, ne l'écris nulle part. Si un Worker du même nom existe, l'assistant s'arrête : relance avec `--update` (installation à mettre à jour) ou `--name` (autre nom), après avoir demandé à l'utilisateur.
+4. Sans terminal interactif : `npm run setup -- --yes --url <adresse> --password-file <fichier temporaire>` (supprime le fichier ensuite). **Le mot de passe ne passe jamais en argument** (l'assistant le refuse). `--password-file` remplace un mot de passe déjà défini : ne l'utilise pas sur une installation qui marche sans l'accord de l'utilisateur. Sans `--password-file`, `--yes` génère un mot de passe et l'affiche une fois (seule exception à « ne l'affiche pas », parce que l'utilisateur en a besoin) : donne-le à l'utilisateur, ne l'écris nulle part. Si un Worker du même nom existe, l'assistant s'arrête : relance avec `--update` (installation à mettre à jour) ou `--name` (autre nom), après avoir demandé à l'utilisateur.
 5. Quand l'assistant échoue, il explique la cause et les étapes : suis-les, ne réessaie pas en boucle. Une panne inconnue affiche les dernières lignes de la commande : montre-les à l'utilisateur.
 6. L'assistant ne demande jamais le token eCampus : l'utilisateur le saisit dans l'appli.
 
