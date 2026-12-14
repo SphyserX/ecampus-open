@@ -289,7 +289,8 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `UPDATE_CHECK` | `off` désactive la vérification quotidienne des nouvelles versions et le bandeau qui l'annonce | variable |
 | `UPDATE_URL` | adresse interrogée pour connaître la dernière version (par défaut les releases du dépôt officiel). Un fork qui publie ses propres versions la change, sinon ses utilisateurs sont invités à installer celles du dépôt officiel. Elle doit répondre comme l'API de github.com : le lien de la release doit rester sur `https://github.com/` | variable |
 | `SYNC_TRACE` | `1` affiche dans les journaux les tâches de synchro et les fonctions eCampus appelées (jamais de paramètre ni de secret) : utile pour comprendre une synchro qui n'avance pas | variable |
-| `ALLOW_NO_PASSWORD` | Docker : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé. **À éviter** | sans objet |
+| `ALLOW_NO_PASSWORD` | Docker ou Node : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé. **À éviter** | sans objet |
+| `HOST`, `PORT`, `DATA_DIR` | Node seulement : adresse d'écoute (`127.0.0.1` par défaut), port (`3000`) et dossier de la base (`data/`). L'image Docker les fixe à `0.0.0.0`, `3000` et `/data` | sans objet |
 
 ## Mettre à jour, sauvegarder, désinstaller
 
@@ -325,6 +326,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `--update` | met à jour l'installation existante sans poser la question |
 | `--password-file <fichier>` | fichier contenant le mot de passe de l'appli ; **remplace** le mot de passe existant (il ne se donne jamais en argument : il serait visible dans la liste des processus) |
 | `--yes` | ne pose aucune question ; génère le mot de passe s'il n'existe pas encore et l'affiche une fois |
+| `--help` | affiche cette aide dans le terminal |
 
 Le token eCampus n'est jamais demandé par l'assistant : tu le saisis dans l'appli.
 
@@ -384,7 +386,7 @@ Le token eCampus n'est jamais demandé par l'assistant : tu le saisis dans l'app
 
 ### Comment on accède à l'appli (Cloudflare Workers)
 
-Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.dev`. Tu l'ouvres dans un navigateur ou depuis l'icône de l'appli installée, tu entres **le mot de passe de l'appli** (celui que tu as défini avec `wrangler secret put APP_PASSWORD`), et un cookie de session te garde connecté **30 jours sur cet appareil**. Chaque appareil se connecte séparément.
+Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.dev`. Tu l'ouvres dans un navigateur ou depuis l'icône de l'appli installée, tu entres **le mot de passe de l'appli** (celui que tu as défini avec `npm run password`), et un cookie de session te garde connecté **30 jours sur cet appareil**. Chaque appareil se connecte séparément.
 
 ### Ce qui la protège
 
@@ -413,8 +415,6 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 | Lien iCal | base de ton installation | en clair, traité comme un secret léger |
 | Devoirs, cours, annonces, notes perso | base de ton installation | copie locale d'eCampus |
 
-- Cinq échecs de connexion bloquent les essais pendant dix minutes (donc quelqu'un qui connaît l'adresse peut te bloquer l'accès dix minutes, sans jamais entrer). Déconnexion : efface aussi les copies locales du navigateur.
-- Les requêtes d'écriture venues d'un autre site sont refusées.
 - Le lien iCal est contrôlé : adresses `https://` seulement, redirections vérifiées une à une, et noms ou adresses du réseau local refusés (sur Docker, aussi les noms qui se résolvent vers une adresse privée). Ce contrôle est un garde-fou, pas un pare-feu : un nom qui changerait de réponse au dernier moment pourrait lui échapper.
 - Les fichiers de cours passent par l'appli (le token reste côté serveur) ; les types actifs (HTML, SVG…) sont forcés en téléchargement.
 - Les dépôts de fichiers relisent l'état réel d'eCampus avant d'écrire, demandent confirmation et vérifient le résultat ; rien n'est envoyé automatiquement.
