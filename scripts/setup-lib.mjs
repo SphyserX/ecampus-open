@@ -7,10 +7,10 @@ export const ISSUES_URL = 'https://github.com/SphyserX/ecampus-open/issues';
 
 // ---------- Arguments ----------
 const VALUE_OPTS = { '--url': 'url', '--name': 'name', '--password-file': 'passwordFile' };
-const FLAG_OPTS = { '--docker': 'docker', '--yes': 'yes', '-y': 'yes', '--check': 'check', '--update': 'update', '--no-open': 'noOpen', '--help': 'help', '-h': 'help' };
+const FLAG_OPTS = { '--docker': 'docker', '--yes': 'yes', '-y': 'yes', '--check': 'check', '--update': 'update', '--help': 'help', '-h': 'help' };
 
 export function parseArgs(argv) {
-  const out = { docker: false, yes: false, check: false, update: false, help: false, noOpen: false, url: null, name: null, passwordFile: null, errors: [] };
+  const out = { docker: false, yes: false, check: false, update: false, help: false, url: null, name: null, passwordFile: null, errors: [] };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].includes('=') ? [argv[i].slice(0, argv[i].indexOf('=')), argv[i].slice(argv[i].indexOf('=') + 1)] : [argv[i], undefined];
     if (/^--(app-)?password$/.test(flag)) {
@@ -116,10 +116,21 @@ export function workerState(out, code) {
 }
 
 export function parseSecretNames(out) {
-  try {
-    const j = JSON.parse(out);
-    return Array.isArray(j) ? j.map((s) => s?.name).filter((n) => typeof n === 'string') : null;
-  } catch { return null; }
+  // Des lignes d'avertissement (« ▲ [WARNING] … ») peuvent entourer le JSON : on cherche le tableau JSON qui s'y trouve.
+  const text = String(out);
+  const starts = []; const ends = [];
+  for (let i = 0; i < text.length && starts.length < 30; i++) if (text[i] === '[') starts.push(i);
+  for (let i = text.length - 1; i >= 0 && ends.length < 30; i--) if (text[i] === ']') ends.push(i);
+  for (const a of starts) {
+    for (const b of ends) {
+      if (b < a) continue;
+      try {
+        const j = JSON.parse(text.slice(a, b + 1));
+        if (Array.isArray(j)) return j.map((x) => x?.name).filter((n) => typeof n === 'string');
+      } catch { /* pas ce découpage */ }
+    }
+  }
+  return null;
 }
 
 export function redact(text) {
@@ -213,4 +224,12 @@ export function explain(output) {
   if (!text.trim()) return null;
   for (const [id, re, info] of RULES) if (re.test(text)) return { id, ...info };
   return null;
+}
+
+// Nom du programme à lancer : seuls npm et npx sont des scripts .cmd sous Windows (docker est un .exe).
+export const exeName = (cmd, platform = process.platform) => (platform === 'win32' && (cmd === 'npm' || cmd === 'npx') ? `${cmd}.cmd` : cmd);
+
+// L'adresse d'un Worker est https://<nom>.<sous-domaine>.workers.dev : elle prouve que cette copie a déployé ce nom-là.
+export function ownsName(appUrl, name) {
+  try { return new URL(String(appUrl).trim()).hostname.startsWith(`${name}.`); } catch { return false; }
 }

@@ -295,7 +295,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **Mettre à jour**
 - **L'appli te prévient.** Quand une version plus récente est publiée sur GitHub, un bandeau apparaît en haut de « À rendre », avec un lien vers les nouveautés et vers cette section. « Masquer » l'écarte jusqu'à la version suivante. La version installée est écrite en bas des Réglages. Pour ne pas être prévenu : `UPDATE_CHECK=off` (voir la configuration).
-- Le plus simple : `git pull`, puis `npm run setup` (ou `npm run setup -- --docker`). L'assistant reconnaît l'installation existante, la met à jour et garde ton mot de passe. Sur une autre copie du projet, ajoute `--update` pour lui dire que le Worker existant est bien le tien.
+- Le plus simple : `git pull`, puis `npm run setup` (ou `npm run setup -- --docker`). L'assistant reconnaît l'installation existante, la met à jour et garde ton mot de passe. Sur une autre copie du projet, ajoute `--update` pour lui dire que le Worker existant est bien le tien. Si `git pull` refuse parce que tu as modifié `wrangler.toml` ou `.env` : `git stash`, `git pull`, `git stash pop`.
 - Cloudflare, à la main : dans le dossier du projet, `git pull`, `npm install`, `npm run deploy`. Ton token, tes réglages et tes notes sont conservés.
 - Docker, à la main : `git pull` puis `docker compose up -d --build`. Le volume garde tes données.
 - Installé depuis le ZIP (sans Git) : `git pull` n'existe pas. Télécharge le nouveau ZIP, copie son contenu par-dessus le dossier du projet (garde ton `.env`, ou ton `wrangler.toml` si tu l'as modifié), puis relance la commande de déploiement ci-dessus. Cloner avec `git clone` évite ces copies.
@@ -323,7 +323,6 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `--update` | met à jour l'installation existante sans poser la question |
 | `--password-file <fichier>` | fichier contenant le mot de passe de l'appli (il ne se donne jamais en argument : il serait visible dans la liste des processus) |
 | `--yes` | ne pose aucune question ; génère le mot de passe s'il n'existe pas encore et l'affiche une fois |
-| `--no-open` | n'ouvre pas le navigateur à la fin |
 
 Le token eCampus n'est jamais demandé par l'assistant : tu le saisis dans l'appli.
 

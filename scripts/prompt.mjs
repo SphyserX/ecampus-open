@@ -27,7 +27,12 @@ export function readHidden(prompt) {
   });
 }
 
+// Rend null si la saisie est fermée (Ctrl+D) avant la réponse.
 export function readLine(prompt) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((res) => rl.question(prompt, (a) => { rl.close(); res(a.trim()); }));
+  return new Promise((res) => {
+    let answered = false;
+    rl.question(prompt, (a) => { answered = true; rl.close(); res(a.trim()); });
+    rl.on('close', () => { if (!answered) res(null); });
+  });
 }

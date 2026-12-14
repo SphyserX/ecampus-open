@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MIN_NODE, parseArgs, nodeOk, normalizeEcampusUrl, readTomlVar, setTomlVar, validatePassword, generatePassword,
-  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort,
+  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName,
 } from '../scripts/setup-lib.mjs';
 
 const TOML = `name = "ecampus"
@@ -15,9 +15,9 @@ SYNC_MINUTES = "45"
 `;
 
 test('parseArgs : options connues, valeurs, erreurs sur les inconnues', () => {
-  assert.deepEqual(parseArgs([]), { docker: false, yes: false, check: false, update: false, help: false, noOpen: false, url: null, name: null, passwordFile: null, errors: [] });
-  const a = parseArgs(['--docker', '--yes', '--url', 'https://m.test', '--name=mon-ecampus', '--password-file', '/tmp/p', '--update', '--no-open']);
-  assert.deepEqual([a.docker, a.yes, a.url, a.name, a.passwordFile, a.update, a.noOpen, a.errors], [true, true, 'https://m.test', 'mon-ecampus', '/tmp/p', true, true, []]);
+  assert.deepEqual(parseArgs([]), { docker: false, yes: false, check: false, update: false, help: false, url: null, name: null, passwordFile: null, errors: [] });
+  const a = parseArgs(['--docker', '--yes', '--url', 'https://m.test', '--name=mon-ecampus', '--password-file', '/tmp/p', '--update']);
+  assert.deepEqual([a.docker, a.yes, a.url, a.name, a.passwordFile, a.update, a.errors], [true, true, 'https://m.test', 'mon-ecampus', '/tmp/p', true, []]);
   assert.match(parseArgs(['--nimporte']).errors[0], /--nimporte/);
   assert.match(parseArgs(['--url']).errors[0], /--url/, 'valeur manquante');
   assert.equal(parseArgs(['--help']).help, true);
@@ -216,4 +216,34 @@ test('parseArgs : la valeur d\'un --password donné par erreur n\'est ni répét
     assert.ok(!r.errors[0].includes('secretValue123'));
   }
   assert.equal(parseArgs(['--password', 'x', '--docker']).docker, true, 'les autres options restent lues');
+});
+
+test('parseSecretNames : tolère des lignes avant ou après le JSON (avertissement de wrangler)', () => {
+  assert.deepEqual(parseSecretNames('Update available 4.173.1 -> 4.180.0\n[{"name":"APP_PASSWORD","type":"secret_text"}]\n'), ['APP_PASSWORD']);
+  assert.deepEqual(parseSecretNames('⛅️ wrangler\n[]\nfin'), []);
+  assert.equal(parseSecretNames('[pas du json]'), null);
+  assert.equal(parseSecretNames('rien de tel'), null);
+});
+
+test('exeName : seuls npm et npx prennent .cmd sous Windows (docker est un .exe)', () => {
+  assert.equal(exeName('npm', 'win32'), 'npm.cmd');
+  assert.equal(exeName('npx', 'win32'), 'npx.cmd');
+  assert.equal(exeName('docker', 'win32'), 'docker');
+  for (const c of ['npm', 'npx', 'docker']) assert.equal(exeName(c, 'linux'), c);
+  assert.equal(exeName('npm', 'darwin'), 'npm');
+});
+
+test('ownsName : l\'adresse déjà déployée prouve le nom du Worker', () => {
+  assert.equal(ownsName('https://ecampus.demo.workers.dev\n', 'ecampus'), true);
+  assert.equal(ownsName('https://ecampus.demo.workers.dev', 'blog'), false);
+  assert.equal(ownsName('https://ecampus-2.demo.workers.dev', 'ecampus'), false, 'préfixe de nom différent');
+  assert.equal(ownsName('', 'ecampus'), false);
+  assert.equal(ownsName('pas une adresse', 'ecampus'), false);
+});
+
+test('parseSecretNames : avertissements au format « ▲ [WARNING] » avant et après le JSON', () => {
+  const out = '▲ [WARNING] Update available 4.173.1 -> 4.180.0\n\n[{"name":"APP_PASSWORD","type":"secret_text"},{"name":"X","type":"secret_text"}]\n▲ [WARNING] autre [note]\n';
+  assert.deepEqual(parseSecretNames(out), ['APP_PASSWORD', 'X']);
+  assert.deepEqual(parseSecretNames('[INFO] début\n[]\n[INFO] fin'), []);
+  assert.equal(parseSecretNames('[WARNING] seulement un avertissement'), null);
 });

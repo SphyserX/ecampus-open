@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ISSUES_URL, parseArgs, normalizeEcampusUrl, validatePassword, generatePassword, readTomlVar, setTomlVar, setEnvVar,
-  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail,
+  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName,
 } from './setup-lib.mjs';
 import { readHidden, readLine } from './prompt.mjs';
 
@@ -84,7 +84,7 @@ function makePrompter() {
 }
 
 // ---------- Commandes ----------
-const exe = (cmd) => (process.platform === 'win32' ? `${cmd}.cmd` : cmd);
+const exe = (cmd) => exeName(cmd);
 
 // Lance une commande. `stream` : la sortie s'affiche en direct ; `input` : texte envoyé sur l'entrée standard.
 function run(cmd, args, { input = null, stream = false, inherit = false, env = {} } = {}) {
@@ -227,13 +227,15 @@ async function cloudflare(args, p) {
 
   step(2, CF_STEPS, 'Installation des dépendances');
   const hasDeps = existsSync(join(ROOT, 'node_modules', 'wrangler', 'package.json'));
-  if (hasDeps) ok('Déjà installées');
-  else if (checkOnly) warn('À installer (l\'assistant le fera : npm install)');
-  else {
-    info('npm install (une minute environ)…');
+  if (checkOnly) {
+    if (hasDeps) ok('Déjà installées'); else warn('À installer (l\'assistant le fera : npm install)');
+  } else {
+    // Lancé à chaque fois : après un git pull, des dépendances ont pu changer (rapide quand rien ne change).
+    info(hasDeps ? 'npm install (vérification des dépendances)…' : 'npm install (une minute environ)…');
     const r = await run('npm', ['install'], { stream: true });
-    if (r.code !== 0) throw new Fail('npm install a échoué.', { output: r.out });
-    ok('Dépendances installées');
+    if (r.code === 0) ok(hasDeps ? 'Dépendances à jour' : 'Dépendances installées');
+    else if (hasDeps) warn(`npm install n'a pas pu vérifier les dépendances (${explain(r.out)?.title ?? 'erreur'}) : l'assistant continue avec celles déjà installées.`);
+    else throw new Fail('npm install a échoué.', { output: r.out });
   }
   if (hasDeps || !checkOnly) {
     let w = await run('npx', ['wrangler', '--version']);
@@ -287,11 +289,12 @@ async function cloudflare(args, p) {
   }
   let updating = false;
   for (let tries = 0; ; tries++) {
-    const d = await run('npx', ['wrangler', 'deployments', 'list']);
+    const d = await run('npx', ['wrangler', 'deployments', 'list', '--name', name]);
     const st = workerState(d.out, d.code);
     if (st === 'unknown') throw new Fail('Impossible de vérifier si le nom est libre.', { output: d.out });
     if (st === 'absent') { ok(`Le nom « ${name} » est libre`); break; }
-    const mine = existsSync(join(ROOT, '.wrangler', 'app-url'));
+    let previous = ''; try { previous = readFileSync(join(ROOT, '.wrangler', 'app-url'), 'utf8'); } catch { /* jamais déployé d'ici */ }
+    const mine = ownsName(previous, name);
     if (args.update || mine) { updating = true; ok(`« ${name} » existe déjà : mise à jour de cette installation`); break; }
     if (args.yes || checkOnly || tries >= 3) {
       throw new Fail(`Un Worker nommé « ${name} » existe déjà sur ton compte.`, { custom: { title: `Un Worker « ${name} » existe déjà sur ton compte`, why: 'Le déployer l\'écraserait. Si c\'est une ancienne installation de cette appli, c\'est une mise à jour ; sinon il faut un autre nom.', steps: ['Mise à jour de l\'installation existante : npm run setup -- --update', 'Autre nom : npm run setup -- --name mon-ecampus'] } });
@@ -328,7 +331,16 @@ async function cloudflare(args, p) {
   step(7, CF_STEPS, 'Mot de passe de l\'appli');
   const names = await run('npx', ['wrangler', 'secret', 'list', '--format', 'json']);
   const secrets = parseSecretNames(names.out);
-  const hasPw = !!secrets?.includes('APP_PASSWORD');
+  let hasPw;
+  if (secrets) hasPw = secrets.includes('APP_PASSWORD');
+  else if (!updating) hasPw = false; // premier déploiement : aucun secret n'existe encore
+  else {
+    // Liste illisible sur une installation existante : l'appli elle-même dit si un mot de passe est défini.
+    const st = await fetchStatus(`${appUrl}/api/auth/state`);
+    let configured = null; try { configured = JSON.parse(st.body).configured; } catch { /* injoignable */ }
+    if (configured === null) warn('Impossible de savoir si un mot de passe existe déjà : il est conservé. Pour en définir un autre : npm run password.');
+    hasPw = configured !== false;
+  }
   let pw = null;
   if (hasPw && !args.passwordFile) {
     const keep = args.yes ? 'o' : await p.ask('  Un mot de passe existe déjà. Le garder ? (O/n)', 'o');
@@ -461,7 +473,6 @@ Options :
   --update                 mettre à jour une installation existante sans poser la question
   --password-file <chemin> fichier contenant le mot de passe de l'appli (sinon demandé ou généré)
   --yes, -y                ne pose aucune question (génère le mot de passe s'il n'existe pas)
-  --no-open                n'ouvre pas le navigateur à la fin
   --help, -h               cette aide
 
 Le token eCampus n'est jamais demandé ici : tu le saisis dans l'appli.
@@ -484,7 +495,8 @@ export async function main(argv) {
     say('   2. Connecte-toi à eCampus (identifiant de l\'université, ou token : le README, « Se connecter à eCampus »). Le token ne se saisit que là.');
     say('   3. Sur ton téléphone : installe l\'appli depuis le navigateur et active les notifications (Réglages).');
     if (args.docker) say('\n  Pour l\'installer sur un téléphone et recevoir les notifications, l\'appli doit être en HTTPS : le README, « Exposer ton serveur : Cloudflare Tunnel ».');
-    say('\n  Mettre à jour plus tard : git pull, puis npm run setup' + (args.docker ? ' -- --docker' : '') + ' (il reconnaît l\'installation existante).\n');
+    say('\n  Mettre à jour plus tard : git pull, puis npm run setup' + (args.docker ? ' -- --docker' : '') + ' (il reconnaît l\'installation existante).');
+    say('  Si git pull refuse à cause de tes réglages locaux (wrangler.toml, .env) : git stash, git pull, git stash pop.\n');
     return 0;
   } catch (e) {
     if (e instanceof Fail) { report(e); return 1; }

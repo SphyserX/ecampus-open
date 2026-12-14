@@ -154,12 +154,22 @@ test('Cloudflare, tout va bien (--yes) : installe, configure, déploie, mot de p
   assert.match(r.out, /token ne se saisit que là/);
 });
 
-test('Cloudflare : dépendances déjà installées, npm install n\'est pas relancé', async () => {
+test('Cloudflare : npm install est relancé même si les dépendances existent (un git pull a pu en changer)', async () => {
   const app = await appServer();
   const sb = sandbox({ rules: cfRules(app.url), deps: true });
   const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
   assert.equal(r.code, 0, r.out);
-  assert.equal(sb.called('npm install').length, 0);
+  assert.equal(sb.called('npm install').length, 1);
+  assert.match(r.out, /Dépendances à jour/);
+});
+
+test('Cloudflare : pas d\'Internet mais dépendances déjà là : avertissement, l\'assistant continue', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'npm install', code: 1, out: 'npm error code ENOTFOUND\nnpm error network request failed' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /n'a pas pu vérifier les dépendances/);
+  assert.match(r.out, /Pas d'accès à Internet/);
 });
 
 test('Cloudflare : pas connecté avec --yes : expliqué, rien n\'est déployé ni modifié', async () => {
@@ -583,4 +593,102 @@ test('Wrapper de déploiement : en cas d\'échec, la sortie est gardée dans .wr
   assert.notEqual(r.code, 0);
   const log = readFileSync(join(sb.dir, '.wrangler/last-output.log'), 'utf8');
   assert.match(log, /register a workers\.dev subdomain/);
+});
+
+// =================== REVUE : mot de passe, propriétaire du nom, Windows, Ctrl+D ===================
+
+const existing = (extra = []) => [{ match: 'wrangler deployments list', out: 'Created: 2026-12-13' }, ...extra];
+
+test('Mot de passe existant : une liste précédée d\'un avertissement de wrangler est bien lue, rien n\'est remplacé', async () => {
+  const app = await appServer({ stateFailures: 1000 }); // l'appli ne dirait pas « configuré » : seule la liste de secrets prouve le mot de passe
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, existing([{ match: 'wrangler secret list', out: '▲ [WARNING] Update available 4.173.1 -> 4.180.0\n[{"name":"APP_PASSWORD","type":"secret_text"}]' }])) });
+  const r = await sb.run(['--yes', '--update'], { env: { SETUP_HEALTH_TIMEOUT_MS: '600' } });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('secret put').length, 0, 'le mot de passe n\'est pas remplacé');
+  assert.match(r.out, /Mot de passe existant conservé/);
+});
+
+test('Mot de passe existant : liste illisible, l\'appli dit qu\'un mot de passe existe : conservé', async () => {
+  const app = await appServer(); // /api/auth/state répond configured:true
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, existing([{ match: 'wrangler secret list', code: 1, out: 'erreur inattendue' }])) });
+  const r = await sb.run(['--yes', '--update']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('secret put').length, 0);
+});
+
+test('Mot de passe : liste illisible, l\'appli dit qu\'aucun mot de passe n\'est défini : il est défini', async () => {
+  const app = await appServer({ stateFailures: 1 }); // 1re réponse configured:false, puis true
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, existing([{ match: 'wrangler secret list', code: 1, out: 'erreur inattendue' }])) });
+  const r = await sb.run(['--yes', '--update', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('secret put').length, 1);
+});
+
+test('Mot de passe : liste illisible et appli injoignable sur une installation existante : conservé, avec un avertissement', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('http://127.0.0.1:9', existing([{ match: 'wrangler secret list', code: 1, out: 'erreur' }])) });
+  const r = await sb.run(['--yes', '--update'], { env: { SETUP_HEALTH_TIMEOUT_MS: '300' } });
+  assert.equal(sb.called('secret put').length, 0, 'jamais remplacé sans certitude');
+  assert.match(r.out, /Impossible de savoir si un mot de passe existe déjà/);
+});
+
+test('Mot de passe : liste illisible au tout premier déploiement : défini (rien n\'existe encore)', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'wrangler secret list', code: 1, out: 'erreur' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('secret put').length, 1);
+});
+
+test('Le nom est vérifié avec --name, y compris en --check (pas le nom de wrangler.toml)', async () => {
+  const sb = sandbox({ rules: cfRules('http://x') });
+  const r = await sb.run(['--check', '--name', 'mon-ecampus']);
+  assert.equal(r.code, 0, r.out);
+  const list = sb.called('deployments list');
+  assert.ok(list.length >= 1 && list.every((c) => c.args.join(' ').includes('--name mon-ecampus')), JSON.stringify(list.map((c) => c.args)));
+  assert.match(sb.toml(), /^name = "ecampus"$/m, '--check ne modifie pas wrangler.toml');
+});
+
+test('Propriétaire du nom : l\'adresse déjà déployée du même nom permet la mise à jour sans option, un autre nom est refusé', async () => {
+  const app = await appServer();
+  const mine = sandbox({ deps: true, rules: cfRules(app.url, existing([{ match: 'wrangler secret list', out: '[{"name":"APP_PASSWORD"}]' }])) });
+  mkdirSync(join(mine.dir, '.wrangler'), { recursive: true });
+  writeFileSync(join(mine.dir, '.wrangler/app-url'), 'https://ecampus.demo.workers.dev\n');
+  const a = await mine.run(['--yes']);
+  assert.equal(a.code, 0, a.out);
+  assert.match(a.out, /mise à jour de cette installation/);
+
+  const other = sandbox({ deps: true, rules: cfRules(app.url, existing()) });
+  mkdirSync(join(other.dir, '.wrangler'), { recursive: true });
+  writeFileSync(join(other.dir, '.wrangler/app-url'), 'https://ecampus.demo.workers.dev\n');
+  const b = await other.run(['--yes', '--name', 'blog']);
+  assert.equal(b.code, 1, b.out);
+  assert.match(b.out, /Un Worker « blog » existe déjà/);
+  assert.equal(other.called('npm run deploy').length, 0, 'un autre Worker n\'est jamais écrasé');
+});
+
+test('Docker : le programme docker est lancé tel quel (pas docker.cmd) hors Windows', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  const r = await sb.run(['--docker', '--yes']);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.calls().every((c) => c.name === 'docker' || c.name === 'npm' || c.name === 'npx'));
+});
+
+test('Terminal réel : Ctrl+D à une question : message clair, pas de plantage de Node', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  writeFileSync(join(sb.dir, 'driver.py'), PTY_DRIVER);
+  const outFile = join(sb.dir, 'pty-out.json');
+  await new Promise((resolve) => {
+    const c = spawn('python3', [join(sb.dir, 'driver.py'), process.execPath, join(sb.dir, 'scripts/setup.mjs'), '[]', JSON.stringify([['eCampus (Moodle)', '\u0004']]), outFile], {
+      cwd: sb.dir, stdio: 'ignore',
+      env: { ...process.env, PATH: `${join(sb.dir, 'bin')}:${process.env.PATH}`, FAKE_SCENARIO: join(sb.dir, 'scenario.json'), FAKE_LOG: join(sb.dir, 'calls.jsonl'), SETUP_NET_TIMEOUT_MS: '300', NO_COLOR: '1' },
+    });
+    c.on('close', resolve);
+  });
+  const { code, out } = JSON.parse(readFileSync(outFile, 'utf8'));
+  assert.equal(code, 1, out);
+  assert.match(out, /Plus de réponse possible/);
+  assert.ok(!/unsettled|Warning: Detected unsettled/i.test(out));
 });
