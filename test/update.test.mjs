@@ -149,14 +149,17 @@ test('réponse hostile : tag ou lien invalide refusé, rien n\'est mémorisé', 
 });
 
 test('UPDATE_CHECK=off : aucune requête, aucune proposition, même si une ancienne est en base', async () => {
-  setup();
+  const rt = setup();
   await checkUpdate(1);
   assert.ok(updateInfo());
-  freshRuntime({ UPDATE_CHECK: 'off', UPDATE_URL });
+  rt.env.UPDATE_CHECK = 'off'; // même base : la proposition est toujours stockée
+  assert.equal(getMeta('update_latest'), '9.9.9');
   hits.length = 0;
   await checkUpdate(1 + 10 * DAY);
   assert.equal(hits.length, 0);
-  assert.equal(updateInfo(), null);
+  assert.equal(updateInfo(), null, 'une proposition déjà stockée n\'est plus montrée');
+  rt.env.UPDATE_CHECK = 'on';
+  assert.ok(updateInfo(), 'et revient dès que le contrôle est réactivé');
 });
 
 test('par défaut (variable absente), le contrôle vise l\'API des releases du dépôt officiel', async () => {
@@ -169,7 +172,7 @@ test('par défaut (variable absente), le contrôle vise l\'API des releases du d
   assert.deepEqual(seen, ['https://api.github.com/repos/SphyserX/ecampus-open/releases/latest']);
 });
 
-test('étiquette qui n\'est pas une version (v2.0.0-fr, release-2, v1.2.3.4) : rien à annoncer, ancienne proposition effacée, pas de rafale horaire', async () => {
+test('étiquette qui n\'est pas une version (v2.0.0-fr, release-2, v1.2.3.4) : ce qui était annoncé est conservé, pas de rafale horaire', async () => {
   setup();
   await checkUpdate(100);
   assert.ok(updateInfo());
@@ -178,7 +181,7 @@ test('étiquette qui n\'est pas une version (v2.0.0-fr, release-2, v1.2.3.4) : r
     const t = 100 + DAY;
     setMeta('update_checked', '0');
     await checkUpdate(t);
-    assert.equal(updateInfo(), null, tag);
+    assert.equal(updateInfo()?.latest, '9.9.9', `${tag} : la proposition connue reste`);
     const n = hits.length;
     await checkUpdate(t + 3600);
     assert.equal(hits.length, n, `${tag} : contrôle réussi, prochain dans 24 h et non dans l'heure`);
@@ -226,4 +229,20 @@ test('/api/overview : version et update, derrière le mot de passe', async () =>
   const ov2 = await (await app.request('/api/overview', { headers: { cookie } })).json();
   assert.equal(ov2.update, null);
   assert.equal(ov2.version, VERSION);
+});
+
+test('date de dernier contrôle dans le futur (horloge déréglée) : ne bloque pas le contrôle', async () => {
+  setup();
+  setMeta('update_checked', String(5 * DAY));
+  await checkUpdate(1000);
+  assert.equal(hits.length, 1);
+  assert.equal(Number(getMeta('update_checked')), 1000);
+});
+
+test('tick() : le contrôle part même si la tranche de synchro lève une erreur', async () => {
+  setup();
+  const boom = { get budget() { throw new Error('boom'); }, minutes: 45 };
+  await assert.rejects(tick(boom), /boom/);
+  assert.equal(hits.length, 1);
+  assert.equal(updateInfo()?.latest, '9.9.9');
 });

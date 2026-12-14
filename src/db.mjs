@@ -16,12 +16,17 @@ export function ensureSchema(db, migrations = MIGRATIONS) {
   migrations.forEach((m, i) => {
     if (m.version !== i + 2) throw new Error(`liste de migrations incohérente : version ${m.version} à la place de ${i + 2}`);
   });
+  migrations.forEach((m) => {
+    // Le Durable Object découpe chaque entrée sur « ; » suivi d'un retour à la ligne : une telle instruction (déclencheur multi-lignes) y serait cassée.
+    if (m.up.some((q) => /;\s*\n\s*\S/.test(q))) throw new Error(`migration ${m.version} : une instruction contient « ; » suivi d'un retour à la ligne, le Worker la découperait`);
+  });
   const target = 1 + migrations.length;
-  for (const q of SCHEMA) db.exec(q);
+  db.exec(SCHEMA[0]); // la table meta d'abord : la version se lit avant de toucher au reste
   const current = schemaVersion(db);
   if (current > target) {
     throw new Error(`la base est en version ${current}, plus récente que ce code (${target}) : il faut mettre à jour l'appli, pas revenir en arrière`);
   }
+  for (const q of SCHEMA.slice(1)) db.exec(q);
   db.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', '1') ON CONFLICT(key) DO NOTHING").run();
   for (const m of migrations.filter((x) => x.version > current)) {
     try {

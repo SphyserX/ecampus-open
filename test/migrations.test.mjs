@@ -98,6 +98,24 @@ test('base plus récente que le code : refus explicite, rien n\'est modifié', (
   assert.equal(db.prepare('SELECT COUNT(*) n FROM tags').get().n, 2);
 });
 
+test('base plus récente : le refus vient avant de rejouer SCHEMA (une table retirée par une migration n\'est pas recréée)', () => {
+  const db = legacyDb();
+  ensureSchema(db, [ADD_COLUMN, { version: 3, up: ['DROP TABLE announcements'] }]);
+  assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name = 'announcements'").get(), undefined);
+  assert.throws(() => ensureSchema(db, [ADD_COLUMN]), /plus récente que ce code/);
+  assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name = 'announcements'").get(), undefined, 'rien n\'a été recréé avant le refus');
+});
+
+test('instruction qui contient « ; » puis un retour à la ligne : refusée (le Worker la découperait)', () => {
+  const db = legacyDb();
+  const trigger = { version: 2, up: ['CREATE TRIGGER t AFTER INSERT ON notes BEGIN\n UPDATE notes SET body = body;\n END'] };
+  assert.throws(() => ensureSchema(db, [trigger]), /retour à la ligne/);
+  assert.equal(version(db), undefined);
+  // Un point-virgule final, ou au milieu d'une ligne, reste permis.
+  ensureSchema(db, [{ version: 2, up: ['ALTER TABLE notes ADD COLUMN a INTEGER;', "INSERT INTO meta(key, value) VALUES ('x', 'a;b')"] }]);
+  assert.equal(version(db), '2');
+});
+
 test('liste de migrations incohérente (trou, doublon, ordre) : refusée avant de toucher la base', () => {
   const db = legacyDb();
   assert.throws(() => ensureSchema(db, [ADD_TABLE]), /version/i);

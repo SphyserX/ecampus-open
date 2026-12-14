@@ -271,7 +271,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `PUBLIC_URL` | adresse publique de l'appli (sinon déduite des requêtes en HTTPS) | variable |
 | `MAX_UPLOAD_MB` | taille maximale d'un dépôt de fichiers (50 par défaut) | variable |
 | `UPDATE_CHECK` | `off` désactive la vérification quotidienne des nouvelles versions et le bandeau qui l'annonce | variable |
-| `UPDATE_URL` | adresse interrogée pour connaître la dernière version (par défaut les releases du dépôt officiel). Un fork qui publie ses propres versions la change, sinon ses utilisateurs sont invités à installer celles du dépôt officiel | variable |
+| `UPDATE_URL` | adresse interrogée pour connaître la dernière version (par défaut les releases du dépôt officiel). Un fork qui publie ses propres versions la change, sinon ses utilisateurs sont invités à installer celles du dépôt officiel. Elle doit répondre comme l'API de github.com : le lien de la release doit rester sur `https://github.com/` | variable |
 | `SYNC_TRACE` | `1` affiche dans les journaux les tâches de synchro et les fonctions eCampus appelées (jamais de paramètre ni de secret) : utile pour comprendre une synchro qui n'avance pas | variable |
 | `ALLOW_NO_PASSWORD` | Docker : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé. **À éviter** | sans objet |
 
@@ -381,7 +381,7 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 - Le lien iCal est contrôlé : adresses `https://` seulement, redirections vérifiées une à une, et noms ou adresses du réseau local refusés (sur Docker, aussi les noms qui se résolvent vers une adresse privée). Ce contrôle est un garde-fou, pas un pare-feu : un nom qui changerait de réponse au dernier moment pourrait lui échapper.
 - Les fichiers de cours passent par l'appli (le token reste côté serveur) ; les types actifs (HTML, SVG…) sont forcés en téléchargement.
 - Les dépôts de fichiers relisent l'état réel d'eCampus avant d'écrire, demandent confirmation et vérifient le résultat ; rien n'est envoyé automatiquement.
-- Aucune donnée n'est envoyée à l'auteur du projet ni à un tiers, hormis eCampus, ton lien iCal, le site des bulletins, le service de notification de ton navigateur, et GitHub : ton serveur lui demande une fois par jour quelle est la dernière version publiée. Cette requête ne contient rien de toi (ni cookie, ni identifiant, ni donnée de l'appli) ; GitHub voit seulement l'adresse de ton serveur. `UPDATE_CHECK=off` la supprime.
+- Aucune donnée n'est envoyée à l'auteur du projet ni à un tiers, hormis eCampus, ton lien iCal, le site des bulletins, le service de notification de ton navigateur, et GitHub : ton serveur lui demande au plus une fois par jour (une fois par heure après un échec) quelle est la dernière version publiée. Cette requête ne contient rien de toi (ni cookie, ni identifiant, ni donnée de l'appli) ; GitHub voit seulement l'adresse de ton serveur. `UPDATE_CHECK=off` la supprime.
 
 ## Développement
 
@@ -392,7 +392,7 @@ npm run test:worker      # Worker complet sous workerd local, avec un faux eCamp
 node scripts/mock-moodle.mjs   # faux eCampus seul (port 8788, connexion de test : etudiant / mot-de-passe-fictif)
 ```
 
-**Faire évoluer la base.** `SCHEMA` (`src/schema.mjs`) est la version 1 et ne change plus. Toute colonne, table ou index s'ajoute à `MIGRATIONS` : `{ version: 2, up: ['ALTER TABLE …'] }`, puis 3, 4… sans trou. La version appliquée est dans `meta.schema_version` ; `test/migrations.test.mjs` montre les cas couverts (base ancienne, échec annulé, base plus récente refusée).
+**Faire évoluer la base.** `SCHEMA` (`src/schema.mjs`) est la version 1 et ne change plus. Toute colonne, table ou index s'ajoute à `MIGRATIONS` (une instruction ne contient pas de `;` suivi d'un retour à la ligne : le Worker la découperait) : `{ version: 2, up: ['ALTER TABLE …'] }`, puis 3, 4… sans trou. La version appliquée est dans `meta.schema_version` ; `test/migrations.test.mjs` montre les cas couverts (base ancienne, échec annulé, base plus récente refusée).
 
 **Publier une version.** Changer `VERSION` dans `src/version.mjs` et `version` dans `package.json` (un test vérifie qu'elles sont égales), puis publier une release GitHub dont l'étiquette est `vX.Y.Z` : c'est elle que les installations détectent (`releases/latest`, sans préversion). `UPDATE_URL` remplace l'adresse interrogée (fork, tests).
 

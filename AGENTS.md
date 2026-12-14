@@ -45,7 +45,7 @@ Pour un utilisateur qui a son propre serveur (VPS, Raspberry Pi, NAS) : `cp .env
 
 ## Mettre à jour une installation
 
-À la demande de l'utilisateur, jamais de ta propre initiative. Cloudflare : `git pull`, `npm install`, `npm run deploy` (le Worker garde sa base : token, réglages, notes). Docker : `git pull` puis `docker compose up -d --build` (le volume `ecampus-data` garde les données ; n'utilise jamais `docker compose down -v`). Les évolutions de la base s'appliquent toutes seules au démarrage. Si l'appli refuse de démarrer avec « migration N en échec » ou « base plus récente que ce code », lis le message au lieu de réessayer, et ne supprime ni la base ni le volume. Un retour à une version plus ancienne n'est pas supporté : à partir de la 1.1.0 l'appli refuse de démarrer sur une base plus récente, la 1.0.0 n'a pas cette protection.
+À la demande de l'utilisateur, jamais de ta propre initiative. Cloudflare : `git pull`, `npm install`, `npm run deploy` (le Worker garde sa base : token, réglages, notes). Docker : `git pull` puis `docker compose up -d --build` (le volume `ecampus-data` garde les données ; n'utilise jamais `docker compose down -v`). Les évolutions de la base s'appliquent toutes seules au démarrage. Si l'appli refuse de démarrer avec « migration N en échec » ou « plus récente que ce code », lis le message au lieu de réessayer, et ne supprime ni la base ni le volume. Un retour à une version plus ancienne n'est pas supporté : à partir de la 1.1.0 l'appli refuse de démarrer sur une base plus récente, la 1.0.0 n'a pas cette protection.
 
 ## Si tu dois modifier le code
 

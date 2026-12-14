@@ -35,7 +35,7 @@ export function checkUpdate(now = nowSec()) {
 async function runCheck(now) {
   if (!enabled()) return;
   const last = getMeta('update_checked');
-  if (last !== null && now - Number(last) < DAY) return;
+  if (last !== null && Number(last) <= now && now - Number(last) < DAY) return; // une date future (horloge déréglée) ne bloque pas
   try {
     const res = await fetch(rt.env.UPDATE_URL || `https://api.github.com/repos/${REPO}/releases/latest`, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'ecampus-open' },
@@ -50,9 +50,7 @@ async function runCheck(now) {
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
     const j = await res.json();
     const v = parseTag(j?.tag_name);
-    if (typeof j?.tag_name === 'string' && !v) { // étiquette qui n'est pas une version (préversion, nom libre) : rien à annoncer
-      setMeta('update_latest', '');
-      setMeta('update_url', '');
+    if (typeof j?.tag_name === 'string' && !v) { // étiquette qui n'est pas une version (préversion, nom libre) : on garde ce qui était annoncé
       setMeta('update_checked', now);
       return;
     }
