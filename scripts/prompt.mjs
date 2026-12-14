@@ -13,6 +13,11 @@ export function readHidden(prompt) {
     let buf = '';
     const on = (chunk) => {
       for (const c of chunk) {
+        if (c === '\u0004' && !buf) { // Ctrl+D sans rien de saisi : fin de saisie, comme readLine
+          stdin.setRawMode(false); stdin.pause(); stdin.off('data', on);
+          process.stdout.write('\n');
+          return res(null);
+        }
         if (c === '\r' || c === '\n' || c === '\u0004') {
           stdin.setRawMode(false); stdin.pause(); stdin.off('data', on);
           process.stdout.write('\n');
@@ -27,7 +32,14 @@ export function readHidden(prompt) {
   });
 }
 
+// Rend null si la saisie est fermée (Ctrl+D) avant la réponse.
 export function readLine(prompt) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((res) => rl.question(prompt, (a) => { rl.close(); res(a.trim()); }));
+  return new Promise((res) => {
+    let answered = false;
+    rl.question(prompt, (a) => { answered = true; rl.close(); res(a.trim()); });
+    // Ctrl+C : même chemin qu'un SIGINT (le programme affiche son message et sort avec 130), pas une fausse « fin de saisie ».
+    rl.on('SIGINT', () => { if (process.listenerCount('SIGINT')) process.emit('SIGINT'); else process.exit(130); });
+    rl.on('close', () => { if (!answered) res(null); });
+  });
 }

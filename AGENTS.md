@@ -12,9 +12,20 @@ Ce fichier s'adresse à un assistant IA (Claude Code, Codex, Cursor…) à qui u
 - **Ne fais jamais passer un secret en argument de commande** ni dans une sortie : mot de passe de l'appli par l'entrée standard ou un fichier temporaire supprimé ensuite (`npx wrangler secret put APP_PASSWORD < fichier`). Ne l'affiche pas.
 - Le mot de passe de l'appli (`APP_PASSWORD`) est choisi **par l'utilisateur** : demande-le-lui, ou propose d'en générer un fort et donne-le-lui une seule fois.
 - Avant de déployer sur son compte Cloudflare, dis-lui ce que tu vas faire (création d'un Worker nommé `ecampus`) et attends son accord.
-- Ne modifie pas le code pour installer. Seuls `wrangler.toml` (`ECAMPUS_URL`, `[vars]`) et les secrets changent.
+- Ne modifie pas le code pour installer. Seuls `wrangler.toml` (`ECAMPUS_URL`, `name`, `[vars]`), `.env` (mode Docker) et les secrets changent ; l'assistant d'installation (`npm run setup`) écrit lui-même ces valeurs.
 
-## Installation sur Cloudflare Workers
+## Installer avec l'assistant (méthode à préférer)
+
+`npm run setup` fait tout (dépendances, connexion Cloudflare, adresse eCampus, déploiement, mot de passe, vérification) et explique chaque panne en français. `npm run setup -- --docker` fait l'équivalent pour Docker. Les étapes manuelles plus bas ne servent que si l'assistant ne peut pas être utilisé.
+
+1. Lance d'abord `npm run setup -- --check` : il ne modifie rien et dit ce qui manque.
+2. Dis à l'utilisateur ce qui va se passer (création d'un Worker nommé `ecampus`) et attends son accord, comme plus haut.
+3. Le plus simple et le plus sûr : l'utilisateur lance `! npm run setup` dans ce terminal. Il répond lui-même aux questions (connexion Cloudflare dans le navigateur, mot de passe de l'appli tapé sans écho ou généré) : tu ne vois jamais le mot de passe.
+4. Sans terminal interactif : `npm run setup -- --yes --url <adresse> --password-file <fichier temporaire>` (supprime le fichier ensuite). **Le mot de passe ne passe jamais en argument** (l'assistant le refuse). `--password-file` remplace un mot de passe déjà défini : ne l'utilise pas sur une installation qui marche sans l'accord de l'utilisateur. Sans `--password-file`, `--yes` génère un mot de passe et l'affiche une fois (seule exception à « ne l'affiche pas », parce que l'utilisateur en a besoin) : donne-le à l'utilisateur, ne l'écris nulle part. Si un Worker du même nom existe, l'assistant s'arrête : relance avec `--update` (installation à mettre à jour) ou `--name` (autre nom), après avoir demandé à l'utilisateur.
+5. Quand l'assistant échoue, il explique la cause et les étapes : suis-les, ne réessaie pas en boucle. Une panne inconnue affiche les dernières lignes de la commande : montre-les à l'utilisateur.
+6. L'assistant ne demande jamais le token eCampus : l'utilisateur le saisit dans l'appli.
+
+## Installation à la main sur Cloudflare Workers
 
 Prérequis (mode Cloudflare) : Node.js 24 ou plus, un compte Cloudflare gratuit. Vérifie avec `node -v`.
 
@@ -39,7 +50,7 @@ Astuce : `WRANGLER_HIDE_BANNER=true` devant les commandes `npx wrangler` supprim
 - `https://…/api/auth/state` doit répondre `"required":true,"configured":true`. Si `configured` vaut `false`, le secret `APP_PASSWORD` manque.
 - La première synchro démarre toute seule après la saisie du token (environ une minute).
 
-## Installation sur un serveur (Docker)
+## Installation à la main sur un serveur (Docker)
 
 Pour un utilisateur qui a son propre serveur (VPS, Raspberry Pi, NAS) : `cp .env.example .env`, renseigner `ECAMPUS_URL` et `APP_PASSWORD` (obligatoire : `docker compose up` s'arrête sans), puis `docker compose up -d --build`. L'appli écoute sur le port 3000 ; il faut du HTTPS devant (reverse proxy ou tunnel) pour l'installation sur téléphone et les notifications. Vérifie avec `curl -s http://127.0.0.1:3000/api/health` (réponse `{"ok":true}`). Il n'y a que ces deux modes d'installation : Cloudflare Workers et Docker.
 
@@ -51,5 +62,6 @@ Pour un utilisateur qui a son propre serveur (VPS, Raspberry Pi, NAS) : `cp .env
 
 - `src/` est le cœur partagé par Node et Workers ; `node/` et `worker/` sont les deux entrées ; `web/` est l'interface Svelte.
 - Base de données : ne modifie jamais `SCHEMA` (`src/schema.mjs`). Toute évolution s'ajoute à `MIGRATIONS` avec le numéro suivant, avec un test dans `test/migrations.test.mjs`.
+- Assistant d'installation : `scripts/setup-lib.mjs` (parties pures, testées dans `test/setup-lib.test.mjs`) et `scripts/setup-run.mjs` (étapes, testées avec de faux `npx`/`npm`/`docker` dans `test/setup-flow.test.mjs`). Toute nouvelle panne connue s'ajoute à `RULES` de `setup-lib.mjs` avec un exemple réel de sortie dans `test/setup-lib.test.mjs`.
 - Tests : `npm test` (cœur), `npm run test:worker` (Worker complet sous workerd local, avec un faux eCampus). Les deux doivent passer.
 - Aucune donnée personnelle dans le dépôt : les tests utilisent des données inventées (`scripts/mock-moodle.mjs`).
