@@ -59,7 +59,12 @@
   const colorOf = (e) => (e.overdue ? 'var(--late)' : isExam(e) ? 'var(--exam)' : e.kind === 'edt' ? hue(e.code) : courseColor(e.courseId ?? 0));
 
   const limit = $derived(dayKeyOf(app.now + horizon * 86400));
-  const allUpcoming = $derived([...byDay.entries()].filter(([k]) => (picked ? k === picked : k >= today)).sort(([a], [b]) => (a < b ? -1 : 1)));
+  // Journée de cours terminée : la liste commence demain.
+  const dayOver = $derived.by(() => {
+    const ev = byDay.get(today) ?? [];
+    return ev.some((e) => e.kind === 'edt') && ev.every((e) => (e.end ?? e.start) <= app.now);
+  });
+  const allUpcoming = $derived([...byDay.entries()].filter(([k]) => (picked ? k === picked : dayOver ? k > today : k >= today)).sort(([a], [b]) => (a < b ? -1 : 1)));
   const upcoming = $derived(picked ? allUpcoming : allUpcoming.filter(([k]) => k < limit));
   const hidden = $derived(picked ? 0 : allUpcoming.length - upcoming.length);
   const overdue = $derived(picked ? [] : (events ?? []).filter((e) => e.overdue && e.kind !== 'edt' && dayKeyOf(e.start) < today));
