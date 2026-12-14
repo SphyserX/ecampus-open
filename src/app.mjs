@@ -193,7 +193,13 @@ export function createApp() {
     const wait = lockedFor(nowSec(), 'scodoc_fail');
     if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
     const b = await body(c);
-    const user = String(b.username ?? '').trim(), password = String(b.password ?? '');
+    let user = String(b.username ?? '').trim(), password = String(b.password ?? '');
+    if (!user && !password) {
+      // Identifiants déjà gardés (renouvellement du token) : on les réutilise sans ressaisie.
+      const stored = await storedCredentials().catch(() => null);
+      if (!stored) return err(c, 400, 'Identifiant et mot de passe requis.');
+      ({ user, password } = stored);
+    }
     if (!user || !password) return err(c, 400, 'Identifiant et mot de passe requis.');
     try {
       await scodocQuery('semestresEtudiant', {}, { user, password });

@@ -25,18 +25,24 @@
       ui.notes = false; ui.rev++;
     } catch { error = 'Serveur injoignable.'; } finally { busy = false; }
   }
+  const stored = $derived(!!app.data?.setup?.renew?.stored);
   const connect = (e) => { e.preventDefault(); if (username.trim() && password) send({ method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) }); };
 </script>
 
 <Sheet open={ui.notes} onclose={() => (ui.notes = false)} title="Notes (bulletin)">
   <p class="hint-p">Affiche ton bulletin de notes (moyennes par UE, ressources, SAÉ). Ton identifiant et ton mot de passe sont vérifiés, puis <b>gardés chiffrés sur ton serveur</b> : il les faut à chaque synchro. Tu peux les effacer à tout moment.</p>
   <p class="banner flush">Ce mot de passe ouvre tout ton compte universitaire. N'active les notes que si tu en as besoin.</p>
+  {#if stored && !on}
+    <p class="hint-p">Tes identifiants sont déjà gardés (renouvellement du token) : activer les notes <b>ne stocke rien de plus</b>.</p>
+    <button class="btn pri block" disabled={busy} onclick={() => send({ method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' })}>Activer les notes</button>
+  {:else}
   <form onsubmit={connect}>
     <input class="tokenfield" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Identifiant" bind:value={username} />
     <input class="tokenfield" type="password" autocomplete="current-password" placeholder="Mot de passe" bind:value={password} />
     {#if error}<p class="banner err flush" role="alert">{error}</p>{/if}
     <button class="btn pri block" disabled={busy || !username.trim() || !password}>{on ? 'Remplacer mes identifiants' : 'Activer les notes'}</button>
   </form>
+  {/if}
   {#if on && from === 'env'}
     <p class="banner flush">Les identifiants des notes viennent de la configuration de ton serveur (UVSQ_USER, UVSQ_PASSWORD_B64) : l'appli ne peut pas les effacer. Pour arrêter les notes, retire-les de la configuration.</p>
   {:else if on}
