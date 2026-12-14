@@ -194,10 +194,10 @@ export function createApp() {
     if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
     const b = await body(c);
     let user = String(b.username ?? '').trim(), password = String(b.password ?? '');
-    if (!user && !password) {
-      // Identifiants déjà gardés (renouvellement du token) : on les réutilise sans ressaisie.
+    if (b.useStored === true && !user && !password) {
+      // Identifiants déjà gardés (renouvellement du token) : réutilisés sur demande explicite, sans ressaisie.
       const stored = await storedCredentials().catch(() => null);
-      if (!stored) return err(c, 400, 'Identifiant et mot de passe requis.');
+      if (!stored) return err(c, 400, 'Identifiants gardés absents ou illisibles : ressaisis-les.');
       ({ user, password } = stored);
     }
     if (!user || !password) return err(c, 400, 'Identifiant et mot de passe requis.');
@@ -205,7 +205,7 @@ export function createApp() {
       await scodocQuery('semestresEtudiant', {}, { user, password });
     } catch (e) {
       // Seul un vrai refus du CAS compte dans le blocage ; une page de maintenance ou d'erreur est un problème passager.
-      if (e instanceof CredentialsRefused) { recordFailure(nowSec(), 'scodoc_fail'); return err(c, 400, 'Identifiant ou mot de passe refusé.'); }
+      if (e instanceof CredentialsRefused) { recordFailure(nowSec(), 'scodoc_fail'); return err(c, 400, b.useStored === true ? 'Les identifiants gardés sont refusés : ressaisis-les.' : 'Identifiant ou mot de passe refusé.'); }
       return err(c, 502, 'Le site des bulletins ne répond pas pour le moment. Réessaie plus tard.');
     }
     clearFailures('scodoc_fail');
