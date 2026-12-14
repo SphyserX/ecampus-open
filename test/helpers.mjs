@@ -6,6 +6,6 @@ import { openDb } from '../node/db.mjs';
 export function freshRuntime(env = {}) {
   const db = openDb(':memory:');
   ensureSchema(db);
-  initRuntime({ env: { ECAMPUS_URL: 'https://moodle.test', PAUSE_MS: '0', ...env }, db, kick: () => {}, fetchExtra: null, requireAuth: false, calls: 0 });
+  initRuntime({ env: { ECAMPUS_URL: 'https://moodle.test', PAUSE_MS: '0', UPDATE_CHECK: 'off', ...env }, db, kick: () => {}, fetchExtra: null, requireAuth: false, calls: 0 });
   return rt;
 }

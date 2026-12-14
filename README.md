@@ -270,14 +270,20 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `UVSQ_PASSWORD_B64` | mot de passe pour les notes, encodé en base64 | **secret** |
 | `PUBLIC_URL` | adresse publique de l'appli (sinon déduite des requêtes en HTTPS) | variable |
 | `MAX_UPLOAD_MB` | taille maximale d'un dépôt de fichiers (50 par défaut) | variable |
+| `UPDATE_CHECK` | `off` désactive la vérification quotidienne des nouvelles versions et le bandeau qui l'annonce | variable |
+| `UPDATE_URL` | adresse interrogée pour connaître la dernière version (par défaut les releases du dépôt officiel). Un fork qui publie ses propres versions la change, sinon ses utilisateurs sont invités à installer celles du dépôt officiel. Elle doit répondre comme l'API de github.com : le lien de la release doit rester sur `https://github.com/` | variable |
 | `SYNC_TRACE` | `1` affiche dans les journaux les tâches de synchro et les fonctions eCampus appelées (jamais de paramètre ni de secret) : utile pour comprendre une synchro qui n'avance pas | variable |
 | `ALLOW_NO_PASSWORD` | Docker : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé. **À éviter** | sans objet |
 
 ## Mettre à jour, sauvegarder, désinstaller
 
 **Mettre à jour**
+- **L'appli te prévient.** Quand une version plus récente est publiée sur GitHub, un bandeau apparaît en haut de « À rendre », avec un lien vers les nouveautés et vers cette section. « Masquer » l'écarte jusqu'à la version suivante. La version installée est écrite en bas des Réglages. Pour ne pas être prévenu : `UPDATE_CHECK=off` (voir la configuration).
 - Cloudflare : dans le dossier du projet, `git pull`, `npm install`, `npm run deploy`. Ton token, tes réglages et tes notes sont conservés.
 - Docker : `git pull` puis `docker compose up -d --build`. Le volume garde tes données.
+- Installé depuis le ZIP (sans Git) : `git pull` n'existe pas. Télécharge le nouveau ZIP, copie son contenu par-dessus le dossier du projet (garde ton `.env`, ou ton `wrangler.toml` si tu l'as modifié), puis relance la commande de déploiement ci-dessus. Cloner avec `git clone` évite ces copies.
+
+**Tes données pendant une mise à jour.** Elles ne sont pas touchées : le code est remplacé, la base reste (volume Docker, base du Worker). Quand une version fait évoluer la base, l'appli applique elle-même les changements au démarrage, un par un, chacun dans une transaction : s'il échoue, rien n'est modifié à moitié, l'appli refuse de démarrer et la cause est dans les journaux (`docker compose logs ecampus`, ou `npx wrangler tail`). **Revenir à une version plus ancienne après une mise à jour n'est pas supporté** : à partir de la 1.1.0, l'appli refuse de démarrer sur une base plus récente qu'elle, pour ne rien abîmer ; la 1.0.0 n'a pas cette protection. Sur Docker, fais une [sauvegarde](#mettre-à-jour-sauvegarder-désinstaller) avant une mise à jour importante.
 
 **Sauvegarder** : sur Docker, copie le contenu du volume `ecampus-data` (par exemple `docker run --rm -v ecampus-data:/data -v "$PWD":/sauvegarde alpine tar czf /sauvegarde/ecampus-data.tgz -C /data .`). Il contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant (seuls tes notes perso et les noms de matières que tu as changés sont perdus).
 
@@ -375,7 +381,7 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 - Le lien iCal est contrôlé : adresses `https://` seulement, redirections vérifiées une à une, et noms ou adresses du réseau local refusés (sur Docker, aussi les noms qui se résolvent vers une adresse privée). Ce contrôle est un garde-fou, pas un pare-feu : un nom qui changerait de réponse au dernier moment pourrait lui échapper.
 - Les fichiers de cours passent par l'appli (le token reste côté serveur) ; les types actifs (HTML, SVG…) sont forcés en téléchargement.
 - Les dépôts de fichiers relisent l'état réel d'eCampus avant d'écrire, demandent confirmation et vérifient le résultat ; rien n'est envoyé automatiquement.
-- Aucune donnée n'est envoyée à l'auteur du projet ni à un tiers, hormis eCampus, ton lien iCal, le site des bulletins, et le service de notification de ton navigateur.
+- Aucune donnée n'est envoyée à l'auteur du projet ni à un tiers, hormis eCampus, ton lien iCal, le site des bulletins, le service de notification de ton navigateur, et GitHub : ton serveur lui demande au plus une fois par jour (une fois par heure après un échec) quelle est la dernière version publiée. Cette requête ne contient rien de toi (ni cookie, ni identifiant, ni donnée de l'appli) ; GitHub voit seulement l'adresse de ton serveur. `UPDATE_CHECK=off` la supprime.
 
 ## Développement
 
@@ -385,6 +391,10 @@ npm test                 # tests du cœur : synchro, routes, connexion automatiq
 npm run test:worker      # Worker complet sous workerd local, avec un faux eCampus
 node scripts/mock-moodle.mjs   # faux eCampus seul (port 8788, connexion de test : etudiant / mot-de-passe-fictif)
 ```
+
+**Faire évoluer la base.** `SCHEMA` (`src/schema.mjs`) est la version 1 et ne change plus. Toute colonne, table ou index s'ajoute à `MIGRATIONS` (une instruction ne contient pas de `;` suivi d'un retour à la ligne ni de ligne commençant par `--` : le Worker la découperait ; `ensureSchema` les refuse) : `{ version: 2, up: ['ALTER TABLE …'] }`, puis 3, 4… sans trou. La version appliquée est dans `meta.schema_version` ; `test/migrations.test.mjs` montre les cas couverts (base ancienne, échec annulé, base plus récente refusée).
+
+**Publier une version.** Changer `VERSION` dans `src/version.mjs` et `version` dans `package.json` (un test vérifie qu'elles sont égales), puis publier une release GitHub dont l'étiquette est `vX.Y.Z`, dans l'ordre croissant des versions (l'annonce suit la release que GitHub désigne comme « latest », c'est-à-dire la dernière créée) : c'est elle que les installations détectent (`releases/latest`, sans préversion ; une autre forme d'étiquette, comme `v1.2.0-rc1`, est ignorée avec une ligne dans les journaux). Le lien « Comment mettre à jour » du bandeau pointe vers la section « Mettre à jour, sauvegarder, désinstaller » de ce README : un fork la garde sous ce titre. `UPDATE_URL` remplace l'adresse interrogée (fork, tests).
 
 Le cœur (`src/`) est partagé : `node/` le sert avec SQLite sur disque, `worker/` avec un Durable Object (SQLite intégré à Cloudflare). La synchro est une file de tâches reprenable (`src/sync.mjs`) : sur Cloudflare, chaque tranche reste sous le plafond d'appels sortants d'une exécution. Une intégration continue construit et lance l'image Docker à chaque envoi.
 

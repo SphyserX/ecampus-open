@@ -2,7 +2,7 @@
 // Lancer : npm run test:worker
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,7 +46,16 @@ const pushServer = createServer((req, res) => {
   req.on('end', () => { pushes.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); });
 }).listen(PUSH_PORT, '127.0.0.1');
 
-writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
+// Faux GitHub : une release plus récente que celle de package.json, et un compteur de requêtes.
+const GH_PORT = 8796;
+const ghHits = [];
+createServer((req, res) => {
+  ghHits.push(req.headers['user-agent']);
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' }));
+}).listen(GH_PORT, '127.0.0.1');
+
+writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nUPDATE_URL=http://127.0.0.1:${GH_PORT}/releases/latest\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
 spawnLogged('node', ['scripts/mock-moodle.mjs'], { env: { ...process.env, MOCK_PORT: '8798', MOCK_COURSES: '15', MOCK_ASSIGN: '3' } });
 const wr = spawnLogged('npx', ['wrangler', 'dev', '--port', '8797', '--test-scheduled', '--persist-to', join(tmp, 'state'), '--env-file', join(tmp, '.dev.vars')]);
 
@@ -225,6 +234,14 @@ try {
     assert.equal(r.status, 200);
     await new Promise((ok) => setTimeout(ok, 1500));
     assert.equal((await (await api('/api/overview')).json()).sync.error, null);
+  });
+
+  await step('mise à jour : le Durable Object lit la release, une seule requête malgré plusieurs passages du planificateur', async () => {
+    await fetch(`${WORKER}/cdn-cgi/handler/scheduled?cron=*/5+*+*+*+*`);
+    const ov = await until(async () => { const o = await (await api('/api/overview')).json(); return o.update ? o : null; }, 20000, 'release détectée par le Durable Object');
+    assert.equal(ov.version, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version);
+    assert.deepEqual(ov.update, { current: ov.version, latest: '99.0.0', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' });
+    assert.deepEqual(ghHits, ['ecampus-open'], 'un seul appel, avec le User-Agent générique');
   });
 
   await step('déconnexion', async () => {

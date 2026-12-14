@@ -14,6 +14,8 @@ import { latestBulletin, scodocStatus, saveCredentials, clearCredentials, disabl
 import { renewEnabled, renewState } from './renew.mjs';
 import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscription, subscriptionCount, pushAll, pushOne } from './notify.mjs';
 import { extractToken } from './token.mjs';
+import { VERSION } from './version.mjs';
+import { updateInfo } from './update.mjs';
 import { COOKIE, authRequired, passwordSet, issueSession, checkSession, checkPassword, lockedFor, recordFailure, clearFailures } from './auth.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -225,6 +227,8 @@ export function createApp() {
     const courses = rt.db.prepare('SELECT id, fullname, shortname FROM courses ORDER BY fullname').all().map((x) => ({ ...x, name: courseLabel(x.id, x.fullname) }));
     return c.json({
       now,
+      version: VERSION,
+      update: updateInfo(),
       setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, notesFrom: notesSource(), renew: { ...renewState(), stored: hasStoredCredentials() }, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
       sync: { ...lastSync(), running: isSyncing(), everyMinutes: syncMinutes() },
       courses,

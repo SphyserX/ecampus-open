@@ -43,8 +43,13 @@ Astuce : `WRANGLER_HIDE_BANNER=true` devant les commandes `npx wrangler` supprim
 
 Pour un utilisateur qui a son propre serveur (VPS, Raspberry Pi, NAS) : `cp .env.example .env`, renseigner `ECAMPUS_URL` et `APP_PASSWORD` (obligatoire : `docker compose up` s'arrête sans), puis `docker compose up -d --build`. L'appli écoute sur le port 3000 ; il faut du HTTPS devant (reverse proxy ou tunnel) pour l'installation sur téléphone et les notifications. Vérifie avec `curl -s http://127.0.0.1:3000/api/health` (réponse `{"ok":true}`). Il n'y a que ces deux modes d'installation : Cloudflare Workers et Docker.
 
+## Mettre à jour une installation
+
+À la demande de l'utilisateur, jamais de ta propre initiative. Cloudflare : `git pull`, `npm install`, `npm run deploy` (le Worker garde sa base : token, réglages, notes). Docker : `git pull` puis `docker compose up -d --build` (le volume `ecampus-data` garde les données ; n'utilise jamais `docker compose down -v`). Les évolutions de la base s'appliquent toutes seules au démarrage. Si l'appli refuse de démarrer avec « migration N en échec » ou « plus récente que ce code », lis le message au lieu de réessayer, et ne supprime ni la base ni le volume. Un retour à une version plus ancienne n'est pas supporté : à partir de la 1.1.0 l'appli refuse de démarrer sur une base plus récente, la 1.0.0 n'a pas cette protection.
+
 ## Si tu dois modifier le code
 
 - `src/` est le cœur partagé par Node et Workers ; `node/` et `worker/` sont les deux entrées ; `web/` est l'interface Svelte.
+- Base de données : ne modifie jamais `SCHEMA` (`src/schema.mjs`). Toute évolution s'ajoute à `MIGRATIONS` avec le numéro suivant, avec un test dans `test/migrations.test.mjs`.
 - Tests : `npm test` (cœur), `npm run test:worker` (Worker complet sous workerd local, avec un faux eCampus). Les deux doivent passer.
 - Aucune donnée personnelle dans le dépôt : les tests utilisent des données inventées (`scripts/mock-moodle.mjs`).
