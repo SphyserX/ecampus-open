@@ -14,8 +14,8 @@
     fetch('/api/calendar').then((r) => r.json()).then((j) => (events = j)).catch(() => (error = 'Impossible de charger le calendrier.'));
   });
 
-  const today = dayKeyOf(app.now);
-  let ref = $state(today); // jour de référence de la bande de semaine
+  const today = $derived(dayKeyOf(app.now));
+  let ref = $state(dayKeyOf(app.now)); // jour de référence de la bande de semaine
   let expanded = $state(matchMedia('(min-width: 861px)').matches);
   let picked = $state(null);
   let horizon = $state(14);
@@ -46,6 +46,12 @@
     picked = null;
   };
   const goToday = () => { ref = today; picked = null; };
+  // Retour dans l'appli après l'avoir quittée : le calendrier se remet sur aujourd'hui.
+  $effect(() => {
+    const back = () => { if (document.visibilityState === 'visible') { app.now = Math.floor(Date.now() / 1000); goToday(); } };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  });
   // Ouverture depuis « À rendre » : la bande se place sur le jour de l'épreuve.
   $effect(() => { if (ui.calDay) { ref = ui.calDay; picked = ui.calDay; ui.calDay = null; } });
   const offWeek = $derived(expanded ? ref.slice(0, 7) !== today.slice(0, 7) : monday(ref) !== monday(today));
