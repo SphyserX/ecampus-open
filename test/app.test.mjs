@@ -9,7 +9,7 @@ after(() => mock.close());
 const rt = freshRuntime({ ECAMPUS_URL: mock.url, APP_PASSWORD: 'un-mot-de-passe-test' });
 const { createApp } = await import('../src/app.mjs');
 const sync = await import('../src/sync.mjs');
-const { getMeta } = await import('../src/db.mjs');
+const { getMeta, setMeta } = await import('../src/db.mjs');
 const { saveCredentials: saveCredentialsFor } = await import('../src/scodoc.mjs');
 const app = createApp();
 const req = (path, init = {}, cookie) => app.request(path, { ...init, headers: { ...(init.headers ?? {}), ...(cookie ? { cookie } : {}) } });
@@ -273,6 +273,29 @@ test('renouvellement et notes partagent les identifiants : chacun peut s’étei
   assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.scodoc, false, 'notes désactivées');
   await put('/api/settings/renew', { enabled: false });
   assert.equal(getMeta('scodoc_pass'), '', 'plus rien ne les utilise : effacés');
+});
+
+test('notes : identifiants gardés pour le renouvellement, activation sans ressaisie', async () => {
+  rt.env.SCODOC_URL = `${mock.url}/scodoc`;
+  const use = { useStored: true };
+  assert.equal((await put('/api/settings/scodoc', use)).status, 400, 'rien de gardé : identifiants requis');
+  assert.equal((await put('/api/settings/renew', { enabled: true, username: 'etudiant', password: 'mot-de-passe-fictif' })).status, 200);
+  assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.scodoc, false, 'notes pas encore activées');
+  assert.equal((await put('/api/settings/scodoc', {})).status, 400, 'un corps vide ne vaut pas accord : il faut useStored');
+  assert.equal((await put('/api/settings/scodoc', { username: 'etudiant' })).status, 400, 'identifiant seul refusé');
+  assert.equal(getMeta('notes_on'), '', 'rien activé par les refus');
+  const blob = getMeta('scodoc_pass');
+  setMeta('scodoc_pass', 'v2.1.x.y.z');
+  const bad = await put('/api/settings/scodoc', use);
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /illisibles/);
+  setMeta('scodoc_pass', blob);
+  const ok = await put('/api/settings/scodoc', use);
+  assert.equal(ok.status, 200, await ok.clone().text());
+  assert.equal((await (await req('/api/overview', {}, cookie)).json()).setup.scodoc, true, 'notes activées avec les identifiants gardés');
+  await req('/api/settings/scodoc', { method: 'DELETE' }, cookie);
+  await put('/api/settings/renew', { enabled: false });
+  assert.equal(getMeta('scodoc_pass'), '');
 });
 
 test('après le token : synchro, aperçu, détail, note, renommage', async () => {
