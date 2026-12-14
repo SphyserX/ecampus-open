@@ -36,7 +36,7 @@ export function nodeOk(version) {
 }
 
 // ---------- Valeurs saisies ----------
-export function normalizeEcampusUrl(input) {
+export function normalizeEcampusUrl(input, { allowPrivate = false } = {}) {
   let s = String(input ?? '').trim();
   if (!s) return { ok: false, reason: "Il faut l'adresse de ton eCampus, par exemple https://ecampus.paris-saclay.fr" };
   if (/[\s"'\\<>`]/.test(s)) return { ok: false, reason: "L'adresse ne doit contenir ni espace ni guillemet." };
@@ -47,7 +47,7 @@ export function normalizeEcampusUrl(input) {
   if (u.username || u.password) return { ok: false, reason: "L'adresse ne doit pas contenir d'identifiant ni de mot de passe." };
   if (u.search || u.hash) return { ok: false, reason: "L'adresse ne doit pas contenir de ? ni de #. Garde seulement le début, par exemple https://ecampus.paris-saclay.fr" };
   const host = u.hostname;
-  if (host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':') || !host.includes('.')) {
+  if (!allowPrivate && (host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':') || !host.includes('.'))) {
     return { ok: false, reason: "L'adresse doit être un nom de domaine public (comme ecampus.paris-saclay.fr), pas une adresse locale ou numérique : l'appli tourne chez Cloudflare et ne verrait pas ton réseau." };
   }
   const path = u.pathname.replace(/\/+$/, '');
@@ -81,9 +81,9 @@ const keyRe = (key) => new RegExp(`^(\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\
 // Portée d'une clé : « name » est au niveau supérieur (avant le premier [titre]) ; les autres clés sont dans [vars].
 // Une ligne de même nom ailleurs (par exemple le « name » d'un binding Durable Object) n'est jamais touchée.
 function scopeOf(toml, key) {
-  const headers = [...toml.matchAll(/^[ \t]*\[{1,2}[^\]\n]+\]{1,2}[ \t]*$/gm)];
+  const headers = [...toml.matchAll(/^[ \t]*\[{1,2}[^\]\n]+\]{1,2}[ \t]*(?:#.*)?$/gm)];
   if (key === 'name') return { start: 0, end: headers.length ? headers[0].index : toml.length };
-  const v = headers.findIndex((h) => /^[ \t]*\[vars\][ \t]*$/.test(h[0]));
+  const v = headers.findIndex((h) => /^[ \t]*\[vars\][ \t]*(?:#.*)?$/.test(h[0]));
   if (v < 0) return { start: 0, end: 0 };
   return { start: headers[v].index + headers[v][0].length, end: headers[v + 1]?.index ?? toml.length };
 }
@@ -131,10 +131,13 @@ export function workerState(out, code) {
 
 export function parseSecretNames(out) {
   // Des lignes d'avertissement (« ▲ [WARNING] … ») peuvent entourer le JSON : on cherche le tableau JSON qui s'y trouve.
+  // Les débuts de ligne « [ » sont essayés d'abord (le JSON de wrangler est mis en forme), puis tous les crochets.
   const text = String(out);
-  const starts = []; const ends = [];
-  for (let i = 0; i < text.length && starts.length < 30; i++) if (text[i] === '[') starts.push(i);
-  for (let i = text.length - 1; i >= 0 && ends.length < 30; i--) if (text[i] === ']') ends.push(i);
+  const lineStarts = [...text.matchAll(/^[ \t]*\[/gm)].map((m) => m.index + m[0].length - 1);
+  const anyStarts = []; const ends = [];
+  for (let i = 0; i < text.length && anyStarts.length < 200; i++) if (text[i] === '[') anyStarts.push(i);
+  for (let i = text.length - 1; i >= 0 && ends.length < 200; i--) if (text[i] === ']') ends.push(i);
+  const starts = [...new Set([...lineStarts.slice(0, 100), ...anyStarts])];
   for (const a of starts) {
     for (const b of ends) {
       if (b < a) continue;
@@ -276,3 +279,8 @@ export function normalizeAppUrl(input) {
     return u.origin;
   } catch { return null; }
 }
+
+// Réponses aux questions oui/non : « oui » et « non » doivent être explicites. Une question qui peut détruire quelque chose
+// (remplacer un mot de passe) n'agit que sur un oui net ; une question « garder ? » garde sauf non net.
+export const isYes = (a) => /^(o|oui|y|yes)$/i.test(String(a ?? '').trim());
+export const isNo = (a) => /^(n|non|no)$/i.test(String(a ?? '').trim());

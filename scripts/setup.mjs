@@ -9,9 +9,10 @@ if (!(major >= 24)) {
 // « npm run setup --check » (sans les deux tirets) : selon la version, npm garde l'option pour lui au lieu de la passer ici.
 // Un contrôle en lecture seule deviendrait alors une vraie installation : on s'arrête.
 var args = process.argv.slice(2);
-var swallowed = ['check', 'docker', 'update'].filter(function (o) {
-  return process.env['npm_config_' + o] === 'true' && args.indexOf('--' + o) < 0;
-});
+function given(o) { return args.some(function (a) { return a === '--' + o || a.indexOf('--' + o + '=') === 0; }); }
+function npmValue(o) { return process.env['npm_config_' + o.replace('-', '_')]; }
+var swallowed = ['check', 'docker', 'update'].filter(function (o) { return npmValue(o) === 'true' && !given(o); })
+  .concat(['url', 'name', 'password-file'].filter(function (o) { return !!npmValue(o) && !given(o); }));
 if (swallowed.length) {
   console.error('\nnpm a gardé pour lui l\'option --' + swallowed[0] + ' au lieu de la transmettre à l\'assistant.\nAjoute deux tirets avant les options : npm run setup -- --' + swallowed[0] + '\n');
   process.exit(2);

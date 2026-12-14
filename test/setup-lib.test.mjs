@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MIN_NODE, parseArgs, nodeOk, normalizeEcampusUrl, readTomlVar, setTomlVar, validatePassword, generatePassword,
-  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName, shellLine, normalizeAppUrl,
+  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName, shellLine, normalizeAppUrl, isYes, isNo,
 } from '../scripts/setup-lib.mjs';
 
 const TOML = `name = "ecampus"
@@ -334,4 +334,31 @@ test('wrangler.toml du dépôt : name et ECAMPUS_URL se lisent et se modifient',
   assert.equal(readTomlVar(out, 'name'), 'autre');
   assert.equal(readTomlVar(out, 'ECAMPUS_URL'), 'https://m.exemple.fr');
   assert.match(out, /^name = "ECAMPUS"$/m, 'le binding Durable Object est intact');
+});
+
+test('isYes / isNo : réponses explicites seulement', () => {
+  for (const y of ['o', 'O', 'oui', 'Oui', 'y', 'Y', 'yes', ' YES ']) assert.equal(isYes(y), true, y);
+  for (const n of ['n', 'N', 'non', 'no', ' No ']) assert.equal(isNo(n), true, n);
+  for (const x of ['', 'x', 'peut-être', 'ok', 'oui merci', 'nope', null, undefined]) { assert.equal(isYes(x), false, String(x)); assert.equal(isNo(x), false, String(x)); }
+  assert.equal(isYes('n'), false); assert.equal(isNo('y'), false);
+});
+
+test('normalizeEcampusUrl : adresses privées permises pour Docker seulement (option), https toujours exigé', () => {
+  for (const u of ['https://192.168.1.20/moodle', 'https://localhost', 'https://moodle']) {
+    assert.equal(normalizeEcampusUrl(u).ok, false, u);
+    assert.equal(normalizeEcampusUrl(u, { allowPrivate: true }).ok, true, u);
+  }
+  assert.equal(normalizeEcampusUrl('http://192.168.1.20', { allowPrivate: true }).ok, false, 'http refusé même en privé');
+  assert.equal(normalizeEcampusUrl('https://user:p@192.168.1.20', { allowPrivate: true }).ok, false);
+});
+
+test('wrangler.toml : un en-tête suivi d\'un commentaire reste un en-tête', () => {
+  const t = 'name = "ecampus"\n\n[vars] # réglages\nECAMPUS_URL = "https://a.fr"\n\n[triggers] # cron\ncrons = ["*/5 * * * *"]\n';
+  assert.equal(readTomlVar(t, 'ECAMPUS_URL'), 'https://a.fr');
+  assert.equal(readTomlVar(setTomlVar(t, 'ECAMPUS_URL', 'https://b.fr'), 'ECAMPUS_URL'), 'https://b.fr');
+});
+
+test('parseSecretNames : plus de 30 crochets d\'avertissement avant le JSON', () => {
+  const warnings = Array.from({ length: 80 }, (_, i) => `▲ [WARNING ${i}] note [a] [b]`).join('\n');
+  assert.deepEqual(parseSecretNames(`${warnings}\n[\n  {\n    "name": "APP_PASSWORD",\n    "type": "secret_text"\n  }\n]\n`), ['APP_PASSWORD']);
 });

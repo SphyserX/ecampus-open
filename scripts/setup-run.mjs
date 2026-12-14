@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ISSUES_URL, parseArgs, normalizeEcampusUrl, validatePassword, generatePassword, readTomlVar, setTomlVar, setEnvVar,
-  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine, normalizeAppUrl,
+  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine, normalizeAppUrl, isYes, isNo,
 } from './setup-lib.mjs';
 import { readHidden, readLine } from './prompt.mjs';
 
@@ -185,13 +185,13 @@ function writeToml(key, value) {
   }
 }
 
-const NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const NAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const urlFail = (reason) => new Fail(reason, { custom: { title: 'Adresse eCampus invalide', why: reason, steps: ['Donne l\'adresse comme tu la vois dans ton navigateur, par exemple https://ecampus.paris-saclay.fr'] } });
 const nameFail = () => new Fail('Nom invalide.', { custom: { title: 'Nom de Worker invalide', why: 'Le nom ne peut contenir que des minuscules, des chiffres et des tirets (63 caractères au plus).', steps: ['Choisis par exemple : mon-ecampus'] } });
 
 // Les options données sur la ligne de commande sont contrôlées avant toute commande : rien n'est déployé pour découvrir ensuite une faute.
 function prevalidate(args, envSafe) {
-  if (args.url) { const n = normalizeEcampusUrl(args.url); if (!n.ok) throw urlFail(n.reason); }
+  if (args.url) { const n = normalizeEcampusUrl(args.url, { allowPrivate: envSafe }); if (!n.ok) throw urlFail(n.reason); }
   if (args.name && !NAME_RE.test(args.name)) throw nameFail();
   if (args.passwordFile) loadPasswordFile(args, envSafe);
 }
@@ -298,7 +298,6 @@ async function cloudflare(args, p) {
   let name = readTomlVar(read('wrangler.toml'), 'name') ?? 'ecampus';
   if (args.name) {
     name = args.name;
-    if (!checkOnly) writeToml('name', name);
   }
   let updating = false;
   if (checkOnly && !(canProbe && loggedIn)) {
@@ -323,11 +322,12 @@ async function cloudflare(args, p) {
       throw new Fail(`Un Worker nommé « ${name} » existe déjà sur ton compte.`, { custom: { title: `Un Worker « ${name} » existe déjà sur ton compte`, why: 'Le déployer l\'écraserait. Si c\'est une ancienne installation de cette appli, c\'est une mise à jour ; sinon il faut un autre nom.', steps: ['Mise à jour de l\'installation existante : npm run setup -- --update', 'Autre nom : npm run setup -- --name mon-ecampus'] } });
     }
     const a = await p.ask(`  Un Worker « ${name} » existe déjà. C'est une ancienne installation d'ecampus à mettre à jour ? (o/N)`, 'n');
-    if (/^o/i.test(a)) { updating = true; break; }
+    if (isYes(a)) { updating = true; break; }
     name = await p.ask('  Autre nom (minuscules, chiffres, tirets) ?', 'mon-ecampus');
     if (!NAME_RE.test(name)) { warn('Nom invalide, « mon-ecampus » est utilisé.'); name = 'mon-ecampus'; }
-    writeToml('name', name);
   }
+  // Le nom n'est écrit qu'une fois la boucle réglée : un arrêt (nom déjà pris) laisse wrangler.toml intact.
+  if (!checkOnly && name !== readTomlVar(read('wrangler.toml'), 'name')) writeToml('name', name);
 
   if (checkOnly) { say('\nContrôle terminé : rien n\'a été modifié. Lance npm run setup pour installer.\n'); return null; }
 
@@ -372,10 +372,10 @@ async function cloudflare(args, p) {
   if (hasPw && args.passwordFile) {
     warn('Un mot de passe existe déjà : celui du fichier va le remplacer. Les appareils déjà connectés devront se reconnecter.');
     const go = args.yes ? 'o' : await p.ask('  Le remplacer ? (o/N)', 'n');
-    if (/^o/i.test(go)) pw = await choosePassword(args, p); else ok('Mot de passe existant conservé');
+    if (isYes(go)) pw = await choosePassword(args, p); else ok('Mot de passe existant conservé');
   } else if (hasPw) {
     const keep = args.yes ? 'o' : await p.ask('  Un mot de passe existe déjà. Le garder ? (O/n)', 'o');
-    if (/^o/i.test(keep)) ok('Mot de passe existant conservé');
+    if (!isNo(keep)) ok('Mot de passe existant conservé');
     else pw = await choosePassword(args, p);
   } else pw = await choosePassword(args, p);
   if (pw) {
@@ -426,7 +426,8 @@ async function docker(args, p) {
     step(2, DK_STEPS, 'Port');
   }
   const port = composePort(read('docker-compose.yml'));
-  const ps = await run('docker', ['compose', 'ps', '-q']);
+  // APP_PASSWORD factice : compose le réclame pour lire docker-compose.yml, même pour une simple liste (le .env n'est pas encore prêt).
+  const ps = await run('docker', ['compose', 'ps', '-q'], { env: { APP_PASSWORD: 'liste-seulement' } });
   const running = ps.code === 0 && ps.out.trim() !== '';
   if (args.check) {
     if (running) ok('Une installation tourne déjà (mise à jour)');
@@ -452,7 +453,7 @@ async function docker(args, p) {
   let url = null;
   for (let i = 0; i < 3 && !url; i++) {
     const raw = args.url ?? (args.yes ? curUrl : await p.ask('  Adresse de ton eCampus (Moodle) ?', curUrl));
-    const n = normalizeEcampusUrl(raw);
+    const n = normalizeEcampusUrl(raw, { allowPrivate: true });
     if (n.ok) url = n.url;
     else if (args.url || args.yes) throw urlFail(n.reason);
     else warn(n.reason);
@@ -463,7 +464,7 @@ async function docker(args, p) {
   if (cur('APP_PASSWORD') && args.passwordFile) {
     warn('Un mot de passe existe déjà dans .env : celui du fichier va le remplacer. Les appareils déjà connectés devront se reconnecter.');
     const go = args.yes ? 'o' : await p.ask('  Le remplacer ? (o/N)', 'n');
-    if (/^o/i.test(go)) { pw = await choosePassword(args, p, { envSafe: true }); env = setEnvVar(env, 'APP_PASSWORD', pw.password); } else ok('Mot de passe existant conservé');
+    if (isYes(go)) { pw = await choosePassword(args, p, { envSafe: true }); env = setEnvVar(env, 'APP_PASSWORD', pw.password); } else ok('Mot de passe existant conservé');
   } else if (cur('APP_PASSWORD')) ok('Mot de passe de l\'appli déjà défini dans .env : conservé');
   else {
     pw = await choosePassword(args, p, { envSafe: true });
