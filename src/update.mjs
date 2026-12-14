@@ -26,7 +26,13 @@ export function isNewer(latest, current) {
 // Le lien de la release doit rester sur github.com : il est affiché tel quel dans l'interface.
 const RELEASE_URL = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._~%/-]*)?$/;
 
-export async function checkUpdate(now = nowSec()) {
+let inflight = null;
+// Deux passages du planificateur qui se chevauchent (cron et alarme) ne font qu'une requête.
+export function checkUpdate(now = nowSec()) {
+  return (inflight ??= runCheck(now).finally(() => { inflight = null; }));
+}
+
+async function runCheck(now) {
   if (!enabled()) return;
   const last = getMeta('update_checked');
   if (last !== null && now - Number(last) < DAY) return;
@@ -44,6 +50,12 @@ export async function checkUpdate(now = nowSec()) {
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
     const j = await res.json();
     const v = parseTag(j?.tag_name);
+    if (typeof j?.tag_name === 'string' && !v) { // étiquette qui n'est pas une version (préversion, nom libre) : rien à annoncer
+      setMeta('update_latest', '');
+      setMeta('update_url', '');
+      setMeta('update_checked', now);
+      return;
+    }
     if (!v || typeof j.html_url !== 'string' || j.html_url.length > 300 || !RELEASE_URL.test(j.html_url)) throw new Error('réponse inattendue');
     setMeta('update_latest', v.join('.'));
     setMeta('update_url', j.html_url);

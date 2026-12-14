@@ -122,3 +122,12 @@ test('base sur disque : la version et les données survivent à la fermeture et 
     assert.deepEqual({ ...c.prepare('SELECT body, pinned FROM notes WHERE assign_id = 7').get() }, { body: 'ma note perso', pinned: 0 });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('schema_version illisible (texte, vide, zéro, négatif, décimal) : refusé, aucune migration jouée', () => {
+  for (const bad of ['abc', '', '0', '-1', '1.5', 'NaN', '2 ']) {
+    const db = legacyDb();
+    db.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', ?)").run(bad);
+    assert.throws(() => ensureSchema(db, [ADD_COLUMN]), /schema_version illisible/, JSON.stringify(bad));
+    assert.ok(!cols(db, 'notes').includes('pinned'), `aucune migration pour ${JSON.stringify(bad)}`);
+  }
+});

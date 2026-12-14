@@ -169,6 +169,29 @@ test('par défaut (variable absente), le contrôle vise l\'API des releases du d
   assert.deepEqual(seen, ['https://api.github.com/repos/SphyserX/ecampus-open/releases/latest']);
 });
 
+test('étiquette qui n\'est pas une version (v2.0.0-fr, release-2, v1.2.3.4) : rien à annoncer, ancienne proposition effacée, pas de rafale horaire', async () => {
+  setup();
+  await checkUpdate(100);
+  assert.ok(updateInfo());
+  for (const tag of ['v2.0.0-fr', 'release-2', 'v1.2.3.4']) {
+    reply.body = release(tag);
+    const t = 100 + DAY;
+    setMeta('update_checked', '0');
+    await checkUpdate(t);
+    assert.equal(updateInfo(), null, tag);
+    const n = hits.length;
+    await checkUpdate(t + 3600);
+    assert.equal(hits.length, n, `${tag} : contrôle réussi, prochain dans 24 h et non dans l'heure`);
+  }
+});
+
+test('passages qui se chevauchent : une seule requête', async () => {
+  setup();
+  await Promise.all([checkUpdate(1), checkUpdate(1), checkUpdate(2), tick({ minutes: 45 })]);
+  assert.equal(hits.length, 1);
+  assert.equal(updateInfo()?.latest, '9.9.9');
+});
+
 test('UPDATE_CHECK vide (.env.example) ou « on » : le contrôle reste actif ; off, 0, false, OFF : coupé', async () => {
   for (const [v, active] of [['', true], ['on', true], ['oui', true], ['off', false], ['OFF', false], [' off ', false], ['0', false], ['false', false]]) {
     setup({ UPDATE_CHECK: v });

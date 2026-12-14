@@ -309,8 +309,13 @@ export async function syncAll({ reason = 'manual' } = {}) {
 
 // Un passage du planificateur : lance une synchro si la dernière est trop ancienne, avance la file, envoie les rappels.
 // Rend { done: false } quand il reste des tâches (le Worker se rappelle alors tout de suite).
-export async function tick({ budget = Infinity, minutes = 45 } = {}) {
-  await checkUpdate();
+export async function tick(opts = {}) {
+  const r = await runTick(opts);
+  await checkUpdate().catch(() => {});
+  return r;
+}
+
+async function runTick({ budget = Infinity, minutes = 45 } = {}) {
   if (!isSyncing() && nowSec() - (Number(getMeta('sync_finished')) || 0) >= minutes * 60) startSync('planifiée');
   const r = isSyncing() ? await stepSync({ budget }) : { done: true };
   if (r.done && !r.idle) return r;

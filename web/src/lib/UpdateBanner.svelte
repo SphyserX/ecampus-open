@@ -4,7 +4,8 @@
 
   // Une version écartée ne revient pas ; une version encore plus récente réaffiche le bandeau.
   const KEY = 'update-dismissed';
-  let dismissed = $state(localStorage.getItem(KEY));
+  const read = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+  let dismissed = $state(read());
   const u = $derived(app.data?.update ?? null);
   const repo = $derived(u?.url.match(/^https:\/\/github\.com\/[^/]+\/[^/]+/)?.[0] ?? null);
   const show = $derived(!!u && !!repo && dismissed !== u.latest);

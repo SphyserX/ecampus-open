@@ -97,5 +97,5 @@
       <button class="btn" onclick={logout}>Se déconnecter</button>
     </div>
   {/if}
-  <p class="version">Version {app.data?.version ?? ''} · construite le {build}{app.data?.update ? ` · la ${app.data.update.latest} est disponible` : ''}</p>
+  <p class="version">{app.data?.version ? `Version ${app.data.version} · construite` : 'Construite'} le {build}{app.data?.update ? ` · la ${app.data.update.latest} est disponible` : ''}</p>
 </Sheet>

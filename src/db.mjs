@@ -5,7 +5,12 @@ import { SCHEMA, MIGRATIONS } from './schema.mjs';
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;
 
 // Une base créée avant les migrations n'a pas de version enregistrée : c'est la version 1.
-export const schemaVersion = (db) => Number(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value ?? 1);
+export function schemaVersion(db) {
+  const raw = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value ?? '1';
+  const v = Number(raw);
+  if (!/^\d+$/.test(String(raw)) || !Number.isSafeInteger(v) || v < 1) throw new Error(`schema_version illisible dans la base : « ${raw} »`);
+  return v;
+}
 
 export function ensureSchema(db, migrations = MIGRATIONS) {
   migrations.forEach((m, i) => {
