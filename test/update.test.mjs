@@ -169,6 +169,14 @@ test('par défaut (variable absente), le contrôle vise l\'API des releases du d
   assert.deepEqual(seen, ['https://api.github.com/repos/SphyserX/ecampus-open/releases/latest']);
 });
 
+test('UPDATE_CHECK vide (.env.example) ou « on » : le contrôle reste actif ; off, 0, false, OFF : coupé', async () => {
+  for (const [v, active] of [['', true], ['on', true], ['oui', true], ['off', false], ['OFF', false], [' off ', false], ['0', false], ['false', false]]) {
+    setup({ UPDATE_CHECK: v });
+    await checkUpdate(1);
+    assert.equal(hits.length, active ? 1 : 0, `UPDATE_CHECK=${JSON.stringify(v)}`);
+  }
+});
+
 test('tick() lance le contrôle, une seule fois dans la journée', async () => {
   setup();
   await tick({ minutes: 45 });
