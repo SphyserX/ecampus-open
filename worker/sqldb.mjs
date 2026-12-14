@@ -1,5 +1,5 @@
-import { statementsOf } from '../src/sqlsplit.mjs';
 // Adapte le SQLite synchrone d'un Durable Object (storage.sql) à l'interface du cœur : prepare().get/all/run, exec, tx.
+import { statementsOf } from '../src/sqlsplit.mjs';
 export function wrapStorage(storage) {
   const sql = storage.sql;
   const rows = (q, a) => sql.exec(q, ...a).toArray();
