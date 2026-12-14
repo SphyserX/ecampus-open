@@ -277,6 +277,8 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 ## Mettre à jour, sauvegarder, désinstaller
 
+**Versions et releases.** Une *release* est une version numérotée du projet (`v1.1.0`, `v1.2.0`…), publiée sur la page [Releases](https://github.com/SphyserX/ecampus-open/releases) de GitHub avec la liste de ce qui a changé. Elle sert à trois choses : lire les nouveautés avant de décider de mettre à jour, savoir où tu en es (la version installée est écrite en bas des Réglages), et permettre à ton appli de te prévenir, car c'est elle qu'elle consulte chaque jour pour savoir si une version plus récente existe. Une release n'installe rien toute seule : tu mets à jour toi-même, avec les commandes ci-dessous. Le code de la branche principale peut avoir de l'avance sur la dernière release ; le bandeau ne parle que des versions publiées.
+
 **Mettre à jour**
 - **L'appli te prévient.** Quand une version plus récente est publiée sur GitHub, un bandeau apparaît en haut de « À rendre », avec un lien vers les nouveautés et vers cette section. « Masquer » l'écarte jusqu'à la version suivante. La version installée est écrite en bas des Réglages. Pour ne pas être prévenu : `UPDATE_CHECK=off` (voir la configuration).
 - Cloudflare : dans le dossier du projet, `git pull`, `npm install`, `npm run deploy`. Ton token, tes réglages et tes notes sont conservés.
