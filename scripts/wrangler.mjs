@@ -48,6 +48,11 @@ if (code !== 0 && isDeploy && /register a workers\.dev subdomain/i.test(seen)) {
   }
 }
 
+if (code !== 0 && isDeploy) {
+  // L'assistant d'installation relit cette sortie pour expliquer l'échec.
+  mkdirSync('.wrangler', { recursive: true });
+  writeFileSync('.wrangler/last-output.log', seen);
+}
 if (code === 0 && isDeploy) saveUrl(seen);
 if (code === 0 && isPassword) {
   let url = '';

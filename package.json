@@ -13,6 +13,7 @@
     "start": "node node/index.mjs",
     "dev:worker": "vite build && wrangler dev",
     "deploy": "vite build && node scripts/wrangler.mjs deploy",
+    "setup": "node scripts/setup.mjs",
     "password": "node scripts/wrangler.mjs secret put APP_PASSWORD",
     "token": "node scripts/get-token.mjs",
     "test": "node --test test/*.test.mjs",

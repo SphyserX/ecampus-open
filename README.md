@@ -53,27 +53,31 @@ Il y a **deux modes d'installation**, et un seul à choisir :
 | **Pas de serveur** : juste un ordinateur pour la mise en place | **Cloudflare Workers** | environ 10 minutes | gratuit |
 | **Un serveur** (VPS, Raspberry Pi, NAS, machine toujours allumée avec Docker) | **Docker** | environ 5 minutes | ton matériel |
 
-Les deux donnent exactement la même appli. Ça marche sous Windows, macOS et Linux. Sous Windows, ouvre **PowerShell** ; les commandes de ce README y fonctionnent, sauf quand une variante est indiquée.
+Les deux donnent exactement la même appli. Ça marche sous Windows, macOS et Linux. Sous Windows, ouvre **PowerShell** ; les commandes de ce README y fonctionnent, sauf quand une variante est indiquée. Si PowerShell refuse de lancer `npm`, l'assistant l'explique (ouvre alors l'« Invite de commandes »).
 
 **Tu préfères ne pas taper les commandes ?** Donne ce dépôt à ton assistant IA (Claude Code, Codex, Cursor…) avec cette phrase : « *Clone ce dépôt, puis installe-le sur mon compte Cloudflare en suivant `AGENTS.md`.* » (ou « …sur mon serveur avec Docker… »). Il te posera les questions nécessaires ([détails](#le-faire-faire-par-une-ia)).
 
 ## Démarrage rapide (Cloudflare)
 
-Si tu connais déjà un terminal, voici l'essentiel. Les étapes détaillées, avec les pièges, sont juste après.
+Il te faut un compte Cloudflare gratuit, [Git](https://git-scm.com) et [Node.js](https://nodejs.org) 24 ou plus. Le reste, un assistant le fait pour toi :
 
 ```bash
-git clone https://github.com/SphyserX/ecampus-open.git && cd ecampus-open
-npm install
-npx wrangler login                     # ouvre le navigateur : autorise l'accès
-npm run deploy                         # affiche l'adresse de ton appli
-npx wrangler secret put APP_PASSWORD   # tu choisis le mot de passe de l'appli
+git clone https://github.com/SphyserX/ecampus-open.git
+cd ecampus-open
+npm run setup
 ```
 
-Puis tu ouvres l'adresse affichée, tu entres ce mot de passe, et tu te connectes à eCampus : l'appli est prête, la première synchro dure une minute. Il te faut un compte Cloudflare gratuit, Git et Node.js 24 ou plus.
+L'assistant installe les dépendances, te connecte à Cloudflare, te demande l'adresse de ton eCampus, déploie l'appli, définit le mot de passe de l'appli (tu le choisis, ou il t'en génère un), puis attend que l'adresse réponde et te la donne. Tu l'ouvres, tu entres ce mot de passe, tu te connectes à eCampus : c'est prêt, la première synchro dure une minute.
+
+**Si quelque chose ne va pas, l'assistant le dit en français** : ce qui s'est passé, pourquoi, et quoi faire (pas d'Internet, pas connecté à Cloudflare, Docker éteint, port déjà pris, nom de Worker déjà utilisé, version de Node trop ancienne…). Une fois le problème réglé, tu relances `npm run setup` : il reprend où il s'était arrêté, sans rien refaire d'inutile.
+
+Les étapes détaillées ci-dessous montrent à la main ce que l'assistant fait.
 
 ## Installer sur Cloudflare Workers (sans serveur)
 
 Une fois en place, plus besoin d'ordinateur : l'appli tourne chez Cloudflare, sur leur offre gratuite.
+
+> **Le plus simple : `npm run setup`** (voir le [démarrage rapide](#démarrage-rapide-cloudflare)). Les étapes ci-dessous font la même chose à la main : utile pour comprendre, ou si tu préfères tout contrôler.
 
 **Il te faut** : un compte Cloudflare (gratuit, sans carte bancaire), [Git](https://git-scm.com), et [Node.js](https://nodejs.org) en version 24 ou plus pour la mise en place (`node -v` donne la version). Sans Git, tu peux télécharger le dépôt en ZIP (bouton « Code », « Download ZIP » sur GitHub), le décompresser et ouvrir le terminal dans ce dossier.
 
@@ -131,6 +135,18 @@ L'IA te demandera ton accord avant de créer quoi que ce soit, te laissera chois
 ## Installer avec Docker (sur ton serveur)
 
 Pour un VPS, un Raspberry Pi, un NAS ou n'importe quelle machine qui reste allumée. Il te faut Docker et Docker Compose.
+
+**Le plus simple** :
+
+```bash
+git clone https://github.com/SphyserX/ecampus-open.git
+cd ecampus-open
+npm run setup -- --docker
+```
+
+L'assistant vérifie Docker (installé, démarré, droits, Compose, port libre), crée `.env` (lisible par toi seul) avec l'adresse de ton eCampus et un mot de passe de l'appli, démarre le conteneur et attend que l'appli réponde. Il garde un `.env` existant et ne change pas un mot de passe déjà défini.
+
+**À la main** :
 
 ```bash
 git clone https://github.com/SphyserX/ecampus-open.git
@@ -279,8 +295,9 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **Mettre à jour**
 - **L'appli te prévient.** Quand une version plus récente est publiée sur GitHub, un bandeau apparaît en haut de « À rendre », avec un lien vers les nouveautés et vers cette section. « Masquer » l'écarte jusqu'à la version suivante. La version installée est écrite en bas des Réglages. Pour ne pas être prévenu : `UPDATE_CHECK=off` (voir la configuration).
-- Cloudflare : dans le dossier du projet, `git pull`, `npm install`, `npm run deploy`. Ton token, tes réglages et tes notes sont conservés.
-- Docker : `git pull` puis `docker compose up -d --build`. Le volume garde tes données.
+- Le plus simple : `git pull`, puis `npm run setup` (ou `npm run setup -- --docker`). L'assistant reconnaît l'installation existante, la met à jour et garde ton mot de passe. Sur une autre copie du projet, ajoute `--update` pour lui dire que le Worker existant est bien le tien.
+- Cloudflare, à la main : dans le dossier du projet, `git pull`, `npm install`, `npm run deploy`. Ton token, tes réglages et tes notes sont conservés.
+- Docker, à la main : `git pull` puis `docker compose up -d --build`. Le volume garde tes données.
 - Installé depuis le ZIP (sans Git) : `git pull` n'existe pas. Télécharge le nouveau ZIP, copie son contenu par-dessus le dossier du projet (garde ton `.env`, ou ton `wrangler.toml` si tu l'as modifié), puis relance la commande de déploiement ci-dessus. Cloner avec `git clone` évite ces copies.
 
 **Tes données pendant une mise à jour.** Elles ne sont pas touchées : le code est remplacé, la base reste (volume Docker, base du Worker). Quand une version fait évoluer la base, l'appli applique elle-même les changements au démarrage, un par un, chacun dans une transaction : s'il échoue, rien n'est modifié à moitié, l'appli refuse de démarrer et la cause est dans les journaux (`docker compose logs ecampus`, ou `npx wrangler tail`). **Revenir à une version plus ancienne après une mise à jour n'est pas supporté** : à partir de la 1.1.0, l'appli refuse de démarrer sur une base plus récente qu'elle, pour ne rien abîmer ; la 1.0.0 n'a pas cette protection. Sur Docker, fais une [sauvegarde](#mettre-à-jour-sauvegarder-désinstaller) avant une mise à jour importante.
@@ -293,7 +310,26 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 - Pense à désinstaller l'appli de ton téléphone et à désactiver ses notifications.
 - Côté eCampus, le token reste valable jusqu'à son expiration ; pour l'invalider, contacte l'assistance d'eCampus.
 
+### Options de l'assistant
+
+`npm run setup -- <options>` (derrière `npm run`, les deux tirets `--` sont nécessaires) :
+
+| Option | Effet |
+|---|---|
+| `--docker` | installe avec Docker au lieu de Cloudflare |
+| `--check` | vérifie seulement (Node, npm, connexion, adresse, nom libre ou port) : ne modifie rien |
+| `--url <adresse>` | adresse de ton eCampus, sans la demander |
+| `--name <nom>` | nom du Worker Cloudflare (minuscules, chiffres, tirets) |
+| `--update` | met à jour l'installation existante sans poser la question |
+| `--password-file <fichier>` | fichier contenant le mot de passe de l'appli (il ne se donne jamais en argument : il serait visible dans la liste des processus) |
+| `--yes` | ne pose aucune question ; génère le mot de passe s'il n'existe pas encore et l'affiche une fois |
+| `--no-open` | n'ouvre pas le navigateur à la fin |
+
+Le token eCampus n'est jamais demandé par l'assistant : tu le saisis dans l'appli.
+
 ## Dépannage
+
+**L'assistant d'installation s'arrête avec une erreur.** Lis le message : il explique la cause et donne les étapes. Relance ensuite `npm run setup`. Pour une panne qu'il ne connaît pas, il affiche les dernières lignes de la commande (mots de passe et jetons masqués) : copie-les dans une [demande](https://github.com/SphyserX/ecampus-open/issues).
 
 **Je n'arrive pas à ouvrir l'adresse juste après le déploiement.** Attends une à deux minutes (certificat du sous-domaine), puis recharge.
 

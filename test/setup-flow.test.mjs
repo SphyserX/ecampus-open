@@ -1,0 +1,586 @@
+// Scénarios complets de l'assistant d'installation : le vrai script, de faux npx/npm/docker qui rejouent
+// les sorties réelles (ou les pannes), et un vrai serveur HTTP local pour le contrôle d'adresse.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { createServer as netServer } from 'node:net';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync, statSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Les faux programmes sont des scripts sh : ces scénarios tournent sous Linux et macOS (la CI est sous Linux).
+if (process.platform === 'win32') { console.log('scénarios ignorés sous Windows'); process.exit(0); }
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const dirs = [];
+const closers = [];
+after(() => { for (const c of closers) try { c(); } catch { /* déjà fermé */ } for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+const STRONG = 'correct-cheval-pile-agrafe';
+const ABSENT = '✘ [ERROR] A request to the Cloudflare API (/accounts/abc/workers/scripts/ecampus/deployments) failed.\n\n  This Worker does not exist on your account. [code: 10007]';
+const LOGGED = '👋 You are logged in with an OAuth Token, associated with the email test@exemple.fr.';
+
+// ---------- Faux programmes ----------
+const FAKE = `
+import { readFileSync, appendFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+const [name, ...args] = process.argv.slice(2);
+const line = name + ' ' + args.join(' ');
+const sc = JSON.parse(readFileSync(process.env.FAKE_SCENARIO, 'utf8'));
+const stateFile = process.env.FAKE_SCENARIO + '.state';
+const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : {};
+let stdin = '';
+if (line.includes('secret put')) { try { stdin = readFileSync(0, 'utf8'); } catch { /* aucune entrée */ } }
+appendFileSync(process.env.FAKE_LOG, JSON.stringify({ name, args, stdin }) + '\\n');
+const rules = sc.rules || [];
+let hit = -1;
+for (let i = 0; i < rules.length; i++) {
+  const r = rules[i];
+  if (!line.includes(r.match)) continue;
+  if (r.times !== undefined && (state[i] || 0) >= r.times) continue;
+  hit = i; break;
+}
+if (hit < 0) process.exit(0);
+state[hit] = (state[hit] || 0) + 1;
+writeFileSync(stateFile, JSON.stringify(state));
+const r = rules[hit];
+for (const w of r.write || []) { mkdirSync(dirname(w.path), { recursive: true }); writeFileSync(w.path, w.content); }
+if (r.serve) {
+  const code = "require('http').createServer((q,s)=>{s.setHeader('content-type','application/json');s.end(q.url.includes('health')?'{\\"ok\\":true}':'{\\"configured\\":true}')}).listen(" + r.serve + ",'127.0.0.1')";
+  const c = spawn(process.execPath, ['-e', code], { detached: true, stdio: 'ignore' });
+  c.unref();
+  writeFileSync(process.env.FAKE_SCENARIO + '.pid', String(c.pid));
+}
+if (r.out) process.stdout.write(r.out + '\\n');
+if (r.err) process.stderr.write(r.err + '\\n');
+process.exit(r.code || 0);
+`;
+
+function sandbox({ rules = [], deps = false, composePort = null, pkgName = 'ecampus-open' } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'ecampus-setup-')); dirs.push(dir);
+  mkdirSync(join(dir, 'scripts'));
+  for (const f of ['setup.mjs', 'setup-run.mjs', 'setup-lib.mjs', 'prompt.mjs']) copyFileSync(join(REPO, 'scripts', f), join(dir, 'scripts', f));
+  const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')); pkg.name = pkgName;
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
+  for (const f of ['wrangler.toml', '.env.example', 'docker-compose.yml']) copyFileSync(join(REPO, f), join(dir, f));
+  if (composePort) writeFileSync(join(dir, 'docker-compose.yml'), readFileSync(join(dir, 'docker-compose.yml'), 'utf8').replace('"3000:3000"', `"${composePort}:3000"`));
+  if (deps) { mkdirSync(join(dir, 'node_modules/wrangler'), { recursive: true }); writeFileSync(join(dir, 'node_modules/wrangler/package.json'), '{}'); }
+  const bin = join(dir, 'bin'); mkdirSync(bin);
+  writeFileSync(join(dir, 'fake.mjs'), FAKE);
+  for (const n of ['npx', 'npm', 'docker']) { writeFileSync(join(bin, n), `#!/bin/sh\nexec "${process.execPath}" "${dir}/fake.mjs" ${n} "$@"\n`); chmodSync(join(bin, n), 0o755); }
+  writeFileSync(join(dir, 'scenario.json'), JSON.stringify({ rules }));
+  writeFileSync(join(dir, 'calls.jsonl'), '');
+  const sb = {
+    dir,
+    toml: () => readFileSync(join(dir, 'wrangler.toml'), 'utf8'),
+    env: () => readFileSync(join(dir, '.env'), 'utf8'),
+    calls: () => readFileSync(join(dir, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
+    called: (s) => sb.calls().filter((c) => `${c.name} ${c.args.join(' ')}`.includes(s)),
+    run(args, { stdin = '', env = {} } = {}) {
+      return new Promise((resolve) => {
+        const child = spawn(process.execPath, [join(dir, 'scripts/setup.mjs'), ...args], {
+          cwd: dir, stdio: ['pipe', 'pipe', 'pipe'],
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_SCENARIO: join(dir, 'scenario.json'), FAKE_LOG: join(dir, 'calls.jsonl'), SETUP_POLL_MS: '40', SETUP_HEALTH_TIMEOUT_MS: '2500', SETUP_NET_TIMEOUT_MS: '300', NO_COLOR: '1', ...env },
+        });
+        let out = '';
+        child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+        child.stdin.on('error', () => {}); child.stdin.end(stdin);
+        child.on('close', (code) => resolve({ code, out }));
+      });
+    },
+    stopServer() { const f = join(dir, 'scenario.json.pid'); if (existsSync(f)) { try { process.kill(Number(readFileSync(f, 'utf8'))); } catch { /* arrêté */ } } },
+  };
+  closers.push(() => sb.stopServer());
+  return sb;
+}
+
+// Vrai serveur d'appli : les n premières réponses de santé sont en erreur, puis « ok » ; le mot de passe est « pris en compte » après m essais.
+async function appServer({ healthFailures = 0, stateFailures = 0, never = false } = {}) {
+  let h = 0, s = 0;
+  const hits = { health: 0, state: 0 };
+  const srv = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/health') { hits.health++; if (never || h++ < healthFailures) { res.statusCode = 503; return res.end('{"error":"pas prêt"}'); } return res.end('{"ok":true}'); }
+    if (req.url === '/api/auth/state') { hits.state++; return res.end(JSON.stringify({ required: true, configured: s++ >= stateFailures, authenticated: false })); }
+    res.statusCode = 404; res.end('{}');
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  closers.push(() => srv.close());
+  return { url: `http://127.0.0.1:${srv.address().port}`, hits, close: () => srv.closeAllConnections?.() };
+}
+
+const cfRules = (appUrl, extra = []) => [
+  ...extra,
+  { match: 'npm --version', out: '11.0.0' },
+  { match: 'wrangler --version', out: '4.173.1' },
+  { match: 'wrangler whoami', out: LOGGED },
+  { match: 'wrangler deployments list', code: 1, out: ABSENT },
+  { match: 'npm run deploy', write: [{ path: '.wrangler/app-url', content: `${appUrl}\n` }], out: `Deployed ecampus triggers\n  ${appUrl}` },
+  { match: 'wrangler secret list', out: '[]' },
+  { match: 'wrangler secret put', out: 'Success! Uploaded secret APP_PASSWORD' },
+  { match: 'npm install', write: [{ path: 'node_modules/wrangler/package.json', content: '{}' }], out: 'added 120 packages' },
+];
+
+const writePw = (sb, pw = STRONG) => { const f = join(sb.dir, 'pw.txt'); writeFileSync(f, `${pw}\n`); return f; };
+const names = (sb) => sb.calls().map((c) => `${c.name} ${c.args.join(' ')}`);
+
+// =================== CLOUDFLARE ===================
+
+test('Cloudflare, tout va bien (--yes) : installe, configure, déploie, mot de passe par l\'entrée standard, attend l\'appli', async () => {
+  const app = await appServer({ healthFailures: 2, stateFailures: 1 });
+  const sb = sandbox({ rules: cfRules(app.url) });
+  const pw = writePw(sb);
+  const r = await sb.run(['--yes', '--url', 'https://moodle.exemple.fr/', '--password-file', pw]);
+  assert.equal(r.code, 0, r.out);
+  // L'ordre des commandes
+  const order = names(sb).map((n) => n.replace(/ .*$/, '') + ' ' + n.split(' ').slice(1, 3).join(' '));
+  const idx = (s) => names(sb).findIndex((n) => n.includes(s));
+  assert.ok(idx('npm install') < idx('wrangler --version') && idx('wrangler whoami') < idx('deployments list') && idx('deployments list') < idx('npm run deploy') && idx('npm run deploy') < idx('secret put'), order.join(' | '));
+  // Configuration écrite
+  assert.match(sb.toml(), /ECAMPUS_URL = "https:\/\/moodle\.exemple\.fr"/);
+  // Le mot de passe passe par l'entrée standard, jamais en argument ni à l'écran
+  const put = sb.called('secret put');
+  assert.equal(put.length, 1);
+  assert.equal(put[0].stdin, `${STRONG}\n`);
+  assert.ok(sb.calls().every((c) => !JSON.stringify(c.args).includes(STRONG)), 'jamais dans les arguments');
+  assert.ok(!r.out.includes(STRONG), 'jamais à l\'écran');
+  // Attente : 2 échecs puis succès, puis le mot de passe pris en compte au 2e essai
+  assert.equal(app.hits.health, 3); assert.equal(app.hits.state, 2);
+  assert.match(r.out, /C'est prêt/); assert.ok(r.out.includes(app.url));
+  assert.match(r.out, /certificat/);
+  assert.match(r.out, /token ne se saisit que là/);
+});
+
+test('Cloudflare : dépendances déjà installées, npm install n\'est pas relancé', async () => {
+  const app = await appServer();
+  const sb = sandbox({ rules: cfRules(app.url), deps: true });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('npm install').length, 0);
+});
+
+test('Cloudflare : pas connecté avec --yes : expliqué, rien n\'est déployé ni modifié', async () => {
+  const app = await appServer();
+  const sb = sandbox({ rules: cfRules(app.url, [{ match: 'wrangler whoami', out: 'Getting User settings...\nYou are not authenticated. Please run `wrangler login`.' }]), deps: true });
+  const before = sb.toml();
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /pas connecté à Cloudflare/);
+  assert.match(r.out, /npx wrangler login/);
+  assert.match(r.out, /relance la même commande/);
+  assert.equal(sb.called('npm run deploy').length, 0);
+  assert.equal(sb.toml(), before);
+});
+
+test('Cloudflare, interactif : connexion proposée, mot de passe généré affiché une fois et envoyé tel quel', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [
+    { match: 'wrangler whoami', times: 1, out: 'You are not authenticated. Please run `wrangler login`.' },
+    { match: 'wrangler login', out: 'Successfully logged in.' },
+  ]) });
+  const r = await sb.run([], { stdin: '\n2\n' }); // adresse par défaut, mot de passe généré
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('wrangler login').length, 1);
+  const sent = sb.called('secret put')[0].stdin.trim();
+  assert.match(sent, /^[A-Za-z0-9]{24}$/);
+  assert.equal(r.out.split(sent).length - 1, 1, 'affiché une seule fois');
+  assert.match(r.out, /note-le maintenant/);
+});
+
+test('Cloudflare, interactif : mot de passe choisi (deux saisies), refusé s\'il est faible, accepté ensuite', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const r = await sb.run([], { stdin: `\n1\npassword1234\n${STRONG}\n${STRONG}\n` });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /trop facile à deviner/);
+  assert.equal(sb.called('secret put')[0].stdin, `${STRONG}\n`);
+  assert.ok(!r.out.includes(STRONG));
+});
+
+test('Cloudflare, interactif : deux saisies différentes, on recommence', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const r = await sb.run([], { stdin: `\n1\n${STRONG}\nautre-chose-bien-long\n${STRONG}\n${STRONG}\n` });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /différentes/);
+});
+
+test('Cloudflare : un Worker du même nom existe, --yes sans --update : arrêt expliqué avant tout déploiement', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'wrangler deployments list', out: 'Created: 2026-12-13' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Un Worker « ecampus » existe déjà/);
+  assert.match(r.out, /--update/); assert.match(r.out, /--name/);
+  assert.equal(sb.called('npm run deploy').length, 0);
+});
+
+test('Cloudflare : --update sur une installation existante : déploie, garde le mot de passe existant', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [
+    { match: 'wrangler deployments list', out: 'Created: 2026-12-13' },
+    { match: 'wrangler secret list', out: '[{"name":"APP_PASSWORD","type":"secret_text"}]' },
+  ]) });
+  const r = await sb.run(['--yes', '--update']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('npm run deploy').length, 1);
+  assert.equal(sb.called('secret put').length, 0, 'le mot de passe existant n\'est pas touché');
+  assert.match(r.out, /mise à jour de cette installation/);
+  assert.match(r.out, /Mot de passe existant conservé/);
+});
+
+test('Cloudflare : --update avec --password-file remplace le mot de passe', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [
+    { match: 'wrangler deployments list', out: 'Created: x' },
+    { match: 'wrangler secret list', out: '[{"name":"APP_PASSWORD"}]' },
+  ]) });
+  const r = await sb.run(['--yes', '--update', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('secret put')[0].stdin, `${STRONG}\n`);
+});
+
+test('Cloudflare, interactif : le nom est pris par autre chose, on en choisit un autre', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'wrangler deployments list', times: 1, out: 'Created: x' }]) });
+  const r = await sb.run([], { stdin: '\nn\nmon-autre-ecampus\n2\n' });
+  assert.equal(r.code, 0, r.out);
+  assert.match(sb.toml(), /^name = "mon-autre-ecampus"$/m);
+  assert.equal(sb.called('deployments list').length, 2);
+});
+
+test('Cloudflare : --name écrit le nom dans wrangler.toml, nom invalide refusé avant toute commande', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const ok = await sb.run(['--yes', '--name', 'mon-ecampus', '--password-file', writePw(sb)]);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(sb.toml(), /^name = "mon-ecampus"$/m);
+  const bad = sandbox({ deps: true, rules: cfRules(app.url) });
+  const r = await bad.run(['--yes', '--name', 'Mon Ecampus!']);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Nom de Worker invalide/);
+  assert.equal(bad.calls().length, 0, 'aucune commande lancée');
+});
+
+test('Cloudflare : sous-domaine workers.dev absent : expliqué, mot de passe non défini', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'npm run deploy', code: 1, out: '✘ [ERROR] You need to register a workers.dev subdomain before publishing to workers.dev' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /sous-domaine workers\.dev/);
+  assert.match(r.out, /dash\.cloudflare\.com/);
+  assert.equal(sb.called('secret put').length, 0);
+});
+
+test('Cloudflare : npm install sans Internet : expliqué, wrangler jamais appelé', async () => {
+  const app = await appServer();
+  const sb = sandbox({ rules: cfRules(app.url, [{ match: 'npm install', code: 1, out: 'npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org/hono failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Pas d'accès à Internet/);
+  assert.equal(sb.called('wrangler').length, 0);
+});
+
+test('Cloudflare : scripts npm bloqués (esbuild) : autorisés puis réessayé', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'wrangler --version', times: 1, code: 1, out: 'Error: esbuild install script was blocked' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sb.called('install-scripts approve esbuild workerd').length, 1);
+});
+
+test('Cloudflare : adresse eCampus invalide en option : refusée avant toute commande', async () => {
+  const sb = sandbox({ deps: true, rules: [] });
+  for (const bad of ['http://ecampus.fr', 'https://localhost', 'pas une adresse']) {
+    const r = await sb.run(['--yes', '--url', bad]);
+    assert.equal(r.code, 1, bad);
+    assert.match(r.out, /Adresse eCampus invalide/);
+  }
+  assert.equal(sb.calls().length, 0);
+});
+
+test('Cloudflare : mot de passe faible dans le fichier : refusé avant de rien déployer', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb, 'court')]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Mot de passe refusé/);
+  assert.equal(sb.calls().length, 0, 'ni login, ni déploiement : la faute est vue avant');
+  const missing = await sb.run(['--yes', '--password-file', join(sb.dir, 'absent.txt')]);
+  assert.equal(missing.code, 1); assert.match(missing.out, /illisible/);
+});
+
+test('Cloudflare : l\'appli ne répond pas à temps : tout est enregistré, la sortie dit quoi faire', async () => {
+  const app = await appServer({ never: true });
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)], { env: { SETUP_HEALTH_TIMEOUT_MS: '400' } });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /ne répond pas encore/);
+  assert.match(r.out, /api\/health/);
+  assert.match(r.out, /--update/);
+  assert.equal(sb.called('secret put').length, 1, 'le mot de passe avait déjà été enregistré');
+});
+
+test('Cloudflare : panne inconnue : sortie brute (secrets masqués) et lien pour demander de l\'aide', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'npm run deploy', code: 1, out: 'quelque chose d\'imprévu\nCLOUDFLARE_API_TOKEN=abc123secretvalue\nAuthorization: Bearer tok.en.value\nfin' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /quelque chose d'imprévu/);
+  assert.ok(!r.out.includes('abc123secretvalue') && !r.out.includes('tok.en.value'), 'secrets masqués');
+  assert.match(r.out, /github\.com\/SphyserX\/ecampus-open\/issues/);
+});
+
+test('Cloudflare : le déploiement réussit mais l\'adresse est introuvable : expliqué', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('x', [{ match: 'npm run deploy', out: 'Deployed.' }]) });
+  const r = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Adresse de l'appli introuvable/);
+});
+
+test('--check : vérifie sans rien installer, déployer ni modifier', async () => {
+  const sb = sandbox({ rules: cfRules('http://x') });
+  const before = sb.toml();
+  const r = await sb.run(['--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /rien n'a été modifié/);
+  for (const s of ['npm install', 'npm run deploy', 'secret put', 'wrangler login']) assert.equal(sb.called(s).length, 0, s);
+  assert.equal(sb.toml(), before);
+});
+
+test('Node trop ancien : message clair, aucune commande lancée', async () => {
+  const sb = sandbox({ rules: [] });
+  const r = await sb.run(['--yes'], { env: { ECAMPUS_SETUP_NODE_VERSION: '18.19.1' } });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Node\.js \(18\.19\.1\) est trop ancienne/);
+  assert.match(r.out, /nodejs\.org/);
+  assert.equal(sb.calls().length, 0);
+});
+
+test('Mauvais dossier : expliqué', async () => {
+  const sb = sandbox({ rules: [], pkgName: 'autre-projet' });
+  const r = await sb.run(['--yes']);
+  assert.equal(r.code, 1); assert.match(r.out, /Mauvais dossier/);
+});
+
+test('Options : inconnue ou mot de passe en argument : code 2 et aide', async () => {
+  const sb = sandbox({ rules: [] });
+  const a = await sb.run(['--nimporte']);
+  assert.equal(a.code, 2); assert.match(a.out, /Option inconnue/); assert.match(a.out, /--password-file/);
+  const b = await sb.run(['--password', 'secret']);
+  assert.equal(b.code, 2); assert.match(b.out, /liste des processus/);
+  assert.ok(!b.out.includes('secret\n'), 'la valeur n\'est pas répétée');
+  const h = await sb.run(['--help']);
+  assert.equal(h.code, 0); assert.match(h.out, /--docker/);
+  assert.equal(sb.calls().length, 0);
+});
+
+test('Interactif sans réponses (entrée fermée) : message clair au lieu d\'un blocage', async () => {
+  const sb = sandbox({ deps: true, rules: cfRules('http://x') });
+  const r = await sb.run([], { stdin: '' });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Plus de réponse possible/);
+  assert.match(r.out, /--yes/);
+});
+
+// =================== DOCKER ===================
+
+const dkRules = (port, extra = []) => [
+  ...extra,
+  { match: 'docker --version', out: 'Docker version 27.3.1, build ce12230' },
+  { match: 'docker info', out: 'Server: Docker Engine' },
+  { match: 'docker compose version', out: 'Docker Compose version v2.29.7' },
+  { match: 'compose ps -q', out: '' },
+  { match: 'compose up', serve: port, out: ' Container ecampus-ecampus-1  Started' },
+];
+
+const freePort = () => new Promise((ok) => { const s = netServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+
+test('Docker, tout va bien : .env créé (droits 600), mot de passe généré affiché une fois, appli vérifiée', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  const r = await sb.run(['--docker', '--yes', '--url', 'https://moodle.exemple.fr']);
+  assert.equal(r.code, 0, r.out);
+  const env = sb.env();
+  assert.match(env, /^ECAMPUS_URL=https:\/\/moodle\.exemple\.fr$/m);
+  const pw = env.match(/^APP_PASSWORD=(.+)$/m)[1];
+  assert.match(pw, /^[A-Za-z0-9]{24}$/);
+  assert.equal(r.out.split(pw).length - 1, 1, 'mot de passe affiché une seule fois');
+  assert.equal(statSync(join(sb.dir, '.env')).mode & 0o777, 0o600);
+  assert.equal(sb.called('compose up -d --build').length, 1);
+  assert.match(r.out, /HTTPS/);
+  assert.match(r.out, new RegExp(`127\\.0\\.0\\.1:${port}`));
+});
+
+test('Docker : .env existant avec mot de passe : conservé, rien n\'est regénéré ni affiché', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  writeFileSync(join(sb.dir, '.env'), '# mon réglage\nECAMPUS_URL=https://ecampus.paris-saclay.fr\nAPP_PASSWORD=MonMotDePasseExistant99\nSYNC_MINUTES=30\n');
+  const r = await sb.run(['--docker', '--yes']);
+  assert.equal(r.code, 0, r.out);
+  const env = sb.env();
+  assert.match(env, /^APP_PASSWORD=MonMotDePasseExistant99$/m);
+  assert.match(env, /^SYNC_MINUTES=30$/m); assert.match(env, /^# mon réglage$/m);
+  assert.ok(!r.out.includes('MonMotDePasseExistant99'));
+  assert.match(r.out, /déjà défini dans \.env/);
+});
+
+test('Docker : .env avec mot de passe vide : rempli', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  writeFileSync(join(sb.dir, '.env'), 'ECAMPUS_URL=https://ecampus.paris-saclay.fr\nAPP_PASSWORD=\n');
+  const r = await sb.run(['--docker', '--yes', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(sb.env(), new RegExp(`^APP_PASSWORD=${STRONG}$`, 'm'));
+  assert.ok(!r.out.includes(STRONG));
+});
+
+test('Docker : mot de passe avec un symbole que .env ne gère pas : refusé avant de démarrer', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  const r = await sb.run(['--docker', '--yes', '--password-file', writePw(sb, 'avec un espace et un $ dedans')]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Mot de passe refusé/);
+  assert.equal(sb.calls().length, 0);
+});
+
+const dockerFail = async (rules, expected) => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: [...rules, ...dkRules(port)] });
+  const r = await sb.run(['--docker', '--yes']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, expected);
+  assert.equal(sb.called('compose up').length, 0, 'rien n\'est lancé');
+  return r;
+};
+
+test('Docker absent : expliqué, avec l\'alternative Cloudflare', async () => {
+  const r = await dockerFail([{ match: 'docker --version', code: 127, out: 'bash: docker : commande introuvable' }], /Docker n'est pas installé/);
+  assert.match(r.out, /sans --docker/);
+});
+test('Docker installé mais éteint : expliqué', () => dockerFail([{ match: 'docker info', code: 1, out: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' }], /ne tourne pas/));
+test('Docker : droits insuffisants : expliqué', () => dockerFail([{ match: 'docker info', code: 1, out: 'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock' }], /pas le droit d'utiliser Docker/));
+test('Docker Compose absent : expliqué', () => dockerFail([{ match: 'docker compose version', code: 1, out: "docker: 'compose' is not a docker command." }], /Docker Compose n'est pas installé/));
+
+test('Docker : port occupé par autre chose : expliqué, rien n\'est lancé', async () => {
+  const port = await freePort();
+  const holder = netServer(); await new Promise((ok) => holder.listen(port, '0.0.0.0', ok)); closers.push(() => holder.close());
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  const r = await sb.run(['--docker', '--yes']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /port de l'appli est déjà utilisé/);
+  assert.match(r.out, /docker-compose\.yml/);
+  assert.equal(sb.called('compose up').length, 0);
+});
+
+test('Docker : l\'installation tourne déjà (mise à jour) : pas de contrôle de port, reconstruit', async () => {
+  const port = await freePort();
+  const holder = netServer(); await new Promise((ok) => holder.listen(port, '0.0.0.0', ok)); closers.push(() => holder.close());
+  const app = await appServer();
+  const sb = sandbox({ composePort: port, rules: [{ match: 'compose ps -q', out: 'a1b2c3d4e5f6' }, { match: 'compose up', out: 'Started' }, ...dkRules(port)] });
+  writeFileSync(join(sb.dir, '.env'), 'ECAMPUS_URL=https://ecampus.paris-saclay.fr\nAPP_PASSWORD=DejaLaDepuisToujours1\n');
+  // le port est tenu par un faux serveur d'appli : on vérifie qu'il est interrogé
+  holder.close(); await new Promise((ok) => setTimeout(ok, 50));
+  const srv = createServer((q, s) => { s.setHeader('content-type', 'application/json'); s.end(q.url.includes('health') ? '{"ok":true}' : '{}'); });
+  await new Promise((ok) => srv.listen(port, '127.0.0.1', ok)); closers.push(() => srv.close());
+  const r = await sb.run(['--docker', '--yes']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /tourne déjà/);
+  assert.equal(sb.called('compose up -d --build').length, 1);
+  void app;
+});
+
+test('Docker : le démarrage échoue sur un port déjà alloué : expliqué', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: [{ match: 'compose up', code: 1, out: `Error response from daemon: Bind for 0.0.0.0:${port} failed: port is already allocated` }, ...dkRules(port)] });
+  const r = await sb.run(['--docker', '--yes']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /port de l'appli est déjà utilisé/);
+});
+
+test('Docker : le conteneur démarre mais l\'appli ne répond pas : les journaux sont lus et affichés', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: [{ match: 'compose up', out: 'Started' }, { match: 'compose logs', out: 'ecampus-1  | Arrêt : APP_PASSWORD n’est pas défini\necampus-1  | APP_PASSWORD=Secret123456789' }, ...dkRules(port)] });
+  const r = await sb.run(['--docker', '--yes'], { env: { SETUP_HEALTH_TIMEOUT_MS: '400' } });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /ne répond pas/);
+  assert.match(r.out, /Arrêt : APP_PASSWORD/);
+  assert.ok(!r.out.includes('Secret123456789'), 'secret masqué dans les journaux affichés');
+});
+
+test('Docker --check : contrôle sans démarrer ni écrire .env', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  const r = await sb.run(['--docker', '--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /rien n'a été modifié/);
+  assert.equal(sb.called('compose up').length, 0);
+  assert.equal(existsSync(join(sb.dir, '.env')), false);
+});
+
+// =================== TERMINAL RÉEL (pty) ET WRAPPER ===================
+
+const PTY_DRIVER = `
+import os, pty, sys, time, select, json
+node, script, argsj, stepsj, outj = sys.argv[1:6]
+steps = json.loads(stepsj)
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvpe(node, [node, script] + json.loads(argsj), os.environ)
+buf = b''; seen = 0; i = 0; end = time.time() + 40
+while time.time() < end:
+    r, _, _ = select.select([fd], [], [], 0.2)
+    if r:
+        try: d = os.read(fd, 4096)
+        except OSError: break
+        if not d: break
+        buf += d
+    if i < len(steps) and steps[i][0].encode() in buf[seen:]:
+        seen = len(buf)
+        time.sleep(0.15)
+        os.write(fd, (steps[i][1] + '\\r').encode()); i += 1
+try: _, st = os.waitpid(pid, 0)
+except ChildProcessError: st = 0
+open(outj, 'w').write(json.dumps({'code': os.waitstatus_to_exitcode(st), 'out': buf.decode(errors='replace')}))
+`;
+
+test('Terminal réel (pty) : le mot de passe saisi ne s\'affiche pas, le déploiement garde le terminal, tout aboutit', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  writeFileSync(join(sb.dir, 'driver.py'), PTY_DRIVER);
+  const outFile = join(sb.dir, 'pty-out.json');
+  const steps = [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', STRONG], ['pour confirmer', STRONG]];
+  await new Promise((resolve) => {
+    const c = spawn('python3', [join(sb.dir, 'driver.py'), process.execPath, join(sb.dir, 'scripts/setup.mjs'), '[]', JSON.stringify(steps), outFile], {
+      cwd: sb.dir, stdio: 'ignore',
+      env: { ...process.env, PATH: `${join(sb.dir, 'bin')}:${process.env.PATH}`, FAKE_SCENARIO: join(sb.dir, 'scenario.json'), FAKE_LOG: join(sb.dir, 'calls.jsonl'), SETUP_POLL_MS: '40', SETUP_HEALTH_TIMEOUT_MS: '2500', SETUP_NET_TIMEOUT_MS: '300', NO_COLOR: '1' },
+    });
+    c.on('close', resolve);
+  });
+  const { code, out } = JSON.parse(readFileSync(outFile, 'utf8'));
+  assert.equal(code, 0, out);
+  assert.ok(!out.includes(STRONG), 'le mot de passe tapé n\'a jamais été affiché');
+  assert.equal(sb.called('secret put')[0].stdin, `${STRONG}\n`);
+  assert.match(out, /C'est prêt/);
+  assert.equal(sb.called('npm run deploy').length, 1);
+});
+
+function spawnSyncOk(cmd) { try { return spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0; } catch { return false; } }
+
+test('Wrapper de déploiement : en cas d\'échec, la sortie est gardée dans .wrangler/last-output.log', async () => {
+  const sb = sandbox({ rules: [{ match: 'wrangler deploy', code: 1, out: '✘ [ERROR] You need to register a workers.dev subdomain before publishing' }] });
+  mkdirSync(join(sb.dir, 'scripts'), { recursive: true });
+  copyFileSync(join(REPO, 'scripts/wrangler.mjs'), join(sb.dir, 'scripts/wrangler.mjs'));
+  const r = await new Promise((resolve) => {
+    const c = spawn(process.execPath, [join(sb.dir, 'scripts/wrangler.mjs'), 'deploy'], { cwd: sb.dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: `${join(sb.dir, 'bin')}:${process.env.PATH}`, FAKE_SCENARIO: join(sb.dir, 'scenario.json'), FAKE_LOG: join(sb.dir, 'calls.jsonl') } });
+    let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
+    c.on('close', (code) => resolve({ code, out }));
+  });
+  assert.notEqual(r.code, 0);
+  const log = readFileSync(join(sb.dir, '.wrangler/last-output.log'), 'utf8');
+  assert.match(log, /register a workers\.dev subdomain/);
+});
