@@ -59,6 +59,7 @@ export function validatePassword(p) {
   const s = String(p ?? '');
   if (s.length < 12) return { ok: false, reason: 'Il faut au moins 12 caractères : ce mot de passe protège ton token eCampus sur une adresse publique.' };
   if (s.length > 128) return { ok: false, reason: 'Ce mot de passe est trop long (128 caractères au plus).' };
+  if (/[\u0000-\u001f\u007f\ufeff]/.test(s)) return { ok: false, reason: 'Le mot de passe contient un caractère de contrôle ou un retour à la ligne. Le fichier doit être en UTF-8 et tenir sur une seule ligne (sous PowerShell : Set-Content -Encoding utf8, pas « > »).' };
   if (s !== s.trim()) return { ok: false, reason: 'Le mot de passe ne doit pas commencer ni finir par une espace.' };
   if (/^\d+$/.test(s) || /^(.)\1+$/.test(s) || /^(password|motdepasse|azerty|qwerty|ecampus|admin)[0-9!]*$/i.test(s)) {
     return { ok: false, reason: 'Ce mot de passe est trop facile à deviner. Prends une phrase longue ou laisse l\'assistant en générer un.' };
@@ -207,7 +208,7 @@ const RULES = [
     why: `Cette appli demande Node.js ${MIN_NODE} ou plus récent.`,
     steps: [`Installe Node.js ${MIN_NODE} ou plus : https://nodejs.org (version LTS la plus récente).`, 'Vérifie avec node -v, puis relance npm run setup.'],
   }],
-  ['toml-parse', /wrangler\.toml.*(parse|invalid|unexpected)|Unexpected character/i, {
+  ['toml-parse', /wrangler\.toml.*(parse|invalid|unexpected)|TOML.*(parse|syntax|invalid|unexpected)|Unexpected character.*(wrangler\.toml|TOML)/i, {
     title: 'Le fichier wrangler.toml est abîmé',
     why: 'Une ligne de la configuration est mal formée (guillemet manquant, caractère étrange).',
     steps: ['Remets la version d\'origine : git checkout wrangler.toml (ou retélécharge le fichier depuis le dépôt).', 'Relance npm run setup : il écrira lui-même les valeurs.'],

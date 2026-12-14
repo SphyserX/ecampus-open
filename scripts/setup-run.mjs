@@ -178,6 +178,13 @@ function loadPasswordFile(args, envSafe) {
   return { password: pw, generated: false };
 }
 
+// Écrit une valeur dans wrangler.toml ; une ligne introuvable ou une valeur refusée est expliquée, pas un plantage.
+function writeToml(key, value) {
+  try { write('wrangler.toml', setTomlVar(read('wrangler.toml'), key, value)); } catch (e) {
+    throw new Fail(e.message, { custom: { title: `wrangler.toml : la ligne ${key} est introuvable ou refusée`, why: e.message, steps: [`Vérifie que wrangler.toml contient bien une ligne ${key} = "…" (non commentée) dans la partie qui la concerne.`, 'Pour repartir d\'un fichier propre : git checkout wrangler.toml, puis relance npm run setup.'] } });
+  }
+}
+
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const urlFail = (reason) => new Fail(reason, { custom: { title: 'Adresse eCampus invalide', why: reason, steps: ['Donne l\'adresse comme tu la vois dans ton navigateur, par exemple https://ecampus.paris-saclay.fr'] } });
 const nameFail = () => new Fail('Nom invalide.', { custom: { title: 'Nom de Worker invalide', why: 'Le nom ne peut contenir que des minuscules, des chiffres et des tirets (63 caractères au plus).', steps: ['Choisis par exemple : mon-ecampus'] } });
@@ -285,13 +292,13 @@ async function cloudflare(args, p) {
   const reach = await fetchStatus(url);
   if (reach.ok || reach.status) ok(`${url} répond`);
   else warn(`${url} ne répond pas depuis cet ordinateur (${reach.error}). Si c'est normal (réseau de l'université), continue : c'est Cloudflare qui l'interrogera.`);
-  if (!checkOnly && url !== current) { write('wrangler.toml', setTomlVar(toml, 'ECAMPUS_URL', url)); ok('wrangler.toml mis à jour'); }
+  if (!checkOnly && url !== current) { writeToml('ECAMPUS_URL', url); ok('wrangler.toml mis à jour'); }
 
   step(5, CF_STEPS, 'Nom de ton appli chez Cloudflare');
   let name = readTomlVar(read('wrangler.toml'), 'name') ?? 'ecampus';
   if (args.name) {
     name = args.name;
-    if (!checkOnly) write('wrangler.toml', setTomlVar(read('wrangler.toml'), 'name', name));
+    if (!checkOnly) writeToml('name', name);
   }
   let updating = false;
   if (checkOnly && !(canProbe && loggedIn)) {
@@ -314,7 +321,7 @@ async function cloudflare(args, p) {
     if (/^o/i.test(a)) { updating = true; break; }
     name = await p.ask('  Autre nom (minuscules, chiffres, tirets) ?', 'mon-ecampus');
     if (!NAME_RE.test(name)) { warn('Nom invalide, « mon-ecampus » est utilisé.'); name = 'mon-ecampus'; }
-    write('wrangler.toml', setTomlVar(read('wrangler.toml'), 'name', name));
+    writeToml('name', name);
   }
 
   if (checkOnly) { say('\nContrôle terminé : rien n\'a été modifié. Lance npm run setup pour installer.\n'); return null; }
@@ -427,7 +434,7 @@ async function docker(args, p) {
   else ok('.env existant conservé');
   try { chmodSync(envPath, 0o600); } catch { /* Windows : sans effet */ }
   let env = readFileSync(envPath, 'utf8');
-  const cur = (k) => env.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1]?.trim() ?? '';
+  const cur = (k) => (env.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1] ?? '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
   const curUrl = cur('ECAMPUS_URL') || 'https://ecampus.paris-saclay.fr';
   let url = null;
   for (let i = 0; i < 3 && !url; i++) {

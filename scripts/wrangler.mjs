@@ -9,11 +9,11 @@ const URL_FILE = '.wrangler/app-url';
 const isDeploy = args[0] === 'deploy';
 const isPassword = args[0] === 'secret' && args[1] === 'put' && args[2] === 'APP_PASSWORD';
 
-// Lance wrangler. `piped` : sortie capturée (pour lire l'adresse) ; sinon terminal direct.
-function run(piped) {
+// Lance une commande npx (wrangler par défaut). `piped` : sortie capturée (pour lire l'adresse) ; sinon terminal direct.
+function run(piped, cmdArgs = ['wrangler', ...args]) {
   return new Promise((resolve) => {
     const win = process.platform === 'win32';
-    const child = (win ? (c, a, o) => spawn(shellLine(c, a), o) : spawn)('npx', ['wrangler', ...args], {
+    const child = (win ? (c, a, o) => spawn(shellLine(c, a), o) : spawn)('npx', cmdArgs, {
       shell: win,
       stdio: piped ? ['inherit', 'pipe', 'pipe'] : 'inherit',
       env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
@@ -35,6 +35,18 @@ function saveUrl(seen) {
   }
 }
 
+function saveLog(text) {
+  // L'assistant d'installation relit cette sortie pour expliquer l'échec.
+  mkdirSync('.wrangler', { recursive: true });
+  writeFileSync('.wrangler/last-output.log', text);
+}
+
+if (isDeploy) {
+  // Le build passe aussi par ici : son échec (disque plein, droits…) laisse un journal que l'assistant sait expliquer.
+  const b = await run(true, ['vite', 'build']);
+  if (b.code !== 0) { saveLog(b.seen); process.exit(b.code); }
+}
+
 let { code, seen } = await run(true);
 
 if (code !== 0 && isDeploy && /register a workers\.dev subdomain/i.test(seen)) {
@@ -44,17 +56,14 @@ if (code !== 0 && isDeploy && /register a workers\.dev subdomain/i.test(seen)) {
     ({ code } = await run(false));
     // Le déploiement est fait ; on le rejoue (sans effet) pour relever l'adresse.
     if (code === 0) ({ code, seen } = await run(true));
+    else seen = 'La nouvelle tentative interactive du déploiement a échoué (le détail s\'est affiché ci-dessus).';
   } else {
     const link = seen.match(/https:\/\/dash\.cloudflare\.com\/[^\s"')]+/)?.[0] ?? 'https://dash.cloudflare.com (Workers & Pages)';
     console.error(`\nTon compte Cloudflare n'a pas encore de sous-domaine workers.dev, il faut en choisir un :\n  1. Ouvre ${link}\n  2. Choisis un nom (il apparaîtra dans l'adresse de l'appli : évite d'y mettre ton nom).\n  3. Relance \`npm run deploy\`.`);
   }
 }
 
-if (code !== 0 && isDeploy) {
-  // L'assistant d'installation relit cette sortie pour expliquer l'échec.
-  mkdirSync('.wrangler', { recursive: true });
-  writeFileSync('.wrangler/last-output.log', seen);
-}
+if (code !== 0 && isDeploy) saveLog(seen);
 if (code === 0 && isDeploy) saveUrl(seen);
 if (code === 0 && isPassword) {
   let url = '';

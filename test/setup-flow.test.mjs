@@ -552,7 +552,11 @@ while time.time() < end:
         seen = len(buf)
         time.sleep(0.15)
         os.write(fd, (steps[i][1] + '\\r').encode()); i += 1
-try: _, st = os.waitpid(pid, 0)
+try:
+    done, st = os.waitpid(pid, os.WNOHANG)
+    if done == 0:  # le programme n'a pas fini dans le délai : on l'arrête pour ne jamais bloquer le test
+        os.kill(pid, 9)
+        _, st = os.waitpid(pid, 0)
 except ChildProcessError: st = 0
 open(outj, 'w').write(json.dumps({'code': os.waitstatus_to_exitcode(st), 'out': buf.decode(errors='replace')}))
 `;
@@ -743,4 +747,115 @@ test('Terminal réel : Ctrl+C à une question : « Interrompu », code 130, pas 
   assert.equal(code, 130, out);
   assert.match(out, /Interrompu/);
   assert.ok(!/Plus de réponse possible/.test(out), 'pas de fausse erreur');
+});
+
+// =================== REVUE 3 : build, journal, wrangler.toml, mot de passe, Docker ===================
+
+const runWrapper = (sb, extra = {}) => new Promise((resolve) => {
+  mkdirSync(join(sb.dir, 'scripts'), { recursive: true });
+  for (const f of ['wrangler.mjs', 'setup-lib.mjs']) copyFileSync(join(REPO, 'scripts', f), join(sb.dir, 'scripts', f));
+  const c = spawn(process.execPath, [join(sb.dir, 'scripts/wrangler.mjs'), 'deploy'], { cwd: sb.dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: `${join(sb.dir, 'bin')}:${process.env.PATH}`, FAKE_SCENARIO: join(sb.dir, 'scenario.json'), FAKE_LOG: join(sb.dir, 'calls.jsonl'), ...extra } });
+  let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
+  c.on('close', (code) => resolve({ code, out }));
+});
+
+test('Wrapper : le build échoue (disque plein) : journal gardé, aucun déploiement tenté', async () => {
+  const sb = sandbox({ rules: [{ match: 'vite build', code: 1, out: 'error during build:\nError: ENOSPC: no space left on device, write' }] });
+  const r = await runWrapper(sb);
+  assert.notEqual(r.code, 0);
+  assert.match(readFileSync(join(sb.dir, '.wrangler/last-output.log'), 'utf8'), /ENOSPC/);
+  assert.equal(sb.called('wrangler deploy').length, 0, 'rien n\'est envoyé si le build échoue');
+});
+
+test('Wrapper : le build passe avant le déploiement', async () => {
+  const sb = sandbox({ rules: [{ match: 'wrangler deploy', out: 'Deployed ecampus\n  https://ecampus.demo.workers.dev' }] });
+  const r = await runWrapper(sb);
+  assert.equal(r.code, 0, r.out);
+  const order = names(sb);
+  assert.ok(order.findIndex((n) => n.includes('vite build')) < order.findIndex((n) => n.includes('wrangler deploy')), order.join(' | '));
+  assert.equal(readFileSync(join(sb.dir, '.wrangler/app-url'), 'utf8').trim(), 'https://ecampus.demo.workers.dev');
+});
+
+const ptyRun = async (sb, script, args, steps, env = {}) => {
+  writeFileSync(join(sb.dir, 'driver.py'), PTY_DRIVER);
+  const outFile = join(sb.dir, 'pty-out.json');
+  await new Promise((resolve) => {
+    const c = spawn('python3', [join(sb.dir, 'driver.py'), process.execPath, join(sb.dir, script), JSON.stringify(args), JSON.stringify(steps), outFile], {
+      cwd: sb.dir, stdio: 'ignore',
+      env: { ...process.env, PATH: `${join(sb.dir, 'bin')}:${process.env.PATH}`, FAKE_SCENARIO: join(sb.dir, 'scenario.json'), FAKE_LOG: join(sb.dir, 'calls.jsonl'), SETUP_POLL_MS: '40', SETUP_HEALTH_TIMEOUT_MS: '2500', SETUP_NET_TIMEOUT_MS: '300', NO_COLOR: '1', ...env },
+    });
+    c.on('close', resolve);
+  });
+  return JSON.parse(readFileSync(outFile, 'utf8'));
+};
+
+test('Terminal réel : le déploiement échoue sur un disque plein : le journal est lu et expliqué', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'npm run deploy', code: 1, write: [{ path: '.wrangler/last-output.log', content: 'error during build:\nError: ENOSPC: no space left on device, write' }] }]) });
+  const { code, out } = await ptyRun(sb, 'scripts/setup.mjs', [], [['eCampus (Moodle)', '']]);
+  assert.equal(code, 1, out);
+  assert.match(out, /Le disque est plein/);
+  assert.ok(!/Erreur inattendue/.test(out));
+});
+
+test('Terminal réel : nouvelle tentative interactive échouée : le journal ne garde pas l\'ancienne cause (sous-domaine)', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const sb = sandbox({ rules: [
+    { match: 'wrangler deploy', times: 1, code: 1, out: '✘ [ERROR] You need to register a workers.dev subdomain before publishing' },
+    { match: 'wrangler deploy', code: 1, out: 'connexion perdue' },
+  ] });
+  mkdirSync(join(sb.dir, 'scripts'), { recursive: true });
+  for (const f of ['wrangler.mjs', 'setup-lib.mjs']) copyFileSync(join(REPO, 'scripts', f), join(sb.dir, 'scripts', f));
+  const { code } = await ptyRun(sb, 'scripts/wrangler.mjs', ['deploy'], []);
+  assert.notEqual(code, 0);
+  const log = readFileSync(join(sb.dir, '.wrangler/last-output.log'), 'utf8');
+  assert.ok(!/register a workers\.dev subdomain/.test(log), 'plus la cause périmée');
+  assert.match(log, /nouvelle tentative interactive/);
+});
+
+test('Terminal réel : Ctrl+D à la saisie du mot de passe : fin de saisie claire, pas trois essais', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const { code, out } = await ptyRun(sb, 'scripts/setup.mjs', [], [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', '\u0004']]);
+  assert.equal(code, 1, out);
+  assert.match(out, /Plus de réponse possible/);
+  assert.ok(!/au moins 12 caractères/.test(out), 'pas de relance après Ctrl+D');
+});
+
+test('wrangler.toml sans la ligne ECAMPUS_URL : expliqué, pas de trace d\'erreur', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  writeFileSync(join(sb.dir, 'wrangler.toml'), readFileSync(join(sb.dir, 'wrangler.toml'), 'utf8').replace('ECAMPUS_URL = ', '# ECAMPUS_URL = '));
+  const r = await sb.run(['--yes', '--url', 'https://moodle.exemple.fr', '--password-file', writePw(sb)]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /la ligne ECAMPUS_URL est introuvable/);
+  assert.match(r.out, /git checkout wrangler\.toml/);
+  assert.ok(!/Erreur inattendue|at .*\.mjs:\d+/.test(r.out), 'pas de trace de pile');
+  assert.equal(sb.called('npm run deploy').length, 0);
+});
+
+test('Fichier de mot de passe multi-lignes, avec BOM ou en UTF-16 : refusé avant toute commande', async () => {
+  const sb = sandbox({ deps: true, rules: [] });
+  const cases = { multi: 'premiere-ligne-assez-longue\nseconde', bom: '\ufeffcorrect-cheval-pile-agrafe\n', utf16: null };
+  for (const [name, content] of Object.entries(cases)) {
+    const f = join(sb.dir, `pw-${name}.txt`);
+    if (name === 'utf16') writeFileSync(f, Buffer.from('\ufeffcorrect-cheval-pile-agrafe\n', 'utf16le')); else writeFileSync(f, content);
+    const r = await sb.run(['--yes', '--password-file', f]);
+    assert.equal(r.code, 1, name + r.out);
+    assert.match(r.out, /Mot de passe refusé/, name);
+    assert.match(r.out, /UTF-8|caractère de contrôle/, name);
+  }
+  assert.equal(sb.calls().length, 0);
+});
+
+test('Docker : APP_PASSWORD="" dans .env est un mot de passe vide : généré et écrit', async () => {
+  const port = await freePort();
+  const sb = sandbox({ composePort: port, rules: dkRules(port) });
+  writeFileSync(join(sb.dir, '.env'), 'ECAMPUS_URL=https://ecampus.paris-saclay.fr\nAPP_PASSWORD=""\n');
+  const r = await sb.run(['--docker', '--yes']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(sb.env(), /^APP_PASSWORD=[A-Za-z0-9]{24}$/m);
+  assert.doesNotMatch(r.out, /déjà défini dans \.env/);
 });

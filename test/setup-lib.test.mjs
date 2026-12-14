@@ -256,3 +256,19 @@ test('shellLine : une seule ligne pour Windows, arguments protégés, .cmd seule
   assert.equal(shellLine('npx', ['a&b', 'c"d'], 'win32'), 'npx.cmd "a&b" "c""d"', 'caractères du shell neutralisés');
   assert.equal(shellLine('npm', ['run', 'deploy'], 'linux'), 'npm run deploy');
 });
+
+test('validatePassword : retour à la ligne, NUL, BOM (fichier UTF-16 ou multi-lignes) refusés', () => {
+  for (const bad of ['premiere-ligne-assez-longue\ndeuxieme', 'correct-cheval-pile\r', 'correct-cheval-pile\u0000', '\ufeffcorrect-cheval-pile-agrafe', 'c\u0000o\u0000r\u0000r\u0000e\u0000c\u0000t\u0000-\u0000c\u0000h\u0000e\u0000v\u0000a\u0000l\u0000']) {
+    const r = validatePassword(bad);
+    assert.equal(r.ok, false, JSON.stringify(bad));
+    assert.match(r.reason, /UTF-8|caractère de contrôle/);
+  }
+  assert.equal(validatePassword('correct-cheval-pile-agrafe').ok, true);
+});
+
+test('explain : « Unexpected character » d\'un autre outil n\'est pas pris pour un wrangler.toml abîmé', () => {
+  assert.equal(explain('✘ [ERROR] Unexpected character "@" in src/app.js:12:4'), null);
+  assert.equal(explain('SyntaxError: Unexpected character in JSON at position 0'), null);
+  assert.equal(explain('Error parsing TOML: unexpected character at line 3')?.id, 'toml-parse');
+  assert.equal(explain('Unexpected character "x" in wrangler.toml at line 5').id, 'toml-parse');
+});
