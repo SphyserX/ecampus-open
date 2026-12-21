@@ -392,15 +392,15 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 
 - **HTTPS** fourni par Cloudflare, sans rien à configurer.
 - **Une page publique sans données** : n'importe qui peut voir l'écran de connexion, mais toute l'API répond « connexion requise » (401) sans session valide. Sans mot de passe défini, elle refuse tout.
-- **Le mot de passe** est comparé à temps constant. Cinq échecs de suite bloquent les essais dix minutes.
+- **Le mot de passe** est comparé à temps constant. Un appareil qui s'est déjà connecté une fois reçoit un second cookie (`ecampus_device`, un an, gardé à la déconnexion) : ses essais ont leur propre verrou, qu'un inconnu ne peut pas déclencher. Pour les autres appareils, cinq échecs bloquent leur adresse dix minutes, et cinquante échecs toutes adresses confondues bloquent les nouveaux appareils dix minutes. Les essais simultanés sont comptés avant d'être vérifiés.
 - **Le cookie de session** est signé, illisible par le JavaScript de la page (`HttpOnly`), non envoyé par d'autres sites (`SameSite`) et limité au HTTPS (`Secure`). **Changer `APP_PASSWORD` ferme toutes les sessions ouvertes** : c'est le réflexe en cas de doute (téléphone perdu, mot de passe vu par quelqu'un). « Se déconnecter » efface aussi les copies locales.
-- **Les requêtes d'écriture venues d'un autre site sont refusées**, et les fichiers de cours qui pourraient s'exécuter (HTML, SVG…) ne s'ouvrent jamais dans ton appli.
+- **Les requêtes d'écriture venues d'un autre site sont refusées**, les fichiers de cours qui pourraient s'exécuter (HTML, SVG…) ne s'ouvrent jamais dans ton appli, et les liens venus d'eCampus qui ne sont pas en `http(s)` (`javascript:`, `data:`…) sont retirés.
 - **L'auteur du projet n'a accès à rien** : le code tourne dans **ton** compte Cloudflare. Les secrets (`APP_PASSWORD`…) ne se relisent plus après leur enregistrement.
 
 ### Les limites, honnêtement
 
 - **Un seul mot de passe, sans seconde étape.** Prends-en un long et propre à cette appli (gestionnaire de mots de passe). Qui le connaît a accès à tout ce que l'appli sait faire : lire tes devoirs et déposer des fichiers à ta place.
-- **Qui connaît l'adresse peut te bloquer l'accès dix minutes** en échouant cinq fois, sans jamais entrer.
+- **Un nouvel appareil peut être bloqué** (téléphone neuf, cookies effacés) : qui connaît l'adresse peut, en échouant cinquante fois depuis plusieurs adresses, empêcher les connexions depuis un appareil jamais connecté pendant dix minutes. Tes appareils déjà connectés ne sont pas touchés. En Docker derrière un reverse proxy, tous les clients ont l'adresse du proxy : cinq échecs suffisent alors à bloquer les nouveaux appareils.
 - **Ton compte Cloudflare est la vraie clé** : celui qui y entre peut lire la base de ton Worker (token, réglages). Active la double authentification.
 - Pour une couche de plus, Cloudflare Access peut se placer devant l'appli (non testé).
 
