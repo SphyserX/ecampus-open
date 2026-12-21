@@ -74,7 +74,7 @@ ok "profil tunnel valide"
 # D. Accès : API fermée sans session, connexion, connexion automatique, synchro.
 [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/overview")" = "401" ] || fail "API ouverte sans session"
 [ "$(curl -s "http://127.0.0.1:$PORT/" | grep -c 'id="app"')" = "1" ] || fail "page d'accueil absente"
-COOKIE="$(curl -s -i -X POST -H 'content-type: application/json' -d '{"password":"mdp-compose-check"}' "http://127.0.0.1:$PORT/api/auth/login" | grep -i '^set-cookie' | sed -E 's/set-cookie: ([^;]*);.*/\1/I' | tr -d '\r')"
+COOKIE="$(curl -s -i -X POST -H 'content-type: application/json' -d '{"password":"mdp-compose-check"}' "http://127.0.0.1:$PORT/api/auth/login" | grep -i '^set-cookie' | sed -E 's/set-cookie: ([^;]*);.*/\1/I' | tr -d '\r' | paste -sd ';' | sed 's/;/; /g')"
 [ -n "$COOKIE" ] || fail "connexion à l'appli impossible"
 ok "API fermée sans session, page servie, connexion avec le mot de passe"
 BAD="$(api -X POST -H 'content-type: application/json' -d '{"username":"etudiant","password":"faux"}' "http://127.0.0.1:$PORT/api/token/login")"
@@ -96,7 +96,7 @@ for i in $(seq 1 40); do curl -fs "http://127.0.0.1:$PORT/api/health" >/dev/null
 $P down </dev/null >/dev/null 2>&1
 $P up -d </dev/null >/dev/null 2>&1
 for i in $(seq 1 40); do curl -fs "http://127.0.0.1:$PORT/api/health" >/dev/null && break; sleep 1; done
-COOKIE="$(curl -s -i -X POST -H 'content-type: application/json' -d '{"password":"mdp-compose-check"}' "http://127.0.0.1:$PORT/api/auth/login" | grep -i '^set-cookie' | sed -E 's/set-cookie: ([^;]*);.*/\1/I' | tr -d '\r')"
+COOKIE="$(curl -s -i -X POST -H 'content-type: application/json' -d '{"password":"mdp-compose-check"}' "http://127.0.0.1:$PORT/api/auth/login" | grep -i '^set-cookie' | sed -E 's/set-cookie: ([^;]*);.*/\1/I' | tr -d '\r' | paste -sd ';' | sed 's/;/; /g')"
 api "http://127.0.0.1:$PORT/api/notif-prefs" | json "d['assign'] == ['1d'] and d['exam'] == ['3d','1h'] and d['ann'] is False" | grep -q True || fail "réglages perdus après arrêt/relance"
 api "http://127.0.0.1:$PORT/api/overview" | json "len(d['courses']) == 5 and d['setup']['tokenSet'] and d['setup']['renew']['on']" | grep -q True || fail "données ou token perdus après arrêt/relance"
 ok "réglages, token et données conservés après redémarrage et arrêt/relance"
