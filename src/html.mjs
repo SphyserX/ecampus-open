@@ -19,4 +19,9 @@ export function cleanHtml(html) {
 }
 
 
+// Lien vers une page web : http(s) seulement. Un lien javascript:, data: ou intent: venu d'eCampus s'exécuterait dans
+// l'origine de l'appli (cookie de session) ; il est retiré.
+export function webUrl(u) {
+  try { const x = new URL(String(u)); return x.protocol === 'http:' || x.protocol === 'https:' ? x.href : null; } catch { return null; }
+}
 export const withProxy = (files) => files.map((f) => ({ ...f, url: isEcampusFile(f.url) ? `${proxyUrl(f.url)}&name=${encodeURIComponent(f.name)}` : null }));

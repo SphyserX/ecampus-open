@@ -42,6 +42,8 @@ initRuntime({
   fetchExtra: pems.length ? fetchWithCa(pems) : null,
   resolveHost: async (host) => (await lookup(host, { all: true })).map((a) => a.address),
   requireAuth: false,
+  // Adresse de la connexion TCP (derrière un reverse proxy : celle du proxy, donc un seul verrou pour les appareils inconnus).
+  clientIp: (c) => c.env?.incoming?.socket?.remoteAddress || null,
 });
 
 // Sans mot de passe, le serveur ne démarre que sur cette machine : ailleurs, n'importe qui sur le réseau lirait les devoirs.

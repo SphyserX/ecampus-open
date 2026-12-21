@@ -61,7 +61,7 @@ test('cinq échecs verrouillent la connexion, même avec le bon mot de passe', a
   for (let i = 0; i < 5; i++) await req('/api/auth/login', json({ password: 'faux' }));
   const r = await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }));
   assert.equal(r.status, 429);
-  rt.db.prepare("DELETE FROM meta WHERE key = 'login_fail'").run();
+  rt.db.prepare("DELETE FROM meta WHERE key LIKE 'login_fail%'").run();
 });
 
 test('requête d’écriture venue d’un autre site refusée', async () => {
