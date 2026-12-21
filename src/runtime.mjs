@@ -14,6 +14,8 @@ export const rt = {
   // Nombre d'appels sortants faits depuis le démarrage (sert à découper la synchro).
   calls: 0,
   vapid: null,
+  // Adresse du client (verrou de connexion par adresse) : (contexte Hono) -> chaîne ou null.
+  clientIp: null,
 };
 
 export function initRuntime(opts) {

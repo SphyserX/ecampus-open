@@ -5,7 +5,7 @@ import { getMeta, setMeta } from './db.mjs';
 import { call, uploadDraft, siteUrl, hasToken } from './moodle.mjs';
 import { startSync, requestTasks, isSyncing, lastSync, syncSubmission } from './sync.mjs';
 import { isEcampusFile, serveFile, fetchFile } from './files.mjs';
-import { cleanHtml, withProxy } from './html.mjs';
+import { cleanHtml, withProxy, webUrl } from './html.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabel, defaultName, hasAlias } from './names.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal } from './ical.mjs';
@@ -16,7 +16,7 @@ import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscrip
 import { extractToken } from './token.mjs';
 import { VERSION } from './version.mjs';
 import { updateInfo } from './update.mjs';
-import { COOKIE, authRequired, passwordSet, issueSession, checkSession, checkPassword, lockedFor, recordFailure, clearFailures } from './auth.mjs';
+import { COOKIE, DEVICE, MAX_FAILS, MAX_FAILS_UNKNOWN, authRequired, passwordSet, issueSession, checkSession, issueDevice, checkDevice, checkPassword, lockedFor, recordFailure, releaseFailure, clearFailures } from './auth.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const err = (c, status, error) => c.json({ error }, status);
@@ -25,6 +25,10 @@ const body = async (c) => { try { return (await c.req.json()) ?? {}; } catch { r
 const isHttps = (c) => new URL(c.req.url).protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https';
 const sameSite = (origin, host) => { try { return new URL(origin).host === host; } catch { return false; } };
 const syncMinutes = () => Math.max(15, Number(rt.env.SYNC_MINUTES) || 45);
+async function setDevice(c) {
+  const d = await issueDevice();
+  setCookie(c, DEVICE, d.value, { httpOnly: true, sameSite: 'Lax', secure: isHttps(c), path: '/', maxAge: d.maxAge });
+}
 const cmidOf = (url) => Number(url?.match(/[?&]id=(\d+)/)?.[1]) || null;
 
 // État affiché : non rendu, brouillon, soumis, en retard.
@@ -74,14 +78,23 @@ export function createApp() {
     required: authRequired(), configured: !authRequired() || passwordSet(),
     authenticated: !authRequired() || (passwordSet() && (await checkSession(getCookie(c, COOKIE)))),
   }));
+  // Verrous : un appareil reconnu a le sien ; un appareil inconnu est compté par adresse et dans un plafond commun.
   app.post('/api/auth/login', async (c) => {
     if (!passwordSet()) return err(c, 503, 'Aucun mot de passe configuré (variable APP_PASSWORD).');
-    const wait = lockedFor();
+    const password = (await body(c)).password;
+    const known = await checkDevice(getCookie(c, DEVICE));
+    const now = nowSec();
+    const locks = known ? [['login_fail:device', MAX_FAILS]] : [[`login_fail:ip:${rt.clientIp?.(c) || 'inconnue'}`, MAX_FAILS], ['login_fail:unknown', MAX_FAILS_UNKNOWN]];
+    const wait = Math.max(...locks.map(([k, max]) => lockedFor(now, k, max)));
     if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
-    if (!(await checkPassword((await body(c)).password))) { recordFailure(); return err(c, 401, 'Mot de passe incorrect.'); }
-    clearFailures();
+    // L'essai est compté avant la vérification (asynchrone) : des essais simultanés ne passent pas tous avant le verrou.
+    rt.db.prepare("DELETE FROM meta WHERE key LIKE 'login_fail:ip:%' AND (NOT json_valid(value) OR json_extract(value, '$.at') < ?)").run(now - 3600);
+    for (const [k] of locks) recordFailure(now, k);
+    if (!(await checkPassword(password))) return err(c, 401, 'Mot de passe incorrect.');
+    for (const [k] of locks) (k === 'login_fail:unknown' ? releaseFailure(k) : clearFailures(k));
     const s = await issueSession();
     setCookie(c, COOKIE, s.value, { httpOnly: true, sameSite: 'Lax', secure: isHttps(c), path: '/', maxAge: s.maxAge });
+    await setDevice(c);
     return c.json({ ok: true });
   });
   app.post('/api/auth/logout', (c) => { deleteCookie(c, COOKIE, { path: '/' }); return c.json({ ok: true }); });
@@ -90,6 +103,8 @@ export function createApp() {
     if (!authRequired()) return next();
     if (!passwordSet()) return err(c, 503, 'Aucun mot de passe configuré (variable APP_PASSWORD).');
     if (!(await checkSession(getCookie(c, COOKIE)))) return err(c, 401, 'connexion requise');
+    // Session ouverte avant l'arrivée du cookie d'appareil (ou d'un ancien mot de passe) : l'appareil est reconnu maintenant.
+    if (passwordSet() && !(await checkDevice(getCookie(c, DEVICE)))) await setDevice(c);
     return next();
   });
 
@@ -421,10 +436,10 @@ function registerTabs(app) {
       modules: s.modules.filter((m) => isMine(m.name, g)).map((m) => {
         const aid = m.modname === 'assign' ? (assignmentByCmid(m.id)?.id ?? null) : null;
         return {
-          id: m.id, name: m.name, modname: m.modname, badge: m.badge, href: m.href,
+          id: m.id, name: m.name, modname: m.modname, badge: m.badge, href: webUrl(m.href),
           desc: cleanHtml(m.desc), files: withProxy(m.files),
           // Un devoir ouvre notre page de devoir ; les autres activités ouvrent eCampus.
-          assignmentId: aid, ...(m.modname === 'assign' ? moduleState(aid, now) : {}), ecampusUrl: m.url,
+          assignmentId: aid, ...(m.modname === 'assign' ? moduleState(aid, now) : {}), ecampusUrl: webUrl(m.url),
         };
       }),
     }));
@@ -445,7 +460,7 @@ function registerTabs(app) {
       return {
         id: e.id, start: e.timestart, kind: e.kind, overdue: e.kind === 'due' && !done && e.timestart < now, done, module: e.module,
         name: e.kind === 'due' ? e.name.replace(/ doit être rendu$/, '') : e.name,
-        courseId: e.course_id, course: courseLabel(e.course_id, e.fullname), url: e.url, assignmentId, state: moduleState(assignmentId, now).state,
+        courseId: e.course_id, course: courseLabel(e.course_id, e.fullname), url: webUrl(e.url), assignmentId, state: moduleState(assignmentId, now).state,
       };
     });
     return c.json([...edt, ...tasks].sort((a, b) => a.start - b.start));
@@ -460,7 +475,7 @@ function registerTabs(app) {
       .filter((a) => isMine(a.subject, g)).map((a) => ({ id: a.id, subject: a.subject, message: cleanHtml(a.message), author: a.author, created: a.created, courseId: a.course_id, course: courseLabel(a.course_id, a.fullname) }));
     const notifications = rt.db.prepare('SELECT * FROM notifications ORDER BY created DESC').all().filter((n) => isMine(n.subject, g)).map((n) => ({
       id: n.id, subject: n.subject, created: n.created, read: !!n.is_read,
-      assignmentId: /\/mod\/assign\//.test(n.url ?? '') ? (assignmentByCmid(cmidOf(n.url))?.id ?? null) : null, url: n.url,
+      assignmentId: /\/mod\/assign\//.test(n.url ?? '') ? (assignmentByCmid(cmidOf(n.url))?.id ?? null) : null, url: webUrl(n.url),
     }));
     return c.json({ announcements, notifications });
   });

@@ -83,7 +83,9 @@ try {
     assert.equal(r.status, 200);
     const set = r.headers.get('set-cookie');
     assert.match(set, /HttpOnly/i);
-    cookie = set.split(';')[0];
+    const jar = r.headers.getSetCookie().map((x) => x.split(';')[0]);
+    assert.ok(jar.some((x) => x.startsWith('ecampus_device=')), 'cookie d’appareil posé');
+    cookie = jar.join('; ');
     assert.equal((await api('/api/overview')).status, 200);
   });
 
@@ -242,6 +244,14 @@ try {
     assert.equal(ov.version, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version);
     assert.deepEqual(ov.update, { current: ov.version, latest: '99.0.0', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' });
     assert.deepEqual(ghHits, ['ecampus-open'], 'un seul appel, avec le User-Agent générique');
+  });
+
+  await step('verrou : cinq échecs d’un inconnu bloquent les inconnus, pas l’appareil connu', async () => {
+    const anon = (password) => fetch(`${WORKER}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
+    // Les étapes précédentes ont pu compter des essais anonymes : on échoue jusqu'au verrou (cinq au plus).
+    for (let i = 0; i < 5 && (await anon('faux')).status === 401; i++);
+    assert.equal((await anon(PASSWORD)).status, 429, 'inconnu bloqué');
+    assert.equal((await jpost('/api/auth/login', { password: PASSWORD })).status, 200, 'appareil connu accepté');
   });
 
   await step('déconnexion', async () => {

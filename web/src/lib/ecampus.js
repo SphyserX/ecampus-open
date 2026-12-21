@@ -4,9 +4,10 @@
 const android = /Android/i.test(navigator.userAgent);
 
 export function ecampusLink(url) {
-  if (!url) return { href: '#', newTab: false };
   let u;
-  try { u = new URL(url); } catch { return { href: url, newTab: true }; }
+  try { u = new URL(url); } catch { return { href: '#', newTab: false }; }
+  // http(s) seulement : un lien javascript: ou data: venu d'eCampus s'exécuterait dans l'origine de l'appli.
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { href: '#', newTab: false };
   if (!android || !/^\/(mod|course|calendar|grade|user|message)\//.test(u.pathname)) return { href: url, newTab: true };
   const site = u.origin;
   const intent = `intent://${site}?redirect=${encodeURIComponent(url)}#Intent;scheme=moodlemobile;package=com.moodle.moodlemobile;S.browser_fallback_url=${encodeURIComponent(url)};end`;
