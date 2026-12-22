@@ -11,6 +11,8 @@ export const rt = {
   resolveHost: null,
   // Les Workers sont publics : le mot de passe est obligatoire.
   requireAuth: false,
+  // « worker » sur Cloudflare (mise à jour en un clic possible), « node » sinon (Docker, Node).
+  platform: 'node',
   // Nombre d'appels sortants faits depuis le démarrage (sert à découper la synchro).
   calls: 0,
   vapid: null,
@@ -19,6 +21,6 @@ export const rt = {
 };
 
 export function initRuntime(opts) {
-  Object.assign(rt, { vapid: null }, opts);
+  Object.assign(rt, { vapid: null, platform: 'node' }, opts);
   return rt;
 }

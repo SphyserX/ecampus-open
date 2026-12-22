@@ -7,8 +7,15 @@ import { startMock } from './mock-server.mjs';
 
 // Faux GitHub : une réponse programmable, un compteur de requêtes et les en-têtes reçus.
 let reply = { status: 200, body: {} };
+let notesReply = { status: 200, body: '' };
 const hits = [];
+const notesHits = [];
 const gh = createServer((req, res) => {
+  if (req.url.endsWith('/CHANGELOG.md')) {
+    notesHits.push(req.url);
+    res.writeHead(notesReply.status, { 'content-type': 'text/plain' });
+    return res.end(notesReply.body);
+  }
   hits.push({ url: req.url, headers: req.headers });
   if (reply.hang) return; // ne répond jamais
   res.writeHead(reply.status, { 'content-type': 'application/json' });
@@ -16,6 +23,7 @@ const gh = createServer((req, res) => {
 });
 await new Promise((ok) => gh.listen(0, '127.0.0.1', ok));
 const UPDATE_URL = `http://127.0.0.1:${gh.address().port}/repos/x/y/releases/latest`;
+const UPDATE_NOTES_URL = `http://127.0.0.1:${gh.address().port}/raw/v{version}/CHANGELOG.md`;
 const mock = await startMock({ courses: 1, assignmentsPerCourse: 1 });
 after(() => { gh.closeAllConnections(); gh.close(); mock.close(); });
 
@@ -26,7 +34,7 @@ const { createApp } = await import('../src/app.mjs');
 const { tick } = await import('../src/sync.mjs');
 
 const release = (tag, url = `https://github.com/SphyserX/ecampus-open/releases/tag/${tag}`) => ({ tag_name: tag, html_url: url, body: 'notes', name: tag });
-const setup = (env = {}) => { hits.length = 0; reply = { status: 200, body: release('v9.9.9') }; return freshRuntime({ UPDATE_CHECK: 'on', UPDATE_URL, ECAMPUS_URL: mock.url, ...env }); };
+const setup = (env = {}) => { hits.length = 0; notesHits.length = 0; reply = { status: 200, body: release('v9.9.9') }; notesReply = { status: 404, body: '' }; return freshRuntime({ UPDATE_CHECK: 'on', UPDATE_URL, UPDATE_NOTES_URL, ECAMPUS_URL: mock.url, ...env }); };
 const DAY = 86400;
 
 test('VERSION est celle de package.json', () => {
@@ -177,8 +185,9 @@ const defaults = () => { const rt = freshRuntime({}); rt.env.UPDATE_CHECK = unde
 test('par défaut (variable absente), le contrôle lit la redirection de github.com/…/releases/latest, sans la suivre', async () => {
   defaults();
   const seen = await withFetch(redirectTo(`${OFFICIAL}/releases/tag/v9.9.9`), () => checkUpdate(1));
-  assert.equal(seen.length, 1);
+  assert.equal(seen.length, 2, 'la release, puis ses notes');
   assert.equal(seen[0].url, `${OFFICIAL}/releases/latest`);
+  assert.equal(seen[1].url, 'https://raw.githubusercontent.com/SphyserX/ecampus-open/v9.9.9/CHANGELOG.md', 'notes lues au tag exact de la release');
   assert.equal(seen[0].init.redirect, 'manual');
   assert.equal(seen[0].init.headers['user-agent'], 'ecampus-open');
   assert.deepEqual(updateInfo(), { current: VERSION, latest: '9.9.9', url: `${OFFICIAL}/releases/tag/v9.9.9` });
@@ -368,4 +377,45 @@ test('l\'annonce suit « latest » : une release publiée par erreur puis retir�
   reply.body = release('v1.9.5'); // 9.0.0 supprimée : GitHub désigne maintenant 1.9.5
   await checkUpdate(1 + DAY);
   assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-6)], ['1.9.5', 'v1.9.5']);
+});
+
+test('notes de version : la section de la version disponible est jointe à updateInfo', async () => {
+  setup();
+  notesReply = { status: 200, body: '# Journal\n\n## 9.9.9\n\n- Nouveau truc.\n\n## 1.0.0\n- Vieux.\n' };
+  await checkUpdate(1);
+  assert.deepEqual(notesHits, ['/raw/v9.9.9/CHANGELOG.md']);
+  assert.equal(updateInfo().notes, '- Nouveau truc.');
+  setMeta('update_checked', '0');
+  await checkUpdate(1 + DAY);
+  assert.equal(notesHits.length, 1, 'notes déjà connues pour cette version : pas relues');
+});
+
+test('notes de version : absentes, illisibles ou sans section : le bandeau reste, sans notes', async () => {
+  for (const r of [{ status: 404, body: '' }, { status: 500, body: 'x' }, { status: 200, body: '## 1.0.0\n- autre' }]) {
+    setup();
+    notesReply = r;
+    await checkUpdate(1);
+    assert.equal(updateInfo().latest, '9.9.9');
+    assert.equal(updateInfo().notes, undefined, JSON.stringify(r));
+  }
+});
+
+test('notes de version : jamais lues quand l\'installation est à jour', async () => {
+  setup();
+  reply.body = release(`v${VERSION}`);
+  notesReply = { status: 200, body: `## ${VERSION}\n- x` };
+  await checkUpdate(1);
+  assert.equal(notesHits.length, 0);
+});
+
+test('notes de version : celles d\'une version précédente ne sont pas montrées pour la nouvelle', async () => {
+  setup();
+  notesReply = { status: 200, body: '## 9.9.9\n- neuf-neuf' };
+  await checkUpdate(1);
+  reply.body = release('v9.9.10');
+  notesReply = { status: 404, body: '' };
+  setMeta('update_checked', '0');
+  await checkUpdate(1 + DAY);
+  assert.equal(updateInfo().latest, '9.9.10');
+  assert.equal(updateInfo().notes, undefined);
 });

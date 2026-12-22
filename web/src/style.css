@@ -108,6 +108,22 @@ a.evrow:active { background: var(--raise); }
 .banner.update span { flex: 1 1 100%; }
 .banner.update a { color: var(--ac); font-weight: 600; text-decoration: underline; min-height: 44px; display: inline-flex; align-items: center; }
 .banner.update .iconbtn { margin-left: auto; }
+.banner.update .btn.pri { min-height: 44px; }
+.banner.update { position: relative; padding-right: 52px; }
+.banner.update .iconbtn { position: absolute; top: 2px; right: 2px; margin: 0; }
+.banner.update code, .update-cmd code { white-space: nowrap; }
+.banner.update .linkbtn { background: none; border: 0; padding: 0; color: var(--ac); font: inherit; font-weight: 600; text-decoration: underline; min-height: 44px; cursor: pointer; }
+.banner.update .update-notes, .banner.update .update-cmd, .banner.update .update-err { flex: 1 1 100%; }
+.banner.update .update-err { color: var(--late); }
+.notes-view h3 { font-size: 15px; margin: 12px 0 4px; }
+.notes-view ul { margin: 4px 0; padding-left: 20px; list-style: disc; }
+.sheet-body .notes-view ul { display: block; list-style: disc; padding-left: 20px; margin: 4px 0 8px; }
+.notes-view li { margin: 4px 0; }
+.notes-view p { margin: 6px 0; }
+.notes-view a { color: var(--ac); }
+ol.steps { margin: 8px 0 12px; padding-left: 22px; }
+ol.steps li { margin: 6px 0; }
+ol.steps a { color: var(--ac); }
 .banner.message { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-right: 4px; }
 .banner.message .txt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .banner.message .txt span { white-space: pre-line; }
