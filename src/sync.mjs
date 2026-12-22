@@ -10,6 +10,7 @@ import { groupTokens, isMine } from './groups.mjs';
 import { runNotifications, notifyTokenExpired, clearTokenAlert } from './notify.mjs';
 import { renewEnabled, renewToken } from './renew.mjs';
 import { checkUpdate } from './update.mjs';
+import { checkBroadcast } from './broadcast.mjs';
 
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
@@ -316,7 +317,10 @@ export async function tick(opts = {}) {
     return r;
   } finally {
     // Pas sur une tranche qui a épuisé son budget d'appels : le plafond d'appels sortants d'une invocation Worker est proche.
-    if (!r || r.done) await checkUpdate().catch(() => {});
+    if (!r || r.done) {
+      await checkUpdate().catch(() => {});
+      await checkBroadcast().catch(() => {});
+    }
   }
 }
 

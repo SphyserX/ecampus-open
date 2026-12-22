@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
   import UpdateBanner from './UpdateBanner.svelte';
+  import MessagesBanner from './MessagesBanner.svelte';
   import { app, ui, startSync } from './store.svelte.js';
   import { route, go } from './nav.svelte.js';
   import { pull } from './pull.js';
@@ -69,6 +70,7 @@
   {#if app.offline}<p class="banner">Serveur injoignable : données du dernier chargement.</p>{/if}
   {#if app.data?.sync.error}<p class="banner err">{tokenExpired ? 'Le token eCampus a expiré : les données ne se mettent plus à jour. Relance get-token.mjs, puis deploy.sh --env.' : `Synchronisation en échec : ${app.data.sync.error}`}</p>{/if}
   <UpdateBanner />
+  <MessagesBanner />
 
   {#if app.loading}
     {#each [0, 1, 2, 3, 4] as i}<div class="skrow"><div class="sk"></div><div class="sk"></div></div>{/each}

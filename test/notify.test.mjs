@@ -125,7 +125,7 @@ test('réglages : valeurs par défaut, validation, enregistrement', () => {
   assert.throws(() => n.setPrefs({ assign: ['abc'] }), /invalide/);
   assert.throws(() => n.setPrefs({ exam: ['90d'] }), /invalide/);
   const p = n.setPrefs({ assign: ['1d', '1d', '6h'], exam: ['7d', '1d'], ann: false });
-  assert.deepEqual(p, { assign: ['1d', '6h'], exam: ['7d', '1d'], news: true, ann: false });
+  assert.deepEqual(p, { assign: ['1d', '6h'], exam: ['7d', '1d'], news: true, ann: false, msg: true });
   assert.deepEqual(n.getPrefs(), p);
 });
 

@@ -46,16 +46,22 @@ const pushServer = createServer((req, res) => {
   req.on('end', () => { pushes.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); });
 }).listen(PUSH_PORT, '127.0.0.1');
 
-// Faux GitHub : une release plus récente que celle de package.json, et un compteur de requêtes.
+// Faux GitHub : une release plus récente que celle de package.json, le fichier de messages du projet, et des compteurs.
 const GH_PORT = 8796;
 const ghHits = [];
+const msgHits = [];
+const MESSAGE = { id: 'e2e-sondage', title: 'Ton avis', body: 'Deux minutes.', link: 'https://forms.example/e2e', linkLabel: 'Répondre' };
 createServer((req, res) => {
-  ghHits.push(req.headers['user-agent']);
   res.writeHead(200, { 'content-type': 'application/json' });
+  if (req.url === '/announcements.json') {
+    msgHits.push(req.headers['user-agent']);
+    return res.end(JSON.stringify({ messages: [MESSAGE, { id: 'invalide', title: 'x', link: 'javascript:alert(1)' }] }));
+  }
+  ghHits.push(req.headers['user-agent']);
   res.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' }));
 }).listen(GH_PORT, '127.0.0.1');
 
-writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nUPDATE_URL=http://127.0.0.1:${GH_PORT}/releases/latest\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
+writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nUPDATE_URL=http://127.0.0.1:${GH_PORT}/releases/latest\nBROADCAST_URL=http://127.0.0.1:${GH_PORT}/announcements.json\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
 spawnLogged('node', ['scripts/mock-moodle.mjs'], { env: { ...process.env, MOCK_PORT: '8798', MOCK_COURSES: '15', MOCK_ASSIGN: '3' } });
 const wr = spawnLogged('npx', ['wrangler', 'dev', '--port', '8797', '--test-scheduled', '--persist-to', join(tmp, 'state'), '--env-file', join(tmp, '.dev.vars')]);
 
@@ -244,6 +250,14 @@ try {
     assert.equal(ov.version, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version);
     assert.deepEqual(ov.update, { current: ov.version, latest: '99.0.0', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' });
     assert.deepEqual(ghHits, ['ecampus-open'], 'un seul appel, avec le User-Agent générique');
+  });
+
+  await step('messages du projet : lus par le Durable Object, entrée invalide écartée, masquage enregistré', async () => {
+    const ov = await until(async () => { const o = await (await api('/api/overview')).json(); return o.messages?.length ? o : null; }, 20000, 'message lu par le Durable Object');
+    assert.deepEqual(ov.messages, [MESSAGE]);
+    assert.deepEqual(msgHits, ['ecampus-open'], 'un seul appel, avec le User-Agent générique');
+    assert.equal((await api('/api/messages/e2e-sondage/dismiss', { method: 'POST' })).status, 200);
+    assert.deepEqual((await (await api('/api/overview')).json()).messages, []);
   });
 
   await step('verrou : cinq échecs d’un inconnu bloquent les inconnus, pas l’appareil connu', async () => {

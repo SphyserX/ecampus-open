@@ -101,6 +101,7 @@ export function getPrefs() {
     exam: tokens(saved.exam, ['2d']),
     news: saved.news !== false,
     ann: saved.ann !== false,
+    msg: saved.msg !== false,
   };
 }
 export function setPrefs(p) {
@@ -115,6 +116,7 @@ export function setPrefs(p) {
   const next = {
     assign: norm(p.assign, 'assign'), exam: norm(p.exam, 'exam'),
     news: typeof p.news === 'boolean' ? p.news : cur.news, ann: typeof p.ann === 'boolean' ? p.ann : cur.ann,
+    msg: typeof p.msg === 'boolean' ? p.msg : cur.msg,
   };
   setMeta('notif_prefs', JSON.stringify(next));
   return next;
