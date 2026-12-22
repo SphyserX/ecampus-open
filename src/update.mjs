@@ -1,4 +1,5 @@
-// Savoir si une version plus récente est publiée : une requête par jour vers l'API des releases GitHub.
+// Savoir si une version plus récente est publiée : une requête par jour vers github.com/<dépôt>/releases/latest,
+// dont la redirection donne l'étiquette (UPDATE_URL : une adresse qui répond comme l'API des releases).
 // Rien de l'utilisateur n'est envoyé (ni cookie, ni identifiant) ; un échec ne gêne jamais l'appli.
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
@@ -35,39 +36,65 @@ export async function checkUpdate(now = nowSec()) {
   try { await runCheck(now); } finally { checking = false; }
 }
 
+const HEADERS = { 'user-agent': 'ecampus-open' };
+const rateLimited = (status) => status === 403 || status === 429;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// github.com/<dépôt>/releases/latest redirige vers …/releases/tag/<étiquette>, ou vers …/releases sans release publiée.
+// Pas de quota par adresse IP comme sur api.github.com, où les adresses de sortie partagées des Workers l'épuisent.
+async function fromRedirect() {
+  const base = `https://github.com/${REPO}/releases`;
+  const res = await fetch(`${base}/latest`, { redirect: 'manual', headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  await res.body?.cancel();
+  if (res.status === 404) return { none: true };
+  if (rateLimited(res.status)) return { limited: res.status };
+  const location = res.headers.get('location');
+  if (res.status < 300 || res.status > 399 || !location) throw new Error(`GitHub ${res.status}`);
+  if (location === base) return { none: true };
+  const m = location.match(new RegExp(`^${escapeRe(base)}/tag/([^/?#]+)$`));
+  if (!m) throw new Error('redirection inattendue');
+  return { tag: decodeURIComponent(m[1]), url: location };
+}
+
+async function fromApi(url) {
+  const res = await fetch(url, { headers: { accept: 'application/vnd.github+json', ...HEADERS }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.status === 404) {
+    console.warn(`mise à jour : ${url} répond 404 (adresse fausse, ou aucune release publiée)`);
+    return { none: true };
+  }
+  if (rateLimited(res.status)) return { limited: res.status };
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  const j = await res.json();
+  return { tag: j?.tag_name, url: j?.html_url };
+}
+
 async function runCheck(now) {
   if (!enabled()) return;
   const last = getMeta('update_checked');
   if (last !== null && Number(last) <= now && now - Number(last) < DAY) return; // une date future (horloge déréglée) ne bloque pas
   try {
-    const res = await fetch(rt.env.UPDATE_URL || `https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'ecampus-open' },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (res.status === 404) { // aucune release publiée
-      if (rt.env.UPDATE_URL) console.warn(`mise à jour : ${rt.env.UPDATE_URL} répond 404 (adresse fausse, ou aucune release publiée)`);
+    const r = rt.env.UPDATE_URL ? await fromApi(rt.env.UPDATE_URL) : await fromRedirect();
+    if (r.none) { // aucune release publiée
       setMeta('update_latest', '');
       setMeta('update_url', '');
       setMeta('update_checked', now);
       return;
     }
-    if (res.status === 403 || res.status === 429) { // limite de débit de l'API sans authentification : réessayer chaque heure ne servirait à rien
-      console.warn(`mise à jour : GitHub répond ${res.status} (limite de débit), nouvel essai dans 24 h`);
+    if (r.limited) { // quota par adresse IP, partagée sur un Worker : l'essai suivant sort souvent par une autre adresse
+      console.warn(`mise à jour : GitHub répond ${r.limited} (limite de débit), nouvel essai dans une heure`);
+      setMeta('update_checked', now - DAY + RETRY);
+      return;
+    }
+    const v = parseTag(r.tag);
+    if (typeof r.tag === 'string' && !v) { // étiquette qui n'est pas une version (préversion, nom libre) : on garde ce qui était annoncé
+      console.warn(`mise à jour : étiquette ${JSON.stringify(r.tag.slice(0, 40))} ignorée (seules les étiquettes vX.Y.Z sont annoncées)`);
       setMeta('update_checked', now);
       return;
     }
-    if (!res.ok) throw new Error(`GitHub ${res.status}`);
-    const j = await res.json();
-    const v = parseTag(j?.tag_name);
-    if (typeof j?.tag_name === 'string' && !v) { // étiquette qui n'est pas une version (préversion, nom libre) : on garde ce qui était annoncé
-      console.warn(`mise à jour : étiquette ${JSON.stringify(j.tag_name.slice(0, 40))} ignorée (seules les étiquettes vX.Y.Z sont annoncées)`);
-      setMeta('update_checked', now);
-      return;
-    }
-    if (!v || typeof j.html_url !== 'string' || j.html_url.length > 300 || !RELEASE_URL.test(j.html_url)) throw new Error('réponse inattendue');
+    if (!v || typeof r.url !== 'string' || r.url.length > 300 || !RELEASE_URL.test(r.url)) throw new Error('réponse inattendue');
     // GitHub désigne « latest » : l'annonce suit cette release, qui est la dernière créée (publier dans l'ordre croissant).
     setMeta('update_latest', v.join('.'));
-    setMeta('update_url', j.html_url);
+    setMeta('update_url', r.url);
     setMeta('update_checked', now);
   } catch (e) {
     console.warn(`mise à jour : contrôle échoué (${String(e?.message ?? e).slice(0, 80)}), nouvel essai dans une heure`);
