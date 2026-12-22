@@ -4,6 +4,7 @@
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { VERSION, REPO } from './version.mjs';
+import { notesFor } from './changelog.mjs';
 
 const DAY = 86400;
 const RETRY = 3600; // après un échec, nouvel essai dans l'heure
@@ -96,16 +97,35 @@ async function runCheck(now) {
     setMeta('update_latest', v.join('.'));
     setMeta('update_url', r.url);
     setMeta('update_checked', now);
+    if (isNewer(v.join('.'), VERSION)) await fetchNotes(v.join('.'), r.url);
   } catch (e) {
     console.warn(`mise à jour : contrôle échoué (${String(e?.message ?? e).slice(0, 80)}), nouvel essai dans une heure`);
     setMeta('update_checked', now - DAY + RETRY);
   }
 }
 
-// { current, latest, url } quand une version plus récente que la nôtre est publiée, sinon null.
+// Notes de la version disponible : section de CHANGELOG.md au tag exact de la release. Un échec laisse le bandeau sans notes.
+async function fetchNotes(version, releaseUrl) {
+  if (getMeta('update_notes_for') === version) return;
+  const repo = releaseUrl.match(/^https:\/\/github\.com\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)\//)?.[1];
+  const url = rt.env.UPDATE_NOTES_URL ? rt.env.UPDATE_NOTES_URL.replaceAll('{version}', version) : repo && `https://raw.githubusercontent.com/${repo}/v${version}/CHANGELOG.md`;
+  if (!url) return;
+  try {
+    const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) { await res.body?.cancel(); return; }
+    const notes = notesFor((await res.text()).slice(0, 200000), version);
+    if (!notes) return;
+    setMeta('update_notes', notes);
+    setMeta('update_notes_for', version);
+  } catch { /* notes facultatives */ }
+}
+
+// { current, latest, url, notes? } quand une version plus récente que la nôtre est publiée, sinon null.
 export function updateInfo() {
   if (!enabled()) return null;
   const latest = getMeta('update_latest');
   const url = getMeta('update_url');
-  return latest && url && isNewer(latest, VERSION) ? { current: VERSION, latest, url } : null;
+  if (!(latest && url && isNewer(latest, VERSION))) return null;
+  const notes = getMeta('update_notes_for') === latest ? getMeta('update_notes') : null;
+  return notes ? { current: VERSION, latest, url, notes } : { current: VERSION, latest, url };
 }

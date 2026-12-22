@@ -16,6 +16,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Paquet de mise à jour en un clic
+        run: node scripts/release.mjs --bundle /tmp/ecampus-worker.json
 
   docker:
     runs-on: ubuntu-latest

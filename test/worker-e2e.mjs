@@ -1,6 +1,7 @@
 // Test de bout en bout du Worker : workerd local (wrangler dev) + faux eCampus + faux service push.
 // Lancer : npm run test:worker
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,7 +52,17 @@ const GH_PORT = 8796;
 const ghHits = [];
 const msgHits = [];
 const MESSAGE = { id: 'e2e-sondage', title: 'Ton avis', body: 'Deux minutes.', link: 'https://forms.example/e2e', linkLabel: 'Répondre' };
+const E2E_BUNDLE = {
+  format: 1, version: '99.0.0', main_module: 'index.js',
+  modules: [{ name: 'index.js', type: 'application/javascript+module', text: 'export default { fetch() { return new Response("99"); } };' }],
+  compatibility_date: '2026-12-01', compatibility_flags: ['nodejs_compat'],
+  durable_objects: [{ name: 'ECAMPUS', class_name: 'EcampusDO' }], migrations: [{ tag: 'v1', new_sqlite_classes: ['EcampusDO'] }],
+  assets_config: { not_found_handling: 'single-page-application', run_worker_first: ['/api/*'] },
+  assets: [{ path: '/index.html', type: 'text/html', b64: Buffer.from('<!doctype html>99').toString('base64') }, { path: '/a.png', type: 'image/png', b64: Buffer.from([137, 80, 78, 71, 0, 255]).toString('base64') }],
+};
 createServer((req, res) => {
+  if (req.url === '/notes/v99.0.0/CHANGELOG.md') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('## 99.0.0\n- Note de l’e2e.\n'); }
+  if (req.url === '/download/99.0.0.json') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end(JSON.stringify(E2E_BUNDLE)); }
   res.writeHead(200, { 'content-type': 'application/json' });
   if (req.url === '/announcements.json') {
     msgHits.push(req.headers['user-agent']);
@@ -61,7 +72,44 @@ createServer((req, res) => {
   res.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' }));
 }).listen(GH_PORT, '127.0.0.1');
 
-writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nUPDATE_URL=http://127.0.0.1:${GH_PORT}/releases/latest\nBROADCAST_URL=http://127.0.0.1:${GH_PORT}/announcements.json\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
+// Faux Cloudflare : session d'envoi, lots de fichiers (empreintes recalculées), script ; garde ce qui est déployé.
+const CF_PORT = 8795;
+const cfLog = [];
+let cfDeployed = null;
+createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const body = Buffer.concat(chunks);
+  const p = new URL(req.url, 'http://x').pathname.replace(/^\/client\/v4/, '');
+  cfLog.push(`${req.method} ${p}`);
+  const reply = (status, result) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ success: status < 400, errors: status < 400 ? [] : [{ code: 1, message: 'refusé' }], result })); };
+  const form = () => new Request('http://x', { method: 'POST', headers: { 'content-type': req.headers['content-type'] }, body }).formData();
+  if (p === '/accounts/acc1/workers/assets/upload') {
+    if (req.headers.authorization !== 'Bearer jwt-envoi') return reply(401, null);
+    for (const [hash, file] of (await form()).entries()) {
+      const b64 = await file.text();
+      const a = E2E_BUNDLE.assets.find((x) => x.b64 === b64);
+      const ext = a?.path.match(/\.([^./]+)$/)?.[1] ?? '';
+      if (!a || createHash('sha256').update(b64 + ext).digest('hex').slice(0, 32) !== hash) return reply(400, null);
+    }
+    return reply(201, { jwt: 'jwt-final' });
+  }
+  if (req.headers.authorization !== 'Bearer cf-token-e2e') return reply(403, null);
+  if (req.method === 'GET' && p === '/accounts/acc1/workers/scripts') return reply(200, [{ id: 'ecampus', migration_tag: 'v1' }]);
+  if (req.method === 'POST' && p === '/accounts/acc1/workers/scripts/ecampus/assets-upload-session') {
+    const m = JSON.parse(body).manifest;
+    return reply(200, { jwt: 'jwt-envoi', buckets: [Object.values(m).map((v) => v.hash)] });
+  }
+  if (req.method === 'PUT' && p === '/accounts/acc1/workers/scripts/ecampus') {
+    const f = await form();
+    const metadata = JSON.parse(await f.get('metadata').text());
+    cfDeployed = { metadata, module: await f.get(metadata.main_module).text() };
+    return reply(200, { id: 'ecampus' });
+  }
+  reply(404, null);
+}).listen(CF_PORT, '127.0.0.1');
+
+writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nUPDATE_URL=http://127.0.0.1:${GH_PORT}/releases/latest\nBROADCAST_URL=http://127.0.0.1:${GH_PORT}/announcements.json\nUPDATE_NOTES_URL=http://127.0.0.1:${GH_PORT}/notes/v{version}/CHANGELOG.md\nUPDATE_DOWNLOAD_URL=http://127.0.0.1:${GH_PORT}/download/{version}.json\nCF_API_URL=http://127.0.0.1:${CF_PORT}/client/v4\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
 spawnLogged('node', ['scripts/mock-moodle.mjs'], { env: { ...process.env, MOCK_PORT: '8798', MOCK_COURSES: '15', MOCK_ASSIGN: '3' } });
 const wr = spawnLogged('npx', ['wrangler', 'dev', '--port', '8797', '--test-scheduled', '--persist-to', join(tmp, 'state'), '--env-file', join(tmp, '.dev.vars')]);
 
@@ -248,8 +296,26 @@ try {
     await fetch(`${WORKER}/cdn-cgi/handler/scheduled?cron=*/5+*+*+*+*`);
     const ov = await until(async () => { const o = await (await api('/api/overview')).json(); return o.update ? o : null; }, 20000, 'release détectée par le Durable Object');
     assert.equal(ov.version, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version);
-    assert.deepEqual(ov.update, { current: ov.version, latest: '99.0.0', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0' });
+    assert.deepEqual(ov.update, { current: ov.version, latest: '99.0.0', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v99.0.0', notes: '- Note de l’e2e.' });
     assert.deepEqual(ghHits, ['ecampus-open'], 'un seul appel, avec le User-Agent générique');
+  });
+
+  await step('notes de version et mise à jour en un clic sous workerd : token vérifié, fichiers puis script envoyés', async () => {
+    const ov = await (await api('/api/overview')).json();
+    assert.equal(ov.update.notes, '- Note de l’e2e.');
+    assert.deepEqual(ov.selfUpdate, { available: true, configured: false, script: null });
+    const bad = await jpost('/api/selfupdate/token', { token: 'mauvais', account: 'acc1', script: 'ecampus' }, 'PUT');
+    assert.equal(bad.status, 400);
+    const ok = await jpost('/api/selfupdate/token', { token: 'cf-token-e2e', account: 'acc1', script: 'ecampus' }, 'PUT');
+    assert.equal(ok.status, 200);
+    assert.ok(!(await ok.text()).includes('cf-token-e2e'), 'token jamais renvoyé');
+    const r = await jpost('/api/selfupdate/apply', {});
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.deepEqual(await r.json(), { ok: true, from: ov.version, to: '99.0.0' });
+    assert.deepEqual(cfLog.filter((l) => !l.startsWith('GET')), ['POST /accounts/acc1/workers/scripts/ecampus/assets-upload-session', 'POST /accounts/acc1/workers/assets/upload', 'PUT /accounts/acc1/workers/scripts/ecampus']);
+    assert.equal(cfDeployed.metadata.assets.jwt, 'jwt-final');
+    assert.deepEqual(cfDeployed.metadata.keep_bindings.sort(), ['json', 'plain_text', 'secret_key', 'secret_text']);
+    assert.match(cfDeployed.module, /Response\("99"\)/);
   });
 
   await step('messages du projet : lus par le Durable Object, entrée invalide écartée, masquage enregistré', async () => {

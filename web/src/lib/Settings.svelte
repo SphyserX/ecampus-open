@@ -95,6 +95,16 @@
     <span class="lb">Notes<span class="hint" class:on={app.data?.setup?.scodoc}>{app.data?.setup?.scodoc ? 'Bulletin activé' : 'Désactivées (facultatif)'}</span></span>
     <button class="btn" onclick={() => { onclose?.(); ui.notes = true; }}>{app.data?.setup?.scodoc ? 'Gérer' : 'Activer'}</button>
   </div>
+  {#if app.data?.selfUpdate?.available}
+    <div class="setrow">
+      <span class="lb">Mise à jour en un clic<span class="hint" class:on={app.data.selfUpdate.configured}>{app.data.selfUpdate.configured ? `Activée · Worker ${app.data.selfUpdate.script}` : 'Désactivée : token Cloudflare à donner une fois'}</span></span>
+      <button class="btn" onclick={() => { onclose?.(); ui.selfupdate = true; }}>{app.data.selfUpdate.configured ? 'Gérer' : 'Activer'}</button>
+    </div>
+  {/if}
+  <div class="setrow">
+    <span class="lb">Notes de version<span class="hint">Nouveautés de la version installée</span></span>
+    <button class="btn" onclick={() => { onclose?.(); ui.whatsnew = true; }}>Voir</button>
+  </div>
   {#if auth.required}
     <div class="setrow">
       <span class="lb">Session<span class="hint">Efface aussi les copies locales</span></span>

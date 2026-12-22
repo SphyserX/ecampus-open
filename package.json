@@ -1,6 +1,6 @@
 {
   "name": "ecampus-open",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Tableau de bord des rendus pour eCampus (Moodle) : Cloudflare Workers, Docker ou Node",
   "license": "MIT",
   "private": true,
@@ -13,6 +13,7 @@
     "start": "node node/index.mjs",
     "dev:worker": "vite build && wrangler dev",
     "deploy": "node scripts/wrangler.mjs deploy",
+    "release": "node scripts/release.mjs",
     "setup": "node scripts/setup.mjs",
     "password": "node scripts/wrangler.mjs secret put APP_PASSWORD",
     "token": "node scripts/get-token.mjs",

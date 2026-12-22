@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
-  import { app } from './store.svelte.js';
+  import NotesView from './NotesView.svelte';
+  import { app, ui } from './store.svelte.js';
 
   // Une version écartée ne revient pas ; une version encore plus récente réaffiche le bandeau.
   const KEY = 'update-dismissed';
@@ -13,19 +14,65 @@
     return () => removeEventListener('storage', on);
   });
   const u = $derived(app.data?.update ?? null);
+  const su = $derived(app.data?.selfUpdate ?? { available: false, configured: false });
   const repo = $derived(u?.url.match(/^https:\/\/github\.com\/[^/]+\/[^/]+/)?.[0] ?? null);
-  const show = $derived(!!u && !!repo && dismissed !== u.latest);
+  let phase = $state('idle'); // idle | sending | waiting
+  let error = $state('');
+  let showNotes = $state(false);
+  const show = $derived(!!u && !!repo && (dismissed !== u.latest || phase !== 'idle'));
   function close() {
     dismissed = u.latest;
     try { localStorage.setItem(KEY, u.latest); } catch { /* stockage refusé : le bandeau reviendra */ }
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Le Worker redémarre sur le nouveau code : la réponse peut se perdre. On attend que l'appli annonce la nouvelle version.
+  async function waitFor(version) {
+    for (let i = 0; i < 40; i++) {
+      await sleep(3000);
+      try {
+        const r = await fetch('/api/overview', { cache: 'no-store' });
+        if (r.ok && (await r.json()).version === version) return true;
+      } catch { /* redémarrage en cours */ }
+    }
+    return false;
+  }
+  async function install() {
+    if (phase !== 'idle') return;
+    const target = u.latest;
+    phase = 'sending'; error = '';
+    try {
+      const r = await fetch('/api/selfupdate/apply', { method: 'POST' });
+      if (r.status === 400 || r.status === 401) {
+        error = (await r.json().catch(() => ({}))).error ?? `Échec (${r.status})`;
+        phase = 'idle';
+        return;
+      }
+    } catch { /* coupure pendant le redéploiement : on vérifie plus bas */ }
+    phase = 'waiting';
+    if (await waitFor(target)) { location.reload(); return; }
+    phase = 'idle';
+    error = 'La nouvelle version ne répond pas encore. Recharge la page dans une minute. Si l\'appli ne démarre plus : tableau de bord Cloudflare, ton Worker, « Deployments », « Rollback ».';
   }
 </script>
 
 {#if show}
   <div class="banner info update" role="status">
     <span>La version <b>{u.latest}</b> est disponible (tu as la {u.current}).</span>
-    <a href={u.url} target="_blank" rel="noopener noreferrer">Nouveautés</a>
-    <a href="{repo}#mettre-à-jour-sauvegarder-désinstaller" target="_blank" rel="noopener noreferrer">Comment mettre à jour</a>
-    <button class="iconbtn" aria-label="Masquer cette mise à jour" onclick={close}><Icon name="x" /></button>
+    {#if u.notes}
+      <button class="linkbtn" aria-expanded={showNotes} onclick={() => (showNotes = !showNotes)}>Nouveautés</button>
+    {:else}
+      <a href={u.url} target="_blank" rel="noopener noreferrer">Nouveautés</a>
+    {/if}
+    {#if su.available && su.configured}
+      <button class="btn pri" disabled={phase !== 'idle'} onclick={install}>{phase === 'sending' ? 'Envoi…' : phase === 'waiting' ? 'Redémarrage…' : 'Mettre à jour'}</button>
+    {:else if su.available}
+      <button class="linkbtn" onclick={() => (ui.selfupdate = true)}>Mettre à jour en un clic</button>
+    {:else}
+      <a href="{repo}#mettre-à-jour-sauvegarder-désinstaller" target="_blank" rel="noopener noreferrer">Comment mettre à jour</a>
+    {/if}
+    {#if phase === 'idle'}<button class="iconbtn" aria-label="Masquer cette mise à jour" onclick={close}><Icon name="x" /></button>{/if}
+    {#if showNotes && u.notes}<div class="update-notes"><NotesView text={u.notes} /></div>{/if}
+    {#if !su.available}<span class="update-cmd">Docker : <code>git pull</code> puis <code>docker compose up -d --build</code></span>{/if}
+    {#if error}<span class="update-err" role="alert">{error}</span>{/if}
   </div>
 {/if}

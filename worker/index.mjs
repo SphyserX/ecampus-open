@@ -18,7 +18,7 @@ export class EcampusDO extends DurableObject {
     ensureSchema(this.db);
     this.env = Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string'));
     initRuntime({
-      env: this.env, db: this.db, requireAuth: true, fetchExtra: null,
+      env: this.env, db: this.db, requireAuth: true, fetchExtra: null, platform: 'worker',
       // Posé par Cloudflare, qui remplace toute valeur envoyée par le client.
       clientIp: (c) => c.req.header('cf-connecting-ip') || null,
       kick: () => { ctx.storage.setAlarm(Date.now() + 100); },

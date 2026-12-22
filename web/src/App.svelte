@@ -14,6 +14,8 @@
   import IcalSheet from './lib/IcalSheet.svelte';
   import NotesSheet from './lib/NotesSheet.svelte';
   import RenewSheet from './lib/RenewSheet.svelte';
+  import SelfUpdateSheet from './lib/SelfUpdateSheet.svelte';
+  import WhatsNew from './lib/WhatsNew.svelte';
   import { auth, checkAuth } from './lib/auth.svelte.js';
   import { app, loadOverview, startSync, ui } from './lib/store.svelte.js';
   import { initPush } from './lib/push.svelte.js';
@@ -91,6 +93,8 @@
 <IcalSheet />
 <NotesSheet />
 <RenewSheet />
+<SelfUpdateSheet />
+<WhatsNew />
 {:else if auth.phase !== 'loading'}
   <Login />
 {/if}
