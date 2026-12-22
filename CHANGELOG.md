@@ -2,6 +2,12 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.4.1
+
+### Nouveautés
+- **Activer la mise à jour en un clic devient rapide.** Le bouton « Créer le token chez Cloudflare » ouvre le formulaire déjà rempli (seule permission : Workers Scripts, Edit) : il reste à valider et à coller le token. Après une mise à jour, « Quoi de neuf » propose de l'activer.
+- **`npm run setup` propose de l'activer.** L'assistant ouvre le même formulaire, vérifie le token que tu colles (il doit pouvoir modifier ton Worker) et l'enregistre comme secret du Worker : rien à faire dans l'appli.
+
 ## 1.4.0
 
 ### Nouveautés

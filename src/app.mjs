@@ -399,7 +399,7 @@ export function createApp() {
     const b = await body(c);
     try { return c.json(await setUpdateToken({ token: b.token, account: b.account, script: b.script, host: c.req.header('x-forwarded-host') || new URL(c.req.url).host })); } catch (e) { return err(c, 400, e.message); }
   });
-  app.delete('/api/selfupdate/token', (c) => c.json(clearUpdateToken()));
+  app.delete('/api/selfupdate/token', (c) => { try { return c.json(clearUpdateToken()); } catch (e) { return err(c, 400, e.message); } });
   app.post('/api/selfupdate/apply', async (c) => {
     try { return c.json(await applyUpdate()); } catch (e) { return err(c, 400, e.message); }
   });

@@ -135,10 +135,10 @@ test('scriptFromHost : nom du Worker tiré de l\'adresse workers.dev, sinon null
 test('enregistrer le token : compte et Worker trouvés, token chiffré, jamais renvoyé', async () => {
   setup();
   const st = await su.setUpdateToken({ token: cf.token, host: HOST });
-  assert.deepEqual(st, { available: true, configured: true, script: 'ecampus' });
+  assert.deepEqual(st, { available: true, configured: true, script: 'ecampus', source: 'app' });
   assert.ok(!JSON.stringify(st).includes(cf.token));
   assert.ok(!getMeta('selfupdate_token').includes(cf.token), 'chiffré en base');
-  assert.deepEqual(su.updateStatus(), { available: true, configured: true, script: 'ecampus' });
+  assert.deepEqual(su.updateStatus(), { available: true, configured: true, script: 'ecampus', source: 'app' });
 });
 
 test('enregistrer le token : refusé si Cloudflare le refuse, si le Worker est introuvable, ou si plusieurs comptes sans précision', async () => {
@@ -161,7 +161,7 @@ test('enregistrer le token : refusé si Cloudflare le refuse, si le Worker est i
 
 test('hors Cloudflare (Docker, Node) : indisponible, rien n\'est appelé', async () => {
   setup({ platform: 'node' });
-  assert.deepEqual(su.updateStatus(), { available: false, configured: false, script: null });
+  assert.deepEqual(su.updateStatus(), { available: false, configured: false, script: null, source: null });
   await assert.rejects(su.setUpdateToken({ token: cf.token, host: HOST }), /Cloudflare/);
   await assert.rejects(su.applyUpdate(), /Cloudflare/);
   assert.deepEqual(cf.calls, []);
@@ -255,7 +255,7 @@ test('routes : état, token, mise à jour, derrière le mot de passe ; le token 
   const login = await app.request('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'un-mot-de-passe-de-test' }) });
   const cookie = login.headers.getSetCookie().map((x) => x.split(';')[0]).join('; ');
   const call = (path, method = 'GET', body) => app.request(`https://${HOST}${path}`, { method, headers: { cookie, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  assert.deepEqual(await (await call('/api/selfupdate')).json(), { available: true, configured: false, script: null });
+  assert.deepEqual(await (await call('/api/selfupdate')).json(), { available: true, configured: false, script: null, source: null });
   const bad = await call('/api/selfupdate/token', 'PUT', { token: 'mauvais' });
   assert.equal(bad.status, 400);
   assert.match((await bad.json()).error, /refuse ce token/);
@@ -264,7 +264,7 @@ test('routes : état, token, mise à jour, derrière le mot de passe ; le token 
   assert.equal(okr.status, 200);
   assert.ok(!okText.includes(cf.token));
   const ov = await (await call('/api/overview')).json();
-  assert.deepEqual(ov.selfUpdate, { available: true, configured: true, script: 'ecampus' });
+  assert.deepEqual(ov.selfUpdate, { available: true, configured: true, script: 'ecampus', source: 'app' });
   const ap = await call('/api/selfupdate/apply', 'POST');
   assert.equal(ap.status, 200);
   assert.deepEqual(await ap.json(), { ok: true, from: VERSION, to: '9.9.9' });
@@ -273,4 +273,46 @@ test('routes : état, token, mise à jour, derrière le mot de passe ; le token 
   setMeta('update_latest', VERSION);
   const no = await call('/api/selfupdate/apply', 'POST');
   assert.equal(no.status, 400);
+});
+
+// Secret CF_UPDATE posé par l'assistant d'installation (npm run setup) : { token, account?, script }.
+test('secret CF_UPDATE de l\'installation : vaut activation, sans rien saisir dans l\'appli', async () => {
+  setup({ env: { CF_UPDATE: JSON.stringify({ token: cf.token, account: 'acc1', script: 'ecampus' }) } });
+  assert.deepEqual(su.updateStatus(), { available: true, configured: true, script: 'ecampus', source: 'install' });
+  const r = await su.applyUpdate();
+  assert.deepEqual(r, { ok: true, from: VERSION, to: '9.9.9' });
+  assert.ok(cf.deployed, 'déployé avec le token du secret');
+});
+
+test('secret CF_UPDATE sans compte : le compte est trouvé par l\'API', async () => {
+  setup({ env: { CF_UPDATE: JSON.stringify({ token: cf.token, script: 'ecampus' }) } });
+  await su.applyUpdate();
+  assert.ok(cf.calls.includes('GET /accounts'));
+  assert.ok(cf.deployed);
+});
+
+test('secret CF_UPDATE illisible ou incomplet : ignoré (non activée)', () => {
+  for (const v of ['pas du json', '{}', JSON.stringify({ token: cf.token }), JSON.stringify({ token: 'a b', script: 'ecampus' }), JSON.stringify({ token: cf.token, script: '../x' })]) {
+    setup({ env: { CF_UPDATE: v } });
+    assert.equal(su.updateStatus().configured, false, v);
+  }
+});
+
+test('un token saisi dans l\'appli prend le pas sur le secret ; le secret ne se retire pas depuis l\'appli', async () => {
+  setup({ env: { CF_UPDATE: JSON.stringify({ token: 'autre-token', account: 'acc1', script: 'ecampus' }) } });
+  assert.throws(() => su.clearUpdateToken(), /wrangler secret delete CF_UPDATE/);
+  await su.setUpdateToken({ token: cf.token, host: HOST });
+  assert.equal(su.updateStatus().source, 'app');
+  await su.applyUpdate();
+  assert.ok(cf.deployed, 'le token de l\'appli (valide) a servi, pas celui du secret');
+  su.clearUpdateToken();
+  assert.equal(su.updateStatus().source, 'install', 'retirer le token de l\'appli laisse celui de l\'installation');
+});
+
+test('lien de création du token : formulaire Cloudflare pré-rempli avec Workers Scripts : Edit seulement', () => {
+  const u = new URL(su.TOKEN_URL);
+  assert.equal(u.origin + u.pathname, 'https://dash.cloudflare.com/profile/api-tokens');
+  assert.deepEqual(JSON.parse(u.searchParams.get('permissionGroupKeys')), [{ key: 'workers_scripts', type: 'edit' }]);
+  assert.equal(u.searchParams.get('accountId'), '*');
+  assert.ok(u.searchParams.get('name'));
 });

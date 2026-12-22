@@ -1,6 +1,6 @@
 {
   "name": "ecampus-open",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Tableau de bord des rendus pour eCampus (Moodle) : Cloudflare Workers, Docker ou Node",
   "license": "MIT",
   "private": true,

@@ -284,3 +284,14 @@ export function normalizeAppUrl(input) {
 // (remplacer un mot de passe) n'agit que sur un oui net ; une question « garder ? » garde sauf non net.
 export const isYes = (a) => /^(o|oui|y|yes)$/i.test(String(a ?? '').trim());
 export const isNo = (a) => /^(n|non|no)$/i.test(String(a ?? '').trim());
+
+// ---------- Mise à jour en un clic ----------
+// Copie de src/tokenlink.mjs (l'assistant ne charge pas le code de l'appli) ; un test vérifie qu'elles sont égales.
+export const TOKEN_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify([{ key: 'workers_scripts', type: 'edit' }]))}&accountId=*&zoneId=all&name=${encodeURIComponent('ecampus mise à jour')}`;
+export const CF_TOKEN_RE = /^[\x21-\x7e]{1,250}$/;
+
+// Secret CF_UPDATE lu par l'appli : { token, account, script }.
+export const updateSecret = ({ token, account, script }) => JSON.stringify(account ? { token, account, script } : { token, script });
+
+// Identifiants de compte (32 caractères hexadécimaux) lus dans la sortie de `wrangler whoami`.
+export const accountIdsFromWhoami = (out) => [...new Set(String(out).match(/\b[0-9a-f]{32}\b/g) ?? [])];

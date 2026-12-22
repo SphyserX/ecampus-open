@@ -124,6 +124,9 @@ a.evrow:active { background: var(--raise); }
 ol.steps { margin: 8px 0 12px; padding-left: 22px; }
 ol.steps li { margin: 6px 0; }
 ol.steps a { color: var(--ac); }
+details.manual { margin: 4px 0 12px; }
+a.btn { text-decoration: none; display: flex; align-items: center; justify-content: center; }
+details.manual summary { min-height: 44px; display: flex; align-items: center; color: var(--ac); cursor: pointer; }
 .banner.message { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-right: 4px; }
 .banner.message .txt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .banner.message .txt span { white-space: pre-line; }
