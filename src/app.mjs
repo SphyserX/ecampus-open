@@ -16,6 +16,7 @@ import { publicKey, getPrefs, setPrefs, PRESETS, addSubscription, removeSubscrip
 import { extractToken } from './token.mjs';
 import { VERSION } from './version.mjs';
 import { updateInfo } from './update.mjs';
+import { activeMessages, dismissMessage, validId } from './broadcast.mjs';
 import { COOKIE, DEVICE, MAX_FAILS, MAX_FAILS_UNKNOWN, authRequired, passwordSet, issueSession, checkSession, issueDevice, checkDevice, checkPassword, lockedFor, recordFailure, releaseFailure, clearFailures } from './auth.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -250,6 +251,7 @@ export function createApp() {
       now,
       version: VERSION,
       update: updateInfo(),
+      messages: activeMessages(now),
       setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, notesFrom: notesSource(), renew: { ...renewState(), stored: hasStoredCredentials() }, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
       sync: { ...lastSync(), running: isSyncing(), everyMinutes: syncMinutes() },
       courses,
@@ -389,6 +391,13 @@ export function createApp() {
     return c.json({ ok: true });
   });
   app.post('/api/push/test', async (c) => c.json({ sent: await pushAll({ title: 'eCampus', body: 'Les notifications fonctionnent.', url: '/', tag: 'test' }) }));
+  // Messages du projet : masquer un message pour de bon.
+  app.post('/api/messages/:id/dismiss', (c) => {
+    const id = c.req.param('id');
+    if (!validId(id)) return err(c, 400, 'message inconnu');
+    dismissMessage(id);
+    return c.json({ ok: true });
+  });
   // Réglages des rappels : fréquence pour les devoirs, pour les DS, nouveaux devoirs et annonces.
   app.get('/api/notif-prefs', (c) => c.json({ ...getPrefs(), presets: PRESETS }));
   app.put('/api/notif-prefs', async (c) => {
