@@ -162,14 +162,65 @@ test('UPDATE_CHECK=off : aucune requête, aucune proposition, même si une ancie
   assert.ok(updateInfo(), 'et revient dès que le contrôle est réactivé');
 });
 
-test('par défaut (variable absente), le contrôle vise l\'API des releases du dépôt officiel', async () => {
-  const rt = freshRuntime({});
-  rt.env.UPDATE_CHECK = undefined;
+// Sans UPDATE_URL : github.com/<dépôt>/releases/latest, dont la redirection donne l'étiquette (pas de quota d'API par adresse IP).
+const withFetch = async (handler, fn) => {
   const realFetch = globalThis.fetch;
   const seen = [];
-  globalThis.fetch = async (url) => { seen.push(String(url)); return new Response('{}', { status: 404 }); };
-  try { await checkUpdate(1); } finally { globalThis.fetch = realFetch; }
-  assert.deepEqual(seen, ['https://api.github.com/repos/SphyserX/ecampus-open/releases/latest']);
+  globalThis.fetch = async (url, init = {}) => { seen.push({ url: String(url), init }); return handler(String(url), init); };
+  try { await fn(); } finally { globalThis.fetch = realFetch; }
+  return seen;
+};
+const redirectTo = (location) => () => new Response(null, { status: 302, headers: { location } });
+const OFFICIAL = 'https://github.com/SphyserX/ecampus-open';
+const defaults = () => { const rt = freshRuntime({}); rt.env.UPDATE_CHECK = undefined; return rt; };
+
+test('par défaut (variable absente), le contrôle lit la redirection de github.com/…/releases/latest, sans la suivre', async () => {
+  defaults();
+  const seen = await withFetch(redirectTo(`${OFFICIAL}/releases/tag/v9.9.9`), () => checkUpdate(1));
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, `${OFFICIAL}/releases/latest`);
+  assert.equal(seen[0].init.redirect, 'manual');
+  assert.equal(seen[0].init.headers['user-agent'], 'ecampus-open');
+  assert.deepEqual(updateInfo(), { current: VERSION, latest: '9.9.9', url: `${OFFICIAL}/releases/tag/v9.9.9` });
+  assert.equal(Number(getMeta('update_checked')), 1);
+});
+
+test('par défaut : dépôt sans release (redirection vers /releases) ou introuvable (404) : pas de bandeau, prochain contrôle dans 24 h', async () => {
+  for (const handler of [redirectTo(`${OFFICIAL}/releases`), () => new Response('Not Found', { status: 404 })]) {
+    defaults();
+    setMeta('update_latest', '9.9.9'); setMeta('update_url', `${OFFICIAL}/releases/tag/v9.9.9`); // release retirée depuis
+    await withFetch(handler, () => checkUpdate(1));
+    assert.equal(updateInfo(), null);
+    assert.equal(Number(getMeta('update_checked')), 1);
+  }
+});
+
+test('par défaut : redirection hostile ou inattendue refusée, rien n\'est mémorisé, nouvel essai dans l\'heure', async () => {
+  for (const location of [
+    'https://evil.example/SphyserX/ecampus-open/releases/tag/v9.9.9',
+    'https://github.com.evil.example/SphyserX/ecampus-open/releases/tag/v9.9.9',
+    'http://github.com/SphyserX/ecampus-open/releases/tag/v9.9.9',
+    'https://github.com/autre/depot/releases/tag/v9.9.9',
+    'https://github.com/SphyserX/ecampus-open/releases/tag/v9.9.9/../../x',
+    'https://github.com/login?return_to=x',
+    'javascript:alert(1)',
+  ]) {
+    defaults();
+    await withFetch(redirectTo(location), () => checkUpdate(1000));
+    assert.equal(updateInfo(), null, location);
+    assert.equal(Number(getMeta('update_checked')), 1000 - DAY + 3600, `${location} : nouvel essai dans l'heure`);
+  }
+  defaults();
+  await withFetch(() => new Response('<html>', { status: 200 }), () => checkUpdate(1000));
+  assert.equal(updateInfo(), null, '200 sans redirection');
+});
+
+test('par défaut : étiquette qui n\'est pas une version : ignorée, ce qui était annoncé reste', async () => {
+  defaults();
+  setMeta('update_latest', '9.9.9'); setMeta('update_url', `${OFFICIAL}/releases/tag/v9.9.9`);
+  await withFetch(redirectTo(`${OFFICIAL}/releases/tag/v10.0.0-rc1`), () => checkUpdate(1));
+  assert.equal(updateInfo()?.latest, '9.9.9');
+  assert.equal(Number(getMeta('update_checked')), 1);
 });
 
 test('étiquette qui n\'est pas une version (v2.0.0-fr, release-2, v1.2.3.4) : ce qui était annoncé est conservé, pas de rafale horaire', async () => {
@@ -284,17 +335,29 @@ test('échec du contrôle (500, réseau) : une ligne dans les journaux avec le s
   assert.match(seen[0], /contrôle échoué \(GitHub 500\)/);
 });
 
-test('limite de débit GitHub (403, 429) : une ligne dans les journaux, pas de nouvel essai avant 24 h', async () => {
+// Le quota de GitHub est compté par adresse IP, et un Worker sort par des adresses partagées avec d'autres clients
+// de Cloudflare : un 403 ne dit rien de cette installation, l'essai suivant sort souvent par une autre adresse.
+test('limite de débit GitHub (403, 429) : une ligne dans les journaux, nouvel essai dans l\'heure, la proposition précédente reste', async () => {
   for (const status of [403, 429]) {
     setup();
+    await checkUpdate(10);
     reply = { status, body: { message: 'rate limit' } };
-    const seen = await captureWarn(() => checkUpdate(1));
-    assert.equal(seen.length, 1); assert.match(seen[0], new RegExp(`GitHub répond ${status}`));
-    await checkUpdate(1 + 3600); await checkUpdate(DAY - 1);
-    assert.equal(hits.length, 1, `${status} : pas de réessai horaire`);
-    await checkUpdate(1 + DAY);
-    assert.equal(hits.length, 2, `${status} : réessai après 24 h`);
+    setMeta('update_checked', '0');
+    const t = 10 + DAY;
+    const seen = await captureWarn(() => checkUpdate(t));
+    assert.equal(seen.length, 1); assert.match(seen[0], new RegExp(`GitHub répond ${status}.*dans une heure`));
+    assert.equal(updateInfo()?.latest, '9.9.9', `${status} : proposition conservée`);
+    await checkUpdate(t + 60);
+    assert.equal(hits.length, 2, `${status} : pas de rafale`);
+    await checkUpdate(t + 3600);
+    assert.equal(hits.length, 3, `${status} : réessai après une heure`);
   }
+});
+
+test('par défaut : limite de débit de github.com (429) : nouvel essai dans l\'heure', async () => {
+  defaults();
+  await withFetch(() => new Response('slow down', { status: 429 }), () => checkUpdate(1000));
+  assert.equal(Number(getMeta('update_checked')), 1000 - DAY + 3600);
 });
 
 test('l\'annonce suit « latest » : une release publiée par erreur puis retirée ne reste pas, une version plus basse la remplace', async () => {
