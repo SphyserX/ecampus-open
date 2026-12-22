@@ -303,7 +303,7 @@ try {
   await step('notes de version et mise à jour en un clic sous workerd : token vérifié, fichiers puis script envoyés', async () => {
     const ov = await (await api('/api/overview')).json();
     assert.equal(ov.update.notes, '- Note de l’e2e.');
-    assert.deepEqual(ov.selfUpdate, { available: true, configured: false, script: null });
+    assert.deepEqual(ov.selfUpdate, { available: true, configured: false, script: null, source: null });
     const bad = await jpost('/api/selfupdate/token', { token: 'mauvais', account: 'acc1', script: 'ecampus' }, 'PUT');
     assert.equal(bad.status, 400);
     const ok = await jpost('/api/selfupdate/token', { token: 'cf-token-e2e', account: 'acc1', script: 'ecampus' }, 'PUT');

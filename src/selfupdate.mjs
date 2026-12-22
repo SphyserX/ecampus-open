@@ -82,9 +82,29 @@ const SCRIPT = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const TOKEN = /^[\x21-\x7e]{1,250}$/;
 const available = () => rt.platform === 'worker';
 
+export { TOKEN_URL } from './tokenlink.mjs';
+
+// Secret CF_UPDATE posé par `npm run setup` : { token, account?, script }. Ignoré s'il est illisible ou incomplet.
+function installCredentials() {
+  try {
+    const j = JSON.parse(rt.env.CF_UPDATE ?? '');
+    if (j && typeof j.token === 'string' && TOKEN.test(j.token) && typeof j.script === 'string' && SCRIPT.test(j.script)
+      && (j.account === undefined || (typeof j.account === 'string' && ACCOUNT.test(j.account)))) return { token: j.token, account: j.account ?? null, script: j.script };
+  } catch { /* absent ou illisible */ }
+  return null;
+}
+
+// Le token saisi dans l'appli prend le pas sur celui de l'installation.
+function source() {
+  if (!available()) return null;
+  if (getMeta('selfupdate_token')) return 'app';
+  return installCredentials() ? 'install' : null;
+}
+
 export function updateStatus() {
-  const ok = available();
-  return { available: ok, configured: ok && !!getMeta('selfupdate_token'), script: ok ? getMeta('selfupdate_script') : null };
+  const s = source();
+  const script = s === 'app' ? getMeta('selfupdate_script') : s === 'install' ? installCredentials().script : null;
+  return { available: available(), configured: !!s, script, source: s };
 }
 
 async function findScript(token, account, script) {
@@ -124,6 +144,7 @@ export async function setUpdateToken({ token, host, account, script }) {
 }
 
 export function clearUpdateToken() {
+  if (source() === 'install') fail('Activée par l\'assistant d\'installation : pour la retirer, lance npx wrangler secret delete CF_UPDATE dans le dossier du projet.');
   for (const k of ['selfupdate_token', 'selfupdate_account', 'selfupdate_script']) rt.db.prepare('DELETE FROM meta WHERE key = ?').run(k);
   return updateStatus();
 }
@@ -176,8 +197,8 @@ export async function applyUpdate() {
   running = true;
   const latest = getMeta('update_latest');
   try {
-    const blob = getMeta('selfupdate_token');
-    if (!blob) fail('Aucun token Cloudflare : Réglages, « Mise à jour en un clic ».');
+    const src = source();
+    if (!src) fail('Aucun token Cloudflare : Réglages, « Mise à jour en un clic ».');
     if (!latest || !isNewer(latest, VERSION)) fail('Cette installation est déjà à jour.');
     const url = downloadUrl(getMeta('update_url'), latest);
     if (!url) fail('Adresse de la release inconnue.');
@@ -189,9 +210,19 @@ export async function applyUpdate() {
     let bundle;
     try { bundle = JSON.parse(text); } catch { fail('Paquet de mise à jour illisible.'); }
     validateBundle(bundle, latest);
-    const token = await decryptSecret(blob);
-    const account = getMeta('selfupdate_account');
-    const script = getMeta('selfupdate_script');
+    let token, account, script;
+    if (src === 'app') {
+      token = await decryptSecret(getMeta('selfupdate_token'));
+      account = getMeta('selfupdate_account');
+      script = getMeta('selfupdate_script');
+    } else {
+      ({ token, account, script } = installCredentials());
+      if (!account) {
+        const { result } = await cf(token, '/accounts');
+        if (!Array.isArray(result) || result.length !== 1) fail('Le token de l\'installation donne accès à plusieurs comptes (ou aucun) : active la mise à jour dans les Réglages en précisant le compte.');
+        account = result[0].id;
+      }
+    }
     const current = await findScript(token, account, script);
     const migrations = migrationsFor(bundle, current.migration_tag);
     const jwt = await uploadAssets(token, account, script, bundle);

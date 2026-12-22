@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ISSUES_URL, parseArgs, normalizeEcampusUrl, validatePassword, generatePassword, readTomlVar, setTomlVar, setEnvVar,
   composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine, normalizeAppUrl, isYes, isNo,
+  TOKEN_URL, CF_TOKEN_RE, updateSecret, accountIdsFromWhoami,
 } from './setup-lib.mjs';
 import { readHidden, readLine } from './prompt.mjs';
 
@@ -220,7 +221,66 @@ function showGenerated(pw) {
 }
 
 // ---------- Mode Cloudflare ----------
-const CF_STEPS = 8;
+const CF_STEPS = 9;
+
+// ---------- Mise à jour en un clic ----------
+const CF_API = () => (process.env.SETUP_CF_API_URL || 'https://api.cloudflare.com/client/v4').replace(/\/$/, '');
+
+// Ouvre le lien dans le navigateur si possible ; sinon l'adresse affichée suffit.
+function openBrowser(url) {
+  if (process.env.SETUP_NO_BROWSER) return;
+  const cmd = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  try { const c = spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }); c.on('error', () => {}); c.unref(); } catch { /* pas de navigateur */ }
+}
+
+// Le token permet-il de redéployer ce Worker ? Rend le compte qui l'héberge.
+// Comptes essayés : ceux que liste le token, puis ceux de `wrangler whoami` (un token limité ne liste pas forcément ses comptes).
+async function checkUpdateToken(token, script, known = []) {
+  const get = async (path) => {
+    try {
+      const r = await fetch(`${CF_API()}${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(NET_MS()) });
+      const j = await r.json().catch(() => null);
+      return r.ok && j?.success ? j.result : null;
+    } catch { return undefined; }
+  };
+  const listed = await get('/accounts');
+  if (listed === undefined) return { ok: false, reason: 'Cloudflare ne répond pas depuis cet ordinateur : vérifie ta connexion, puis réessaie.' };
+  const ids = [...new Set([...(Array.isArray(listed) ? listed.map((a) => a?.id).filter((x) => typeof x === 'string') : []), ...known])].slice(0, 10);
+  let refused = true;
+  for (const id of ids) {
+    const list = await get(`/accounts/${id}/workers/scripts`);
+    if (Array.isArray(list)) refused = false;
+    if (Array.isArray(list) && list.some((s) => s?.id === script)) return { ok: true, account: id };
+  }
+  if (refused) return { ok: false, reason: 'Cloudflare refuse ce token : vérifie qu\'il est copié en entier, avec la permission Workers Scripts, Edit.' };
+  return { ok: false, reason: `Ce token ne permet pas de modifier le Worker « ${script} » : il faut la permission Workers Scripts, Edit, sur le compte qui l'héberge.` };
+}
+
+async function oneClick(args, p, name, secrets, whoOut) {
+  if (secrets?.includes('CF_UPDATE')) { ok('Déjà activée : les prochaines versions s\'installent depuis l\'appli'); return; }
+  const later = 'Tu pourras l\'activer dans l\'appli : Réglages, « Mise à jour en un clic ».';
+  if (args.yes || !p.tty) { info(`Non activée (il faut coller un token). ${later}`); return; }
+  say('  Les prochaines versions pourront s\'installer d\'un clic depuis l\'appli, sans terminal.');
+  const go = await p.ask('  L\'activer ? (O/n)', 'o');
+  if (isNo(go)) { info(`Non activée. ${later}`); return; }
+  say('  1. Le formulaire Cloudflare s\'ouvre, déjà rempli (sinon, ouvre ce lien) :');
+  say(`     ${TOKEN_URL}`);
+  say('  2. « Continue to summary », puis « Create Token ».');
+  say('  3. Copie le token et colle-le ici.');
+  openBrowser(TOKEN_URL);
+  for (let i = 0; i < 3; i++) {
+    const token = (await p.askHidden('  Token (invisible à l\'écran ; Entrée vide pour passer) : ')).trim();
+    if (!token) { info(`Passé. ${later}`); return; }
+    if (!CF_TOKEN_RE.test(token)) { warn('Ce n\'est pas un token : une seule ligne, sans espace.'); continue; }
+    const v = await checkUpdateToken(token, name, accountIdsFromWhoami(whoOut));
+    if (!v.ok) { warn(v.reason); continue; }
+    const put = await run('npx', ['wrangler', 'secret', 'put', 'CF_UPDATE'], { input: `${updateSecret({ token, account: v.account, script: name })}\n` });
+    if (put.code !== 0) { warn(`Le token n'a pas pu être enregistré chez Cloudflare. ${later}`); return; }
+    ok('Mise à jour en un clic activée');
+    return;
+  }
+  warn(`Trois essais refusés : non activée. ${later}`);
+}
 
 async function cloudflare(args, p) {
   const checkOnly = args.check;
@@ -385,7 +445,10 @@ async function cloudflare(args, p) {
     if (pw.generated) showGenerated(pw.password);
   }
 
-  step(8, CF_STEPS, 'Vérification : l\'appli répond-elle ?');
+  step(8, CF_STEPS, 'Mise à jour en un clic (facultatif)');
+  await oneClick(args, p, name, secrets, who.out);
+
+  step(9, CF_STEPS, 'Vérification : l\'appli répond-elle ?');
   const h = await waitFor('santé', async () => {
     const r = await fetchStatus(`${appUrl}/api/health`);
     let good = false; try { good = r.ok && JSON.parse(r.body).ok === true; } catch { /* pas encore */ }

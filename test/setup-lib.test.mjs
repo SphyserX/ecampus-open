@@ -362,3 +362,16 @@ test('parseSecretNames : plus de 30 crochets d\'avertissement avant le JSON', ()
   const warnings = Array.from({ length: 80 }, (_, i) => `▲ [WARNING ${i}] note [a] [b]`).join('\n');
   assert.deepEqual(parseSecretNames(`${warnings}\n[\n  {\n    "name": "APP_PASSWORD",\n    "type": "secret_text"\n  }\n]\n`), ['APP_PASSWORD']);
 });
+
+test('Lien du token de l\'assistant identique à celui de l\'appli', async () => {
+  const { TOKEN_URL } = await import('../scripts/setup-lib.mjs');
+  const app = await import('../src/tokenlink.mjs');
+  assert.equal(TOKEN_URL, app.TOKEN_URL);
+});
+
+test('accountIdsFromWhoami : identifiants de compte de la sortie de wrangler whoami, sans doublon', async () => {
+  const { accountIdsFromWhoami } = await import('../scripts/setup-lib.mjs');
+  const out = '👋 You are logged in\n│ Perso │ 0123456789abcdef0123456789abcdef │\n│ Asso  │ fedcba9876543210fedcba9876543210 │\n│ Perso │ 0123456789abcdef0123456789abcdef │';
+  assert.deepEqual(accountIdsFromWhoami(out), ['0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210']);
+  assert.deepEqual(accountIdsFromWhoami('Not logged in'), []);
+});

@@ -569,7 +569,7 @@ test('Terminal réel (pty) : le mot de passe saisi ne s\'affiche pas, le déploi
   const sb = sandbox({ deps: true, rules: cfRules(app.url) });
   writeFileSync(join(sb.dir, 'driver.py'), PTY_DRIVER);
   const outFile = join(sb.dir, 'pty-out.json');
-  const steps = [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', STRONG], ['pour confirmer', STRONG]];
+  const steps = [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', STRONG], ['pour confirmer', STRONG], ['L\'activer ?', 'n']];
   await new Promise((resolve) => {
     const c = spawn('python3', [join(sb.dir, 'driver.py'), process.execPath, join(sb.dir, 'scripts/setup.mjs'), '[]', JSON.stringify(steps), outFile], {
       cwd: sb.dir, stdio: 'ignore',
@@ -1069,4 +1069,108 @@ test('Docker : la liste des conteneurs se fait avec un APP_PASSWORD factice (com
   const ps = sb.called('compose ps -q');
   assert.equal(ps.length, 1);
   assert.equal(ps[0].appPassword, 'set');
+});
+
+// =================== MISE À JOUR EN UN CLIC ===================
+
+// Faux Cloudflare : un token valide, un compte, un Worker « ecampus ».
+async function cfApi(goodToken = 'cf-token-valide-123', { listAccounts = true, account = 'a1b2c3' } = {}) {
+  const hits = [];
+  const srv = createServer((req, res) => {
+    hits.push(req.url);
+    res.setHeader('content-type', 'application/json');
+    if (req.headers.authorization !== `Bearer ${goodToken}`) { res.statusCode = 403; return res.end(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] })); }
+    if (req.url === '/client/v4/accounts') return res.end(JSON.stringify({ success: true, result: listAccounts ? [{ id: account, name: 'Compte' }] : [] }));
+    if (req.url === `/client/v4/accounts/${account}/workers/scripts`) return res.end(JSON.stringify({ success: true, result: [{ id: 'ecampus' }] }));
+    res.statusCode = 404; res.end('{}');
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  closers.push(() => srv.close());
+  return { url: `http://127.0.0.1:${srv.address().port}/client/v4`, hits, token: goodToken };
+}
+const cfEnv = (api) => ({ SETUP_CF_API_URL: api.url, SETUP_NO_BROWSER: '1' });
+
+test('Mise à jour en un clic : avec --yes ou sans terminal, rien n\'est demandé, l\'activation dans l\'appli est indiquée', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const { code, out } = await sb.run(['--yes', '--password-file', writePw(sb)]);
+  assert.equal(code, 0, out);
+  assert.match(out, /\[8\/9\] Mise à jour en un clic/);
+  assert.match(out, /Non activée \(il faut coller un token\)/);
+  assert.equal(sb.called('secret put CF_UPDATE').length, 0);
+});
+
+test('Mise à jour en un clic : déjà activée (secret CF_UPDATE présent), rien n\'est redemandé', async () => {
+  const app = await appServer();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'wrangler secret list', out: '[{"name":"APP_PASSWORD","type":"secret_text"},{"name":"CF_UPDATE","type":"secret_text"}]' }]) });
+  const { code, out } = await sb.run(['--yes', '--update']);
+  assert.equal(code, 0, out);
+  assert.match(out, /Déjà activée/);
+});
+
+test('Terminal réel : mise à jour en un clic activée, token vérifié chez Cloudflare, jamais affiché, enregistré avec le compte et le Worker', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const api = await cfApi();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const steps = [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', STRONG], ['pour confirmer', STRONG], ['L\'activer ?', ''], ['Entrée vide pour passer', api.token]];
+  const { code, out } = await ptyRun(sb, 'scripts/setup.mjs', [], steps, cfEnv(api));
+  assert.equal(code, 0, out);
+  assert.match(out, /permissionGroupKeys=/, 'lien pré-rempli affiché');
+  assert.match(out, /Mise à jour en un clic activée/);
+  assert.ok(!out.includes(api.token), 'le token collé n\'est jamais affiché');
+  const put = sb.called('secret put CF_UPDATE');
+  assert.equal(put.length, 1);
+  assert.deepEqual(JSON.parse(put[0].stdin), { token: api.token, account: 'a1b2c3', script: 'ecampus' });
+});
+
+test('Terminal réel : mauvais token puis bon : la cause est dite, puis l\'activation aboutit', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const api = await cfApi();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const steps = [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', STRONG], ['pour confirmer', STRONG], ['L\'activer ?', 'o'], ['Entrée vide pour passer', 'token-faux-999'], ['Entrée vide pour passer', api.token]];
+  const { code, out } = await ptyRun(sb, 'scripts/setup.mjs', [], steps, cfEnv(api));
+  assert.equal(code, 0, out);
+  assert.match(out, /Cloudflare refuse ce token/);
+  assert.match(out, /Mise à jour en un clic activée/);
+  assert.equal(sb.called('secret put CF_UPDATE').length, 1);
+});
+
+test('Terminal réel : Entrée vide au token : passé, rien n\'est enregistré, l\'installation continue', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const api = await cfApi();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const steps = [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', STRONG], ['pour confirmer', STRONG], ['L\'activer ?', 'o'], ['Entrée vide pour passer', '']];
+  const { code, out } = await ptyRun(sb, 'scripts/setup.mjs', [], steps, cfEnv(api));
+  assert.equal(code, 0, out);
+  assert.match(out, /Passé\. Tu pourras l'activer dans l'appli/);
+  assert.equal(sb.called('secret put CF_UPDATE').length, 0);
+  assert.match(out, /C'est prêt/);
+});
+
+test('Terminal réel : --yes ne pose pas la question de la mise à jour en un clic', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const api = await cfApi();
+  const sb = sandbox({ deps: true, rules: cfRules(app.url) });
+  const { code, out } = await ptyRun(sb, 'scripts/setup.mjs', ['--yes', '--password-file', writePw(sb)], [], cfEnv(api));
+  assert.equal(code, 0, out);
+  assert.ok(!/L'activer \?/.test(out), 'aucune question avec --yes');
+  assert.match(out, /Non activée \(il faut coller un token\)/);
+});
+
+test('Terminal réel : token limité qui ne liste aucun compte : le compte de wrangler whoami est essayé, l\'activation aboutit', async (t) => {
+  if (spawnSyncOk('python3') === false) return t.skip('python3 absent');
+  const app = await appServer();
+  const ACC = '0123456789abcdef0123456789abcdef';
+  const api = await cfApi('cf-token-limite-456', { listAccounts: false, account: ACC });
+  const whoami = `${LOGGED}\n┌──────────────┬──────────────────────────────────┐\n│ Account Name │ Account ID                       │\n├──────────────┼──────────────────────────────────┤\n│ Mon compte   │ ${ACC} │\n└──────────────┴──────────────────────────────────┘`;
+  const sb = sandbox({ deps: true, rules: cfRules(app.url, [{ match: 'wrangler whoami', out: whoami }]) });
+  const steps = [['eCampus (Moodle)', ''], ['en générer un solide', '1'], ['rien ne s\'affiche', STRONG], ['pour confirmer', STRONG], ['L\'activer ?', ''], ['Entrée vide pour passer', api.token]];
+  const { code, out } = await ptyRun(sb, 'scripts/setup.mjs', [], steps, cfEnv(api));
+  assert.equal(code, 0, out);
+  assert.match(out, /Mise à jour en un clic activée/);
+  assert.deepEqual(JSON.parse(sb.called('secret put CF_UPDATE')[0].stdin), { token: api.token, account: ACC, script: 'ecampus' });
 });

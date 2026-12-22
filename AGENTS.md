@@ -8,6 +8,7 @@ Ce fichier s'adresse à un assistant IA (Claude Code, Codex, Cursor…) à qui u
 
 ## Règles
 
+- **Ne demande pas non plus le token Cloudflare de la mise à jour en un clic** : l'utilisateur le colle lui-même, dans `npm run setup` lancé dans son terminal ou dans l'appli (Réglages). Avec `--yes`, l'assistant ne le demande pas.
 - **Ne demande jamais le token eCampus, ni l'identifiant et le mot de passe de l'établissement** (connexion automatique, notes), et ne les écris nulle part : l'utilisateur les saisit lui-même dans l'appli (écran du premier lancement, ou Réglages). Ne les teste pas à sa place.
 - **Ne fais jamais passer un secret en argument de commande** ni dans une sortie : mot de passe de l'appli par l'entrée standard ou un fichier temporaire supprimé ensuite (`npx wrangler secret put APP_PASSWORD < fichier`). Ne l'affiche pas.
 - Le mot de passe de l'appli (`APP_PASSWORD`) est choisi **par l'utilisateur** : demande-le-lui, ou propose d'en générer un fort et donne-le-lui une seule fois.
