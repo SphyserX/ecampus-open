@@ -321,11 +321,11 @@ docker compose start
 chmod 600 ecampus-data.tgz
 ```
 
-Vérifie que l'archive contient bien `ecampus.db` : `tar tzf ecampus-data.tgz`. Pour la remettre en place (elle **remplace** les données actuelles) :
+Vérifie que l'archive contient bien `ecampus.db` : `tar tzf ecampus-data.tgz`. Pour la remettre en place (elle **remplace** les données actuelles ; une archive vide ou abîmée est refusée sans rien toucher) :
 
 ```bash
 docker compose stop
-docker compose run --rm --no-deps -T ecampus sh -c "rm -f /data/ecampus.db*; tar xzf - -C /data" < ecampus-data.tgz
+docker compose run --rm --no-deps -T ecampus sh -c "cat > /tmp/s.tgz && tar tzf /tmp/s.tgz | grep -q ecampus.db && rm -f /data/ecampus.db* && tar xzf /tmp/s.tgz -C /data" < ecampus-data.tgz
 docker compose start
 ```
 

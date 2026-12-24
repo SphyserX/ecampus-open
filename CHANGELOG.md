@@ -16,6 +16,7 @@ Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version
 
 ### Corrections
 - **Sauvegarde Docker.** La commande donnée par le README produisait une archive vide. Si tu l'as utilisée, refais ta sauvegarde avec la nouvelle.
+- Les rappels partent à l'heure réglée, à cinq minutes près. Ils attendaient la fin de la synchro suivante, jusqu'à 45 minutes plus tard.
 - Sur téléphone, le nom d'un fichier déposé n'est plus écrasé par les boutons.
 - Le bandeau « token expiré » dit où se reconnecter.
 
