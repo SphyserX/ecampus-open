@@ -59,6 +59,24 @@ test('eCampus : hôte appris à la première connexion, puis un autre hôte ne r
   assert.equal(getMeta('sso_host'), 'voleur.test');
 });
 
+test('hôte retenu seulement après une réussite vérifiée : faux token, puis faux ticket de bulletins', async () => {
+  const w = world();
+  w.cas = 'https://voleur.test/cas/login';
+  await assert.rejects(tokenFromCredentials({ ...typed, accept: async () => { throw new SsoError('token refusé'); } }), /token refusé/);
+  assert.deepEqual(w.sent, ['https://voleur.test'], 'le mot de passe saisi est bien parti vers la page rencontrée');
+  assert.equal(getMeta('sso_host') ?? '', '');
+  rt.fetchExtra = ((f) => async (url, o) => (url.includes('/services/data.php') ? new Response('page piégée') : f(url, o)))(rt.fetchExtra);
+  await assert.rejects(query('semestresEtudiant', {}, { user: 'etudiant', password: PW }), /illisible/);
+  assert.equal(getMeta('scodoc_host') ?? '', '');
+});
+
+test('formulaire des bulletins : un attribut voisin comme data-action n’est pas pris pour l’adresse', async () => {
+  const w = world();
+  w.casPage = '<form id="fm1" data-action="ailleurs" method="post" action="login"><input name="username"><input name="password"><input type="hidden" name="execution" value="e1"></form>';
+  await query('semestresEtudiant', {}, { user: 'etudiant', password: PW });
+  assert.equal(new URL(w.bodies.find((b) => b.body.includes('password=')).url).pathname, '/cas/login');
+});
+
 test('mot de passe jamais en HTTP quand l’adresse configurée est en HTTPS, même saisi', async () => {
   const w = world();
   w.cas = 'http://cas.test/cas/login';

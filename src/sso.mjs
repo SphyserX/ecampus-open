@@ -143,7 +143,8 @@ function diagnostic(history, page) {
 // Hôte où le mot de passe a été envoyé à la dernière connexion réussie. Oublié si ECAMPUS_URL a changé depuis : l'adresse vient de
 // la configuration du serveur, pas d'eCampus.
 // `expectedHost` vide : les identifiants viennent d'être saisis, l'hôte rencontré est appris.
-export async function tokenFromCredentials({ username, password, expectedHost = null }) {
+// `accept(token)` vérifie le token auprès d'eCampus : s'il lève une erreur, l'hôte n'est pas retenu.
+export async function tokenFromCredentials({ username, password, expectedHost = null, accept = null }) {
   const site = siteUrl();
   if (!site) throw new SsoError('ECAMPUS_URL manquant.');
   if (!username || !password) throw new SsoError('Identifiant et mot de passe requis.');
@@ -208,6 +209,7 @@ export async function tokenFromCredentials({ username, password, expectedHost = 
   }
   let token;
   try { token = extractToken(page.stopLocation).token; } catch { throw new SsoError('eCampus n’a pas renvoyé de token exploitable.'); }
+  await accept?.(token);
   if (loginHost) { setMeta('sso_host', loginHost); setMeta('sso_base', site); }
   return token;
 }

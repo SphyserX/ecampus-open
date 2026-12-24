@@ -109,6 +109,8 @@ test('sans mot de passe : seuls 127.0.0.1, localhost et [::1] sont servis', asyn
   try {
     assert.equal(await status('attaquant.test'), 403);
     assert.equal(await status('attaquant.test:3000', '/api/auth/state'), 403);
+    for (const path of ['/%61pi/notif-prefs', '/a%70i/overview', '/%61%70%69/auth/state', '/%61pi/file?u=x']) assert.equal(await status('attaquant.test', path), 403, path);
+    assert.equal(await status('127.0.0.1', '/%61pi/notif-prefs'), 200, 'le routeur décode bien ce chemin');
     assert.equal(await status('attaquant.test', '/api/assignments/1/note', send('PUT', { body: 'x' }, { origin: 'http://attaquant.test' })), 403);
     for (const host of ['127.0.0.1:3000', 'localhost:3000', '[::1]:3000']) assert.equal(await status(host), 200, host);
     assert.equal(await status('attaquant.test', '/api/health'), 200);
@@ -190,4 +192,28 @@ test('hôte de connexion des bulletins changé : 400 avec le message, saisie acc
   assert.match((await r.json()).error, /autre\.example/);
   assert.equal(fails('scodoc_fail'), 0);
   assert.equal((await req('/api/settings/scodoc', send('PUT', { username: 'etudiant', password: 'mot-de-passe-fictif' }))).status, 200);
+});
+
+test('session refusée : son cookie est effacé, celui de l’appareil reste', async () => {
+  const cleared = (r) => r.headers.getSetCookie().filter((x) => /Max-Age=0/i.test(x)).map((x) => x.split('=')[0]);
+  const old = { headers: { cookie: `ecampus_session=${Math.floor(Date.now() / 1000) + 999}.faux; ecampus_device=1.x` } };
+  for (const path of ['/api/overview', '/api/file?u=x', '/api/auth/state']) assert.deepEqual(cleared(await app.request(path, old)), ['ecampus_session'], path);
+  for (const path of ['/api/overview', '/api/auth/state']) {
+    assert.deepEqual(cleared(await app.request(path)), [], `sans cookie : ${path}`);
+    assert.deepEqual(cleared(await req(path)), [], `session valable : ${path}`);
+  }
+});
+
+test('connexion automatique : token refusé par eCampus, 400 et hôte non retenu', async () => {
+  setMeta('sso_host', ''); setMeta('sso_base', '');
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, o) => (String(url).includes('/webservice/rest/server.php') ? Response.json({ exception: 'x', errorcode: 'invalidtoken', message: 'non' }) : real(url, o));
+  try {
+    const r = await req('/api/token/login', send('POST', { username: 'etudiant', password: 'mot-de-passe-fictif' }));
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /eCampus refuse ce token \(invalidtoken\)/);
+  } finally { globalThis.fetch = real; }
+  assert.equal(getMeta('sso_host'), '');
+  assert.equal((await req('/api/token/login', send('POST', { username: 'etudiant', password: 'mot-de-passe-fictif' }))).status, 200);
+  assert.equal(getMeta('sso_host'), new URL(mock.url).host);
 });

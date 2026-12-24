@@ -68,7 +68,7 @@
   </div>
 
   {#if app.offline}<p class="banner">Serveur injoignable : données du dernier chargement.</p>{/if}
-  {#if app.data?.sync.error}<p class="banner err">{tokenExpired ? 'Le token eCampus a expiré : les données ne se mettent plus à jour. Relance get-token.mjs, puis deploy.sh --env.' : `Synchronisation en échec : ${app.data.sync.error}`}</p>{/if}
+  {#if app.data?.sync.error}<p class="banner err">{tokenExpired ? 'Le token eCampus a expiré : les données ne se mettent plus à jour. Reconnecte-toi dans Réglages, « Token eCampus ».' : `Synchronisation en échec : ${app.data.sync.error}`}</p>{/if}
   <UpdateBanner />
   <MessagesBanner />
 

@@ -26,9 +26,14 @@
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Le Worker redémarre sur le nouveau code : la réponse peut se perdre. On attend que l'appli annonce la nouvelle version.
+  // Cloudflare peut laisser l'ancien code répondre jusqu'à cinq minutes : après une minute, on demande moins souvent, et on
+  // attend six minutes et demie en tout.
+  let slow = $state(false);
   async function waitFor(version) {
-    for (let i = 0; i < 40; i++) {
-      await sleep(3000);
+    slow = false;
+    for (let i = 0; i < 42; i++) {
+      slow = i >= 20;
+      await sleep(slow ? 15000 : 3000);
       try {
         const r = await fetch('/api/overview', { cache: 'no-store' });
         if (r.ok && (await r.json()).version === version) return true;
@@ -51,7 +56,7 @@
     phase = 'waiting';
     if (await waitFor(target)) { location.reload(); return; }
     phase = 'idle';
-    error = 'La nouvelle version ne répond pas encore. Recharge la page dans une minute. Si l\'appli ne démarre plus : tableau de bord Cloudflare, ton Worker, « Deployments », « Rollback ».';
+    error = 'La nouvelle version ne répond pas encore. Recharge la page dans quelques minutes. Seulement si l\'appli ne démarre plus : tableau de bord Cloudflare, ton Worker, « Deployments », « Rollback ».';
   }
 </script>
 
@@ -73,6 +78,7 @@
     {#if phase === 'idle'}<button class="iconbtn" aria-label="Masquer cette mise à jour" onclick={close}><Icon name="x" /></button>{/if}
     {#if showNotes && u.notes}<div class="update-notes"><NotesView text={u.notes} /></div>{/if}
     {#if !su.available}<span class="update-cmd">Docker : <code>git pull</code> puis <code>docker compose up -d --build</code></span>{/if}
+    {#if phase === 'waiting' && slow}<span class="update-cmd">Cloudflare peut mettre jusqu'à cinq minutes à passer à la nouvelle version. La page se rechargera toute seule.</span>{/if}
     {#if error}<span class="update-err" role="alert">{error}</span>{/if}
   </div>
 {/if}

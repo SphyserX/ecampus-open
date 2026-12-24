@@ -35,6 +35,9 @@ export async function loadOverview() {
 
 export async function startSync() {
   await fetch('/api/sync', { method: 'POST' }).catch(() => {});
+  await followSync();
+}
+export async function followSync() {
   await loadOverview();
   // La synchro tourne côté serveur : on relit jusqu'à la fin.
   for (let i = 0; i < 60 && app.data?.sync.running; i++) {

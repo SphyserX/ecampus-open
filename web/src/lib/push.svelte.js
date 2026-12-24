@@ -43,10 +43,10 @@ export async function initPush() {
 }
 
 // Le serveur oublie les abonnements quand le mot de passe de l'appli change : l'appareil redonne le sien à chaque
-// ouverture, sans message de confirmation. Sans réseau, rien ne change ; refusé, l'interrupteur s'éteint.
+// ouverture, sans message de confirmation. L'interrupteur ne s'éteint que si le serveur refuse l'abonnement (400) ; une panne passagère ne change rien.
 async function resend(sub) {
   const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...sub.toJSON(), silent: true }) }).catch(() => null);
-  if (!r || r.ok || r.status === 401) return;
+  if (r?.status !== 400) return;
   push.subscribed = false;
   push.message = 'Le serveur n’a pas repris l’abonnement : touche pour réactiver les notifications.';
 }

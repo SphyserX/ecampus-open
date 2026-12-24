@@ -25,8 +25,7 @@ export async function renewToken() {
   try {
     const creds = await storedCredentials();
     if (!creds) throw new SsoError('Identifiants non gardés.');
-    const token = await tokenFromCredentials({ username: creds.user, password: creds.password, expectedHost: getMeta('sso_host') });
-    await call('core_webservice_get_site_info', {}, { token });
+    const token = await tokenFromCredentials({ username: creds.user, password: creds.password, expectedHost: getMeta('sso_host'), accept: (t) => call('core_webservice_get_site_info', {}, { token: t }) });
     setMeta('ecampus_token', token);
     setMeta('renew_last', nowSec());
     setMeta('renew_error', '');

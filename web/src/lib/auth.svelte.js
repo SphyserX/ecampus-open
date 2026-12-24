@@ -4,6 +4,7 @@ export const auth = $state({ phase: 'loading', required: false, configured: true
 // Copies locales des données (lecture hors ligne) : effacées dès que la session est fermée ou refusée.
 export async function forget() {
   try { localStorage.removeItem('overview-v1'); } catch { /* stockage indisponible */ }
+  navigator.serviceWorker?.controller?.postMessage('forget'); // les réponses encore en route ne seront pas gardées
   try { await caches?.delete('api-v1'); } catch { /* pas de cache */ }
 }
 
@@ -17,7 +18,7 @@ function setPending(on) {
 const isPending = () => { try { return unsent || localStorage.getItem(PENDING) === '1'; } catch { return unsent; } };
 
 async function closeSession() {
-  const r = await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+  const r = await fetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(10000) }).catch(() => null);
   setPending(!r?.ok);
   auth.error = r?.ok ? '' : r
     ? 'Le serveur n’a pas confirmé la déconnexion : la session de cet appareil sera fermée à la prochaine ouverture.'
@@ -34,6 +35,7 @@ export async function checkAuth() {
     if (j.required && j.configured && !j.authenticated) await forget();
     auth.phase = !j.configured ? 'setup' : j.authenticated ? 'ready' : 'login';
   } catch {
+    auth.required = true; // inconnu : la déconnexion reste proposée
     auth.phase = 'ready'; // hors ligne : on affiche ce qui est en cache
   }
 }
@@ -48,8 +50,11 @@ export async function login(password) {
   return false;
 }
 
-// La déconnexion efface aussi les copies locales, avec ou sans réseau : un appareil partagé ne garde rien.
+// La déconnexion efface aussi les copies locales, avec ou sans réseau : un appareil partagé ne garde rien. Marque et effacement
+// d'abord : l'appli peut être fermée avant la réponse du serveur. Second effacement ensuite, pour un chargement en cours.
 export async function logout() {
+  setPending(true);
+  await forget();
   await closeSession();
   auth.phase = 'login';
   await forget();

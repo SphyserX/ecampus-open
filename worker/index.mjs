@@ -6,7 +6,7 @@ import { ensureSchema } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { tick } from '../src/sync.mjs';
 import { wrapStorage } from './sqldb.mjs';
-import { syncEnv } from '../src/envheader.mjs';
+import { syncEnv, forward } from '../src/envheader.mjs';
 
 // Appels sortants par tranche : le plan gratuit en autorise 50 par invocation.
 const BUDGET = 40;
@@ -26,11 +26,9 @@ export class EcampusDO extends DurableObject {
     this.app = createApp();
   }
 
-  // Appel RPC du Worker : les variables voyagent en argument, pas dans la requête, qui est journalisée avec ses en-têtes.
-  serve(request, vars) {
-    syncEnv(this.env, vars);
-    return this.app.fetch(request);
-  }
+  // Appelée par le Worker avant chaque requête (voir forward).
+  sync(vars) { syncEnv(this.env, vars); }
+  fetch(request) { return this.app.fetch(request); }
 
   async run(vars) {
     if (vars) syncEnv(this.env, vars);
@@ -47,6 +45,6 @@ const stub = (env) => env.ECAMPUS.get(env.ECAMPUS.idFromName('main'));
 const stringVars = (env) => Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string'));
 
 export default {
-  fetch(request, env) { return stub(env).serve(request, stringVars(env)); },
+  fetch(request, env) { return forward(() => stub(env), request, stringVars(env)); },
   scheduled: (event, env, ctx) => { ctx.waitUntil(stub(env).run(stringVars(env))); },
 };

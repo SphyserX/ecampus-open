@@ -62,7 +62,7 @@ const extOk = (name, types) => {
 export function createApp() {
   const app = new Hono();
 
-  // Aucune page de l'appli ne s'affiche dans un cadre ; le relais de fichiers est le seul à l'écart.
+  // Aucune réponse servie ici ne s'affiche dans un cadre, sauf le relais de fichiers. Sur Cloudflare, l'interface est servie sans passer par ce code.
   app.use('*', async (c, next) => {
     await next();
     if (c.req.path !== '/api/file') c.res.headers.set('x-frame-options', 'DENY');
@@ -70,23 +70,33 @@ export function createApp() {
 
   app.use('*', async (c, next) => {
     const url = new URL(c.req.url);
-    // Sans mot de passe, l'API ne répond qu'à un nom local : le nom d'un autre site pointé vers 127.0.0.1 ne lit rien.
-    if (!authRequired() && rt.env.ALLOW_NO_PASSWORD !== '1' && url.pathname.startsWith('/api/') && url.pathname !== '/api/health' && !LOCAL_HOSTS.includes(url.hostname)) return err(c, 403, 'hôte refusé');
     // Une requête d'écriture venue d'un autre site est refusée (en plus du SameSite du cookie).
     const origin = c.req.header('origin');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && origin && !sameSite(origin, c.req.header('x-forwarded-host') || url.host)) return err(c, 403, 'origine refusée');
     await next();
     c.res.headers.set('x-content-type-options', 'nosniff');
     c.res.headers.set('referrer-policy', 'no-referrer');
-    if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/file')) c.res.headers.set('cache-control', 'no-store');
+    if (c.req.path.startsWith('/api/') && !c.req.path.startsWith('/api/file')) c.res.headers.set('cache-control', 'no-store');
   });
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
+  // Sans mot de passe, l'API ne répond qu'à un nom local : le nom d'un autre site pointé vers 127.0.0.1 ne lit rien. Contrôle posé sur la
+  // route, comme la garde de session : une adresse écrite autrement (/%61pi/…) passe par le même.
+  app.use('/api/*', (c, next) => (!authRequired() && rt.env.ALLOW_NO_PASSWORD !== '1' && !LOCAL_HOSTS.includes(new URL(c.req.url).hostname) ? err(c, 403, 'hôte refusé') : next()));
+
   // ---- Accès ----
+  // Session lue dans le cookie. Refusée, son cookie est effacé : les fichiers de cours gardés par le navigateur (Vary: Cookie) ne
+  // lui correspondent plus.
+  const session = async (c) => {
+    const value = getCookie(c, COOKIE);
+    if (await checkSession(value)) return true;
+    if (value !== undefined) deleteCookie(c, COOKIE, { path: '/' });
+    return false;
+  };
   app.get('/api/auth/state', async (c) => c.json({
     required: authRequired(), configured: !authRequired() || passwordSet(),
-    authenticated: !authRequired() || (passwordSet() && (await checkSession(getCookie(c, COOKIE)))),
+    authenticated: !authRequired() || (passwordSet() && (await session(c))),
   }));
   // Verrous : un appareil reconnu a le sien ; un appareil inconnu est compté par adresse et dans un plafond commun.
   app.post('/api/auth/login', limit(4096), async (c) => {
@@ -112,7 +122,7 @@ export function createApp() {
   app.use('/api/*', async (c, next) => {
     if (!authRequired()) return next();
     if (!passwordSet()) return err(c, 503, 'Aucun mot de passe configuré (variable APP_PASSWORD).');
-    if (!(await checkSession(getCookie(c, COOKIE)))) return err(c, 401, 'connexion requise');
+    if (!(await session(c))) return err(c, 401, 'connexion requise');
     // Session ouverte avant l'arrivée du cookie d'appareil (ou d'un ancien mot de passe) : l'appareil est reconnu maintenant.
     if (passwordSet() && !(await checkDevice(getCookie(c, DEVICE)))) await setDevice(c);
     return next();
@@ -132,9 +142,10 @@ export function createApp() {
 
   // ---- Token eCampus ----
   // Vérifié auprès d'eCampus avant d'être gardé ; ne sort jamais de la base.
-  async function saveToken(c, token) {
-    let info;
-    try { info = await call('core_webservice_get_site_info', {}, { token }); } catch (e) { return err(c, 400, `eCampus refuse ce token (${e.errorcode || e.message}).`); }
+  const siteInfo = async (token) => {
+    try { return await call('core_webservice_get_site_info', {}, { token }); } catch (e) { throw new SsoError(`eCampus refuse ce token (${e.errorcode || e.message}).`); }
+  };
+  function saveToken(c, token, info) {
     setMeta('ecampus_token', token);
     setMeta('token_alert', '0');
     setMeta('sync_error', '');
@@ -143,9 +154,9 @@ export function createApp() {
     return c.json({ ok: true, site: info.sitename ?? null });
   }
   app.post('/api/token', async (c) => {
-    let token;
-    try { token = extractToken((await body(c)).value).token; } catch (e) { return err(c, 400, e.message); }
-    return saveToken(c, token);
+    let token, info;
+    try { token = extractToken((await body(c)).value).token; info = await siteInfo(token); } catch (e) { return err(c, 400, e.message); }
+    return saveToken(c, token, info);
   });
   // Connexion automatique : identifiant et mot de passe de l'établissement, utilisés une seule fois pour obtenir le token.
   app.post('/api/token/login', async (c) => {
@@ -154,18 +165,18 @@ export function createApp() {
     if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
     // Compté avant l'attente du réseau (des essais simultanés ne passent pas tous), rendu si ce n'est pas un refus.
     recordFailure(nowSec(), 'sso_fail');
-    let token;
+    let token, info;
     try {
-      token = await tokenFromCredentials({ username: String(b.username ?? '').trim(), password: String(b.password ?? '') });
+      token = await tokenFromCredentials({ username: String(b.username ?? '').trim(), password: String(b.password ?? ''), accept: async (t) => { info = await siteInfo(t); } });
     } catch (e) {
       if (!(e instanceof SsoRefusedError)) releaseFailure('sso_fail');
       if (e instanceof SsoError) return err(c, 400, e.message);
       return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie, ou colle le token à la main.');
     }
     clearFailures('sso_fail');
-    const saved = await saveToken(c, token);
+    const saved = saveToken(c, token, info);
     // Case « renouveler automatiquement » cochée : les identifiants sont gardés chiffrés et le renouvellement activé.
-    if (saved.ok && b.keep === true) {
+    if (b.keep === true) {
       if (!hasStoredCredentials()) setMeta('notes_on', ''); // identifiants gardés pour le token seulement : les notes restent à activer
       await saveCredentials(String(b.username).trim(), String(b.password));
       setMeta('renew_token', '1'); setMeta('renew_error', '');
@@ -197,15 +208,14 @@ export function createApp() {
     const locked = lockedFor(nowSec(), 'sso_fail');
     if (locked) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(locked / 60)} min.`);
     recordFailure(nowSec(), 'sso_fail');
-    let token;
-    try { token = await tokenFromCredentials({ username: user, password, expectedHost }); } catch (e) {
+    let token, info;
+    try { token = await tokenFromCredentials({ username: user, password, expectedHost, accept: async (t) => { info = await siteInfo(t); } }); } catch (e) {
       if (!(e instanceof SsoRefusedError)) releaseFailure('sso_fail');
       if (e instanceof SsoError) return err(c, 400, e.message);
       return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie plus tard.');
     }
     clearFailures('sso_fail');
-    const saved = await saveToken(c, token);
-    if (!saved.ok) return saved;
+    saveToken(c, token, info);
     if (!hasStoredCredentials()) setMeta('notes_on', '');
     await saveCredentials(user, password);
     setMeta('renew_token', '1'); setMeta('renew_error', '');

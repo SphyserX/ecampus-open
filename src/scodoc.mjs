@@ -72,7 +72,7 @@ async function login(creds, expected) {
     if (end < 0) break;
     const tag = form.text.slice(open.lastIndex, end);
     const id = tag.indexOf('id="fm1"');
-    if (id >= 0) action = tag.slice(id + 8).match(/action="([^"]+)"/)?.[1];
+    if (id >= 0) action = tag.slice(id + 8).match(/\saction="([^"]+)"/)?.[1];
     open.lastIndex = end + 1;
   }
   if (!execution || !action) throw new Error('ScoDoc : formulaire du CAS introuvable');
@@ -88,8 +88,8 @@ async function login(creds, expected) {
     if (formsOf(res.text).some((f) => 'execution' in f.fields && 'password' in f.fields)) throw new CredentialsRefused('identifiants UVSQ refusés');
     throw new AuthError(`ScoDoc : connexion CAS refusée (HTTP ${res.status})`);
   }
-  setMeta('scodoc_host', target.host); setMeta('scodoc_base', BASE());
   await s.follow(res.location);
+  s.loginHost = target.host;
   return s;
 }
 
@@ -108,6 +108,8 @@ export async function query(q, params = {}, creds = null) {
     try { json = JSON.parse(res.text); } catch { throw new Error(`ScoDoc : réponse illisible (HTTP ${res.status})`); }
     if (json.redirect) { session = null; continue; }
     if (json.erreur) throw new Error(`ScoDoc : ${json.erreur}`);
+    // Session acceptée par le site : l'hôte de connexion est retenu.
+    if (session.loginHost) { setMeta('scodoc_host', session.loginHost); setMeta('scodoc_base', BASE()); session.loginHost = null; }
     return json;
   }
   throw new AuthError('ScoDoc : session refusée après reconnexion');
