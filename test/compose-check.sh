@@ -48,6 +48,11 @@ SYNC_TRACE=1
 PUBLIC_URL=https://ecampus.exemple.test
 ENV
 printf 'TUNNEL_TOKEN=jeton-du-tunnel-de-test\n' > tunnel.env
+# Publication du port : toutes les adresses par défaut, BIND_ADDR pour la restreindre.
+published() { BIND_ADDR="$1" $P config --format json </dev/null | json "[(p.get('host_ip', ''), str(p['published'])) for p in d['services']['ecampus']['ports']]"; }
+[ "$(published '')" = "[('', '3000')]" ] || fail "sans BIND_ADDR, le port n'est pas publié partout : $(published '')"
+[ "$(published 127.0.0.1)" = "[('127.0.0.1', '3000')]" ] || fail "BIND_ADDR ignoré : $(published 127.0.0.1)"
+ok "port publié partout par défaut, restreint par BIND_ADDR"
 cat > docker-compose.override.yml <<YML
 services:
   ecampus:
@@ -68,6 +73,10 @@ env_of() { $P exec -T ecampus printenv "$1" </dev/null 2>/dev/null; }
 [ -z "$(env_of TUNNEL_TOKEN)" ] || fail "le jeton du tunnel est arrivé dans le conteneur de l'appli"
 [ "$($P exec -T ecampus id -un </dev/null)" = "node" ] || fail "l'appli ne tourne pas en utilisateur node"
 ok "le .env arrive au conteneur ; le jeton du tunnel reste dehors ; utilisateur node"
+STATUS="$($P exec -T ecampus cat /proc/1/status </dev/null)"
+echo "$STATUS" | grep -qE '^CapBnd:[[:space:]]+0+$' || fail "des capacités Linux restent disponibles"
+echo "$STATUS" | grep -qE '^NoNewPrivs:[[:space:]]+1$' || fail "no-new-privileges absent"
+ok "aucune capacité Linux, pas d'élévation de privilèges"
 $P --profile tunnel config --services </dev/null | grep -q cloudflared || fail "le profil tunnel ne déclare pas cloudflared"
 ok "profil tunnel valide"
 

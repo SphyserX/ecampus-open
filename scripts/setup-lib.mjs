@@ -111,10 +111,24 @@ export function setEnvVar(env, key, value) {
   return `${env}${env && !env.endsWith('\n') ? '\n' : ''}${key}=${value}\n`;
 }
 
+// Ligne « [adresse:]port:3000 » de docker-compose.yml, l'adresse étant écrite en dur ou tirée de BIND_ADDR.
+const PORT_LINE = /^\s*-\s*["']?(?:([\d.]+):|(\$\{BIND_ADDR:\+\$\{BIND_ADDR\}:\}))?(\d{1,5}):3000["']?\s*$/m;
 export function composePort(yaml) {
-  const m = yaml.match(/^\s*-\s*["']?(?:[\d.]+:)?(\d{1,5}):3000["']?\s*$/m);
-  const p = m ? Number(m[1]) : 3000;
+  const p = Number(yaml.match(PORT_LINE)?.[3] ?? 3000);
   return p >= 1 && p <= 65535 ? p : 3000;
+}
+
+// Adresse de publication du port ('' : toutes les adresses de la machine).
+export function composeBind(yaml, bindAddr) {
+  const m = yaml.match(PORT_LINE);
+  return m?.[1] ?? (m?.[2] ? bindAddr : '');
+}
+export const isLoopback = (addr) => /^(127\.\d+\.\d+\.\d+|::1|\[::1\])$/.test(addr);
+// Adresse à interroger depuis la machine elle-même.
+export function probeHost(addr) {
+  if (!addr || addr === '0.0.0.0') return '127.0.0.1';
+  const a = addr.replace(/^\[|\]$/g, '');
+  return a === '::' ? '[::1]' : a.includes(':') ? `[${a}]` : a;
 }
 
 // ---------- Lecture des sorties de commandes ----------
@@ -212,7 +226,7 @@ const RULES = [
   ['port-busy', /port is already allocated|EADDRINUSE|address already in use|Bind for .* failed/i, {
     title: 'Le port de l\'appli est déjà utilisé',
     why: 'Un autre programme (ou une ancienne installation) occupe le port que l\'appli veut utiliser.',
-    steps: ['Cherche qui l\'occupe : Linux ss -ltnp | grep :3000, macOS lsof -i :3000, Windows netstat -ano | findstr :3000.', 'Arrête-le, ou change le premier nombre de « 3000:3000 » dans docker-compose.yml (par exemple « 3001:3000 ») : l\'assistant le relit.', 'Relance npm run setup -- --docker.'],
+    steps: ['Cherche qui l\'occupe : Linux ss -ltnp | grep :3000, macOS lsof -i :3000, Windows netstat -ano | findstr :3000.', 'Arrête-le, ou dans docker-compose.yml, change le 3000 placé juste avant « :3000 » (par exemple « …3001:3000 ») : l\'assistant le relit.', 'Relance npm run setup -- --docker.'],
   }],
   ['disk-full', /ENOSPC|no space left/i, {
     title: 'Le disque est plein',

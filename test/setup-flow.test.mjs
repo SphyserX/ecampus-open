@@ -49,7 +49,7 @@ writeFileSync(stateFile, JSON.stringify(state));
 const r = rules[hit];
 for (const w of r.write || []) { mkdirSync(dirname(w.path), { recursive: true }); writeFileSync(w.path, w.content); }
 if (r.serve) {
-  const code = "require('http').createServer((q,s)=>{s.setHeader('content-type','application/json');s.end(q.url.includes('health')?'{\\"ok\\":true}':'{\\"configured\\":true}')}).listen(" + r.serve + ",'127.0.0.1')";
+  const code = "require('http').createServer((q,s)=>{s.setHeader('content-type','application/json');s.end(q.url.includes('health')?'{\\"ok\\":true}':'{\\"configured\\":true}')}).listen(" + r.serve + ",'" + (r.host || '127.0.0.1') + "')";
   const c = spawn(process.execPath, ['-e', code], { detached: true, stdio: 'ignore' });
   c.unref();
   writeFileSync(process.env.FAKE_SCENARIO + '.pid', String(c.pid));
@@ -66,7 +66,7 @@ function sandbox({ rules = [], deps = false, composePort = null, pkgName = 'ecam
   const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')); pkg.name = pkgName;
   writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
   for (const f of ['wrangler.toml', '.env.example', 'docker-compose.yml']) copyFileSync(join(REPO, f), join(dir, f));
-  if (composePort) writeFileSync(join(dir, 'docker-compose.yml'), readFileSync(join(dir, 'docker-compose.yml'), 'utf8').replace('"3000:3000"', `"${composePort}:3000"`));
+  if (composePort) writeFileSync(join(dir, 'docker-compose.yml'), readFileSync(join(dir, 'docker-compose.yml'), 'utf8').replace('3000:3000"', `${composePort}:3000"`));
   if (deps) { mkdirSync(join(dir, 'node_modules/wrangler'), { recursive: true }); writeFileSync(join(dir, 'node_modules/wrangler/package.json'), '{}'); }
   const bin = join(dir, 'bin'); mkdirSync(bin);
   writeFileSync(join(dir, 'fake.mjs'), FAKE);
@@ -521,6 +521,37 @@ test('Docker : le conteneur démarre mais l\'appli ne répond pas : les journaux
   assert.match(r.out, /ne répond pas/);
   assert.match(r.out, /Arrêt : APP_PASSWORD/);
   assert.ok(!r.out.includes('Secret123456789'), 'secret masqué dans les journaux affichés');
+});
+
+const ENV_PRET = 'ECAMPUS_URL=https://ecampus.paris-saclay.fr\nAPP_PASSWORD=MonMotDePasseExistant99\n';
+
+test('Docker : port ouvert sur le réseau : dit après la vérification, avec la façon de le fermer', async () => {
+  for (const extra of ['', 'BIND_ADDR=\n', 'BIND_ADDR=0.0.0.0\n']) {
+    const port = await freePort();
+    const sb = sandbox({ composePort: port, rules: dkRules(port) });
+    writeFileSync(join(sb.dir, '.env'), ENV_PRET + extra);
+    const r = await sb.run(['--docker', '--yes']);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, new RegExp(`port ${port} est joignable en HTTP non chiffré depuis toutes les adresses réseau`), extra);
+    assert.match(r.out, /ufw/);
+    assert.match(r.out, /BIND_ADDR=127\.0\.0\.1/);
+    assert.ok(r.out.indexOf('L\'appli répond') < r.out.indexOf('joignable en HTTP'), 'après la vérification');
+    sb.stopServer();
+  }
+});
+
+test('Docker : BIND_ADDR en boucle locale : pas d\'avertissement, et l\'appli est interrogée à cette adresse', async () => {
+  for (const line of ['BIND_ADDR=127.0.0.1\n', 'BIND_ADDR="127.0.0.2"  # tunnel\n']) {
+    const port = await freePort();
+    const host = line.includes('127.0.0.2') ? '127.0.0.2' : '127.0.0.1';
+    const sb = sandbox({ composePort: port, rules: dkRules(port, [{ match: 'compose up', serve: port, host, out: 'Started' }]) });
+    writeFileSync(join(sb.dir, '.env'), ENV_PRET + line);
+    const r = await sb.run(['--docker', '--yes']);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, new RegExp(`L'appli répond sur http://${host.replaceAll('.', '\\.')}:${port}`));
+    assert.doesNotMatch(r.out, /joignable en HTTP/);
+    sb.stopServer();
+  }
 });
 
 test('Docker --check : contrôle sans démarrer ni écrire .env', async () => {

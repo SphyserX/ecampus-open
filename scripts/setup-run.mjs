@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ISSUES_URL, parseArgs, normalizeEcampusUrl, validatePassword, generatePassword, readTomlVar, setTomlVar, setEnvVar,
-  composePort, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine, normalizeAppUrl, isYes, isNo,
+  composePort, composeBind, isLoopback, probeHost, isLoggedIn, workerState, parseSecretNames, explain, redact, tail, exeName, ownsName, shellLine, normalizeAppUrl, isYes, isNo,
   TOKEN_URL, CF_TOKEN_RE, updateSecret, accountIdsFromWhoami,
 } from './setup-lib.mjs';
 import { readHidden, readLine } from './prompt.mjs';
@@ -265,7 +265,7 @@ async function oneClick(args, p, name, secrets, whoOut) {
   if (isNo(go)) { info(`Non activée. ${later}`); return; }
   say('  1. Le formulaire Cloudflare s\'ouvre, déjà rempli (sinon, ouvre ce lien) :');
   say(`     ${TOKEN_URL}`);
-  say('  2. « Continue to summary », puis « Create Token ».');
+  say('  2. Choisis ton compte dans « Account Resources » à la place de « All accounts », puis « Continue to summary » et « Create Token ».');
   say('  3. Copie le token et colle-le ici.');
   openBrowser(TOKEN_URL);
   for (let i = 0; i < 3; i++) {
@@ -545,7 +545,9 @@ async function docker(args, p) {
   ok('Conteneur démarré');
 
   step(5, DK_STEPS, 'Vérification : l\'appli répond-elle ?');
-  const base = `http://127.0.0.1:${port}`;
+  // Comme Compose : la variable du terminal l'emporte sur .env, qui admet un commentaire en fin de ligne.
+  const bind = composeBind(read('docker-compose.yml'), process.env.BIND_ADDR ?? cur('BIND_ADDR').replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2'));
+  const base = `http://${probeHost(bind)}:${port}`;
   const h = await waitFor('santé', async () => {
     const r = await fetchStatus(`${base}/api/health`);
     let good = false; try { good = r.ok && JSON.parse(r.body).ok === true; } catch { /* pas prêt */ }
@@ -556,6 +558,11 @@ async function docker(args, p) {
     throw new Fail('Le conteneur tourne mais l\'appli ne répond pas.', { output: logs.out, custom: explain(logs.out) });
   }
   ok(`L'appli répond sur ${base}`);
+  if (!isLoopback(bind)) {
+    const where = ['', '0.0.0.0', '::', '[::]'].includes(bind) ? 'toutes les adresses réseau de cette machine' : `l'adresse ${bind}`;
+    warn(`Le port ${port} est joignable en HTTP non chiffré depuis ${where}, et Docker passe devant le pare-feu ufw.`);
+    info('Derrière un tunnel ou un reverse proxy installé sur cette machine, ferme-le : BIND_ADDR=127.0.0.1 dans .env, puis docker compose up -d.');
+  }
   return { url: base, updating: running };
 }
 

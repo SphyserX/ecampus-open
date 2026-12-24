@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   MIN_NODE, parseArgs, nodeOk, normalizeEcampusUrl, readTomlVar, setTomlVar, validatePassword, generatePassword,
-  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, exeName, ownsName, shellLine, normalizeAppUrl, isYes, isNo,
+  explain, redact, tail, workerState, isLoggedIn, parseSecretNames, setEnvVar, composePort, composeBind, probeHost, isLoopback, exeName, ownsName, shellLine, normalizeAppUrl, isYes, isNo,
 } from '../scripts/setup-lib.mjs';
 
 const TOML = `name = "ecampus"
@@ -210,6 +211,24 @@ test('composePort : port hôte lu dans docker-compose.yml, 3000 par défaut', ()
   assert.equal(composePort('    ports:\n      - 127.0.0.1:3005:3000\n'), 3005);
   assert.equal(composePort('services:\n  a:\n    image: x\n'), 3000);
   assert.equal(composePort('      - "99999:3000"'), 3000, 'port invalide ignoré');
+  assert.equal(composePort('    ports:\n      - "${BIND_ADDR:+${BIND_ADDR}:}3000:3000"\n'), 3000);
+  assert.equal(composePort('    ports:\n      - "${BIND_ADDR:+${BIND_ADDR}:}3007:3000"\n'), 3007);
+  assert.equal(composePort(readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8').replace('}3000:3000', '}3009:3000')), 3009, 'fichier du dépôt, port changé');
+});
+
+test('composeBind : adresse de publication du port, selon le fichier et BIND_ADDR', () => {
+  const line = (v) => `    ports:\n      - "${v}"\n`;
+  assert.equal(composeBind(line('3000:3000'), '127.0.0.1'), '', 'ancienne forme : BIND_ADDR sans effet');
+  assert.equal(composeBind(line('127.0.0.1:3000:3000'), ''), '127.0.0.1');
+  assert.equal(composeBind(line('${BIND_ADDR:+${BIND_ADDR}:}3000:3000'), ''), '');
+  assert.equal(composeBind(line('${BIND_ADDR:+${BIND_ADDR}:}3000:3000'), '192.168.1.10'), '192.168.1.10');
+});
+
+test('probeHost et isLoopback : où interroger l’appli, et si le port reste sur la machine', () => {
+  assert.deepEqual(['', '0.0.0.0', '192.168.1.10', '127.0.0.2', '::', '[::]', '::1', '[::1]'].map(probeHost),
+    ['127.0.0.1', '127.0.0.1', '192.168.1.10', '127.0.0.2', '[::1]', '[::1]', '[::1]', '[::1]']);
+  assert.deepEqual(['127.0.0.1', '127.0.0.2', '::1', '[::1]'].map(isLoopback), [true, true, true, true]);
+  assert.deepEqual(['', '0.0.0.0', '192.168.1.10', '::'].map(isLoopback), [false, false, false, false]);
 });
 
 test('parseArgs : la valeur d\'un --password donné par erreur n\'est ni répétée ni prise pour une option', () => {

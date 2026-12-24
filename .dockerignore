@@ -6,3 +6,11 @@ data
 .wrangler
 .git
 tunnel.env
+# Sauvegardes et copies des fichiers de réglages
+*.tgz
+*.tar.gz
+*.bak
+.env.*
+!.env.example
+tunnel.env.*
+scratch
