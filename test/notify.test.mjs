@@ -214,3 +214,21 @@ test('abonnement : hôte interne ou adresse illisible refusés', () => {
     assert.throws(() => n.addSubscription({ endpoint, keys }), /abonnement invalide/, String(endpoint));
   }
 });
+
+test('planificateur : entre deux synchros, chaque passage envoie les rappels et pose le sceau', async () => {
+  const { tick } = await import('../src/sync.mjs');
+  const { setMeta } = await import('../src/db.mjs');
+  reset('premier-mot-de-passe');
+  rt.env.UPDATE_CHECK = 'off'; rt.env.BROADCAST_CHECK = 'off';
+  n.setPrefs({ assign: ['1h'] });
+  const t = Math.floor(Date.now() / 1000);
+  seed(500, t + 1800, null);
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  setMeta('sync_finished', t); setMeta('sync_state', '');
+  await tick({ minutes: 45 });
+  assert.ok(getMeta('push_seal'));
+  assert.ok(sent.length >= 1, 'rappel envoyé sans attendre la synchro suivante');
+  const count = sent.length;
+  await tick({ minutes: 45 });
+  assert.equal(sent.length, count, 'jamais deux fois');
+});

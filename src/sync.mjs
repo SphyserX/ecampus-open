@@ -327,7 +327,7 @@ export async function tick(opts = {}) {
 
 async function runTick({ budget = Infinity, minutes = 45 } = {}) {
   if (!isSyncing() && nowSec() - (Number(getMeta('sync_finished')) || 0) >= minutes * 60) startSync('planifiée');
-  const r = isSyncing() ? await stepSync({ budget }) : { done: true };
+  const r = isSyncing() ? await stepSync({ budget }) : { done: true, idle: true };
   if (r.done && !r.idle) return r;
   if (!isSyncing()) await runNotifications().catch(() => {});
   return r;

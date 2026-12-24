@@ -83,3 +83,15 @@ test('une session déjà ouverte reçoit le cookie d’appareil, et la déconnex
   const out = await app.request('/api/auth/logout', { method: 'POST', headers: { cookie: session } });
   assert.equal(cookiesOf(out).ecampus_device, undefined, 'la déconnexion ne retire pas la confiance');
 });
+
+test('essai rendu : ni compté, ni prolongé ; les refus déjà anciens expirent à leur date', async () => {
+  const { recordFailure, releaseFailure, lockedFor } = await import('../src/auth.mjs');
+  const t = 1_800_000_000;
+  for (let i = 0; i < 4; i++) recordFailure(t, 'essai');
+  recordFailure(t + 500, 'essai'); releaseFailure('essai'); // panne du réseau, pas un refus
+  recordFailure(t + 700, 'essai');
+  assert.equal(lockedFor(t + 700, 'essai'), 0, 'plus de dix minutes après les quatre refus : un seul compte');
+  releaseFailure('essai');
+  for (let i = 0; i < 5; i++) recordFailure(t + 701, 'essai');
+  assert.equal(lockedFor(t + 701, 'essai'), 600, 'cinq vrais refus bloquent toujours');
+});

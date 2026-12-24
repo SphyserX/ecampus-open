@@ -71,12 +71,11 @@ export function lockedFor(now = Math.floor(Date.now() / 1000), key = 'login_fail
 export function recordFailure(now = Math.floor(Date.now() / 1000), key = 'login_fail') {
   let f = readFails(key);
   if (!f || now - f.at > LOCK_SECONDS) f = { n: 0, at: now };
-  f.n++; f.at = now;
-  setMeta(key, JSON.stringify(f));
+  setMeta(key, JSON.stringify({ n: f.n + 1, at: now, prev: f.at }));
 }
-// Rend un essai compté d'avance (mot de passe juste), sans effacer les échecs des autres.
+// Rend un essai compté d'avance (mot de passe juste, panne), sans effacer les échecs des autres ni repousser leur date.
 export function releaseFailure(key) {
   const f = readFails(key);
-  if (f?.n > 0) setMeta(key, JSON.stringify({ ...f, n: f.n - 1 }));
+  if (f?.n > 0) setMeta(key, JSON.stringify({ n: f.n - 1, at: f.prev ?? f.at }));
 }
 export const clearFailures = (key = 'login_fail') => setMeta(key, '');

@@ -83,7 +83,7 @@ export function createApp() {
 
   // Sans mot de passe, l'API ne répond qu'à un nom local : le nom d'un autre site pointé vers 127.0.0.1 ne lit rien. Contrôle posé sur la
   // route, comme la garde de session : une adresse écrite autrement (/%61pi/…) passe par le même.
-  app.use('/api/*', (c, next) => (!authRequired() && rt.env.ALLOW_NO_PASSWORD !== '1' && !LOCAL_HOSTS.includes(new URL(c.req.url).hostname) ? err(c, 403, 'hôte refusé') : next()));
+  app.use('/api/*', (c, next) => (!authRequired() && rt.env.ALLOW_NO_PASSWORD !== '1' && !LOCAL_HOSTS.includes(new URL(c.req.url).hostname) ? err(c, 403, 'Sans mot de passe (APP_PASSWORD), l’appli ne répond qu’à localhost ou 127.0.0.1.') : next()));
 
   // ---- Accès ----
   // Session lue dans le cookie. Refusée, son cookie est effacé : les fichiers de cours gardés par le navigateur (Vary: Cookie) ne

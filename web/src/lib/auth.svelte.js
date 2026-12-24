@@ -29,13 +29,17 @@ async function closeSession() {
 export async function checkAuth() {
   if (isPending() && !(await closeSession())) { await forget(); auth.phase = 'login'; return; }
   try {
-    const j = await (await fetch('/api/auth/state')).json();
+    const r = await fetch('/api/auth/state');
+    const j = await r.json();
+    if (r.status === 403) { auth.error = j.error; auth.phase = 'setup'; return; }
     auth.required = j.required;
+    try { localStorage.setItem('auth-required', j.required ? '1' : '0'); } catch { /* stockage indisponible */ }
     auth.configured = j.configured;
     if (j.required && j.configured && !j.authenticated) await forget();
     auth.phase = !j.configured ? 'setup' : j.authenticated ? 'ready' : 'login';
   } catch {
-    auth.required = true; // inconnu : la déconnexion reste proposée
+    // La déconnexion reste proposée si l'installation a un mot de passe (dernière réponse connue).
+    try { auth.required = localStorage.getItem('auth-required') === '1'; } catch { /* stockage indisponible */ }
     auth.phase = 'ready'; // hors ligne : on affiche ce qui est en cache
   }
 }

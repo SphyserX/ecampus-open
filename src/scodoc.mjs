@@ -71,8 +71,7 @@ async function login(creds, expected) {
     const end = form.text.indexOf('>', open.lastIndex);
     if (end < 0) break;
     const tag = form.text.slice(open.lastIndex, end);
-    const id = tag.indexOf('id="fm1"');
-    if (id >= 0) action = tag.slice(id + 8).match(/\saction="([^"]+)"/)?.[1];
+    if (tag.includes('id="fm1"')) action = tag.match(/\saction="([^"]+)"/)?.[1];
     open.lastIndex = end + 1;
   }
   if (!execution || !action) throw new Error('ScoDoc : formulaire du CAS introuvable');

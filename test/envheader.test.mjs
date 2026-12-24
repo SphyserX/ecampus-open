@@ -28,3 +28,10 @@ test('Worker vers objet resté sur une version sans sync : la requête passe, co
   assert.equal(await r.text(), 'corps');
   assert.equal(made, 2, 'un appel en échec peut casser son stub : la requête en prend un neuf');
 });
+
+test('en-tête x-ecampus-env envoyé par un client : jamais transmis (l’objet d’une version antérieure y lirait ses variables)', async () => {
+  let seen;
+  const old = { sync: async () => { throw new TypeError('absent'); }, fetch: async (r) => { seen = [r.headers.has('x-ecampus-env'), r.headers.get('cookie'), r.method, await r.text()]; return new Response('ok'); } };
+  await forward(() => old, new Request('https://a.test/api/auth/login', { method: 'POST', body: 'corps', headers: { 'X-Ecampus-Env': 'eyJ9', cookie: 'a=1' } }), {});
+  assert.deepEqual(seen, [false, 'a=1', 'POST', 'corps']);
+});

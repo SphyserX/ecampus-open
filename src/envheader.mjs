@@ -5,9 +5,12 @@
 // Après une mise à jour, l'objet peut garder l'ancien code quelques minutes (Cloudflare diffère son remplacement), et l'ancien Worker
 // peut joindre un objet neuf : l'objet garde donc toujours une méthode fetch, et l'absence de sync n'arrête pas la requête (l'objet
 // répond avec les variables qu'il a). `getStub` rend un stub neuf : une erreur peut rendre le précédent inutilisable.
+// Jusqu'à la 1.4.1, l'objet lisait ses variables dans l'en-tête x-ecampus-env : celui qu'un client enverrait est toujours retiré.
 export async function forward(getStub, request, vars) {
   try { await getStub().sync(vars); } catch { /* objet resté sur une version sans sync */ }
-  return getStub().fetch(request);
+  const headers = new Headers(request.headers);
+  headers.delete('x-ecampus-env');
+  return getStub().fetch(new Request(request, { headers }));
 }
 
 // Met `target` à l'image de `fresh` (clés supprimées comprises), en place : d'autres modules en gardent la référence.
