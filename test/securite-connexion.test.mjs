@@ -163,6 +163,23 @@ test('SCODOC_URL changée : ni l’hôte retenu ni le blocage de l’ancienne ad
   assert.equal(getMeta('scodoc_host'), 'cas2.test');
 });
 
+test('notes désactivées pendant une requête : la réponse en route aboutit, sans erreur ni hôte retenu à tort', async () => {
+  const { disableNotes } = await import('../src/scodoc.mjs');
+  world();
+  rt.fetchExtra = ((f) => async (url, o) => { if (url.includes('/services/data.php')) disableNotes(); return f(url, o); })(rt.fetchExtra);
+  assert.deepEqual(await query('semestresEtudiant', {}, { user: 'etudiant', password: PW }), []);
+  assert.equal(getMeta('scodoc_host'), 'cas.test');
+});
+
+test('refus sans mot de passe d’appli : le blocage déchiffré ne contient pas le mot de passe', async () => {
+  const { decryptSecret } = await import('../src/secret.mjs');
+  const w = world({ APP_PASSWORD: '', UVSQ_USER: 'etudiant', UVSQ_PASSWORD_B64: Buffer.from(PW).toString('base64') });
+  w.refuse = true;
+  await assert.rejects(syncScodoc(), /refusé/);
+  assert.equal((await decryptSecret(getMeta('scodoc_blocked'))).includes(PW), false);
+  assert.deepEqual(await syncScodoc(), { skipped: true, blocked: true });
+});
+
 test('identifiants effacés : les hôtes retenus aussi', async () => {
   world();
   await tokenFromCredentials(typed);

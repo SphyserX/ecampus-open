@@ -94,8 +94,8 @@ test('notes : identifiants vérifiés et enregistrés à nouveau, le blocage est
   const { saveCredentials, syncScodoc, disableNotes, clearCredentials } = await import('../src/scodoc.mjs');
   await saveCredentials('etudiant', 'mot-de-passe-fictif');
   setMeta('notes_on', '1');
-  const { encryptSecret } = await import('../src/secret.mjs');
-  setMeta('scodoc_blocked', await encryptSecret(`${mock.url}/scodoc\0etudiant\0mot-de-passe-fictif`));
+  const { createHash } = await import('node:crypto');
+  setMeta('scodoc_blocked', createHash('sha256').update('etudiant\0mot-de-passe-fictif').digest('hex'));
   assert.equal((await syncScodoc()).blocked, true);
   await saveCredentials('etudiant', 'mot-de-passe-fictif');
   assert.equal((await syncScodoc()).semestres, 1, 'même identifiants, saisis et vérifiés : la synchro repart');

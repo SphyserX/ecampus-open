@@ -245,3 +245,20 @@ test('planificateur : avant la première synchro, rien n’est noté comme déj�
   await tick({ minutes: 45 });
   assert.ok(getMeta('notif_baseline'));
 });
+
+test('planificateur : token expiré, la synchro échoue mais les rappels partent', async () => {
+  const { tick } = await import('../src/sync.mjs');
+  const { setMeta } = await import('../src/db.mjs');
+  reset('premier-mot-de-passe');
+  const messages = [];
+  n.setTransport(async (sub, payload) => { messages.push(JSON.parse(payload).title); });
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  const t = Math.floor(Date.now() / 1000);
+  n.setPrefs({ assign: ['1h'] });
+  seed(501, t + 1800, null);
+  setMeta('ecampus_token', 'a'.repeat(32)); setMeta('sync_finished', t - 86400); setMeta('sync_state', '');
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ exception: 'x', errorcode: 'invalidtoken', message: 'Jeton invalide' });
+  try { assert.ok((await tick({ minutes: 45 })).fatal); } finally { globalThis.fetch = real; setMeta('ecampus_token', ''); }
+  assert.ok(messages.some((m) => /Devoir 501/.test(m)), messages.join(' | '));
+});

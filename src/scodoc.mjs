@@ -100,15 +100,17 @@ export async function query(q, params = {}, creds = null) {
   creds ??= await credentials();
   if (!creds) throw new AuthError('identifiants absents de la configuration');
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!session) session = await login(creds, typed && attempt === 0 ? null : knownHost());
+    // Gardée à part : les réglages peuvent oublier ou remplacer la session pendant l'attente d'une réponse.
+    const s = session ?? await login(creds, typed && attempt === 0 ? null : knownHost());
+    session = s;
     const url = `${BASE()}/services/data.php?${new URLSearchParams({ q, ...params })}`;
-    const res = await session.request(url);
+    const res = await s.request(url);
     let json;
     try { json = JSON.parse(res.text); } catch { throw new Error(`ScoDoc : réponse illisible (HTTP ${res.status})`); }
-    if (json.redirect) { session = null; continue; }
+    if (json.redirect) { if (session === s) session = null; continue; }
     if (json.erreur) throw new Error(`ScoDoc : ${json.erreur}`);
     // Session acceptée par le site : l'hôte de connexion est retenu.
-    if (session.loginHost) { setMeta('scodoc_host', session.loginHost); setMeta('scodoc_base', BASE()); session.loginHost = null; }
+    if (s.loginHost) { setMeta('scodoc_host', s.loginHost); setMeta('scodoc_base', BASE()); s.loginHost = null; }
     return json;
   }
   throw new AuthError('ScoDoc : session refusée après reconnexion');
@@ -122,14 +124,11 @@ export function keepGrades(r) {
   return { publie, ues, ressources, saes, options, semestre: { numero: sem.numero, annee_universitaire: sem.annee_universitaire, date_debut: sem.date_debut, notes: sem.notes, rang: sem.rang, ECTS: sem.ECTS } };
 }
 
-// Identifiants bloqués après un échec : gardés chiffrés (comme le mot de passe) avec l'adresse du site, pour reconnaître « les mêmes ».
-const blockKey = ({ user, password }) => `${BASE()}\0${user}\0${password}`;
-// Jusqu'à la 1.4.1, le blocage était une empreinte SHA-256 : reconnue une dernière fois, puis remplacée par la forme chiffrée.
-async function oldBlock(value, { user, password }) {
-  if (!/^[0-9a-f]{64}$/.test(value)) return false;
-  const d = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${user}\0${password}`));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('') === value;
-}
+// Identifiants bloqués après un échec : une empreinte, gardée chiffrée (seule, elle se casse vite), avec l'adresse du site pour
+// reconnaître « les mêmes ». Jusqu'à la 1.4.1 elle était en clair et sans l'adresse : reconnue une dernière fois, puis remplacée.
+const sha256 = async (text) => [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const blockKey = ({ user, password }) => sha256(`${BASE()}\0${user}\0${password}`);
+const isOldBlock = async (value, { user, password }) => value === await sha256(`${user}\0${password}`);
 
 export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
   if (!notesEnabled()) return { skipped: true };
@@ -143,8 +142,8 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     const blocked = getMeta('scodoc_blocked');
     if (blocked && creds) {
       const known = await decryptSecret(blocked).catch(() => null);
-      if (known === blockKey(creds)) return { skipped: true, blocked: true };
-      if (await oldBlock(blocked, creds)) { setMeta('scodoc_blocked', await encryptSecret(blockKey(creds))); return { skipped: true, blocked: true }; }
+      if (known === await blockKey(creds)) return { skipped: true, blocked: true };
+      if (await isOldBlock(blocked, creds)) { setMeta('scodoc_blocked', await encryptSecret(await blockKey(creds))); return { skipped: true, blocked: true }; }
       if (known === null) setMeta('scodoc_blocked', ''); // valeur illisible : effacée, un nouvel essai a lieu
     }
     const sems = await query('semestresEtudiant');
@@ -164,7 +163,7 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     return { semestres: n };
   } catch (e) {
     if (e instanceof CredentialsRefused || e instanceof HostChanged) {
-      if (creds) setMeta('scodoc_blocked', await encryptSecret(blockKey(creds)));
+      if (creds) setMeta('scodoc_blocked', await encryptSecret(await blockKey(creds)));
       setMeta('scodoc_error', e instanceof HostChanged ? e.message : 'Identifiant ou mot de passe refusé : ressaisis-les dans Réglages, Notes.');
     } else if (e.message !== 'identifiants illisibles') setMeta('scodoc_error', e.message);
     throw e;

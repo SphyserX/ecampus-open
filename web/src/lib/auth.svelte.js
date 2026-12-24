@@ -54,7 +54,8 @@ export async function login(password) {
   return false;
 }
 
-// La déconnexion efface aussi les copies locales, avec ou sans réseau : un appareil partagé ne garde rien. Marque et effacement
+// La déconnexion efface aussi les copies locales, avec ou sans réseau. Les fichiers de cours
+// déjà ouverts restent dans le cache du navigateur tant que le serveur n'a pas retiré le cookie. Marque et effacement
 // d'abord : l'appli peut être fermée avant la réponse du serveur. Second effacement ensuite, pour un chargement en cours.
 export async function logout() {
   setPending(true);
