@@ -9,7 +9,7 @@ Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version
 - **Notes perso.** Un lien piégé collé dans une note ne peut plus exécuter de code, et la page n'accepte plus que ses propres scripts.
 - **Cloudflare.** Les secrets n'apparaissent plus dans les journaux du Worker. Si tu as déjà partagé une sortie de « wrangler tail », change APP_PASSWORD et le token Cloudflare de la mise à jour en un clic.
 - **Connexion.** Les requêtes trop grosses sont refusées avant d'être lues, et les essais simultanés sont tous comptés.
-- **Déconnexion.** Les fichiers de cours déjà ouverts ne sont plus lisibles après « Se déconnecter ». Sans réseau, la session est fermée à la prochaine ouverture avec réseau, et ces fichiers restent lisibles jusque-là. Les copies locales sont effacées quand la session n'est plus valable.
+- **Déconnexion.** Les fichiers de cours déjà ouverts ne sont plus lisibles après « Se déconnecter » (ceux ouverts avant cette version : au plus tard 24 heures après). Sans réseau, la session est fermée à la prochaine ouverture avec réseau, et ces fichiers restent lisibles jusque-là. Les copies locales sont effacées quand la session n'est plus valable.
 - **Notifications.** Changer APP_PASSWORD les coupe sur les appareils qui ne se reconnectent pas. Mets d'abord à jour, laisse l'appli tourner dix minutes, puis change-le. Les adresses du réseau local sont refusées.
 - **Docker.** BIND_ADDR=127.0.0.1 dans le fichier .env ferme le port 3000 au réseau, à mettre derrière un tunnel ou un reverse proxy ; le réglage par défaut ne change pas. Le conteneur tourne sans aucun privilège.
 - **Node sans Docker.** La base n'est lisible que par le compte qui lance l'appli. Sans mot de passe, l'appli ne répond qu'à localhost et 127.0.0.1.

@@ -312,13 +312,13 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **Tes données pendant une mise à jour.** Elles ne sont pas touchées : le code est remplacé, la base reste (volume Docker, base du Worker). Quand une version fait évoluer la base, l'appli applique elle-même les changements au démarrage, un par un, chacun dans une transaction : s'il échoue, rien n'est modifié à moitié, l'appli refuse de démarrer et la cause est dans les journaux (`docker compose logs ecampus`, ou `npx wrangler tail`). **Revenir à une version plus ancienne après une mise à jour n'est pas supporté** : à partir de la 1.1.0, l'appli refuse de démarrer sur une base plus récente qu'elle, pour ne rien abîmer ; la 1.0.0 n'a pas cette protection. Sur Docker, fais une [sauvegarde](#mettre-à-jour-sauvegarder-désinstaller) avant une mise à jour importante.
 
-**Sauvegarder** : sur Docker, arrête l'appli puis archive son volume, depuis le dossier du projet (sous Windows, dans l'« Invite de commandes » et non PowerShell, qui abîme l'archive ; la dernière ligne ne s'y applique pas) :
+**Sauvegarder** : sur Docker, arrête l'appli puis archive son volume, depuis le dossier du projet (sous Windows, dans l'« Invite de commandes » et non PowerShell, qui abîme l'archive ; la première ligne ne s'y applique pas) :
 
 ```bash
+touch ecampus-data.tgz && chmod 600 ecampus-data.tgz
 docker compose stop
 docker compose run --rm --no-deps -T ecampus tar czf - -C /data . > ecampus-data.tgz
 docker compose start
-chmod 600 ecampus-data.tgz
 ```
 
 Vérifie que l'archive contient bien `ecampus.db` : `tar tzf ecampus-data.tgz`. Pour la remettre en place (elle **remplace** les données actuelles ; une archive vide ou abîmée est refusée sans rien toucher) :
