@@ -2,6 +2,21 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.4.2
+
+### Sécurité
+- **Mot de passe universitaire.** Quand tes identifiants sont gardés dans l'appli, ils ne partent qu'en HTTPS et vers la page de connexion de la dernière réussite. Si son adresse change, rien n'est envoyé : l'appli te montre la nouvelle adresse et attend que tu ressaisisses le mot de passe. Un mot de passe refusé est gardé chiffré.
+- **Notes perso.** Un lien piégé collé dans une note ne peut plus exécuter de code, et la page n'accepte plus que ses propres scripts.
+- **Cloudflare.** Les secrets n'apparaissent plus dans les journaux du Worker. Si tu as déjà partagé une sortie de `wrangler tail`, change `APP_PASSWORD` et le token Cloudflare de la mise à jour en un clic.
+- **Connexion.** Les requêtes trop grosses sont refusées avant d'être lues, et les essais simultanés sont tous comptés.
+- **Déconnexion.** Les fichiers de cours déjà ouverts ne sont plus lisibles après « Se déconnecter ». Sans réseau, la session est fermée à la prochaine ouverture avec réseau. Les copies locales sont effacées quand la session n'est plus valable.
+- **Notifications.** Changer `APP_PASSWORD` les coupe sur les appareils qui ne se reconnectent pas. Les adresses du réseau local sont refusées.
+- **Docker.** `BIND_ADDR=127.0.0.1` dans `.env` ferme le port 3000 au réseau, à mettre derrière un tunnel ou un reverse proxy ; le réglage par défaut ne change pas. Le conteneur tourne sans aucun privilège.
+- **Node sans Docker.** La base n'est lisible que par le compte qui lance l'appli. Sans mot de passe, l'appli ne répond qu'à `localhost` et `127.0.0.1`.
+
+### À savoir
+- Docker : si tu as modifié la ligne `ports` de `docker-compose.yml`, `git pull` signale un conflit. Annule ta modification (`git checkout docker-compose.yml`), utilise `BIND_ADDR` pour l'adresse, et remets ton numéro de port si tu l'avais changé.
+
 ## 1.4.1
 
 ### Nouveautés
