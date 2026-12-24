@@ -1,4 +1,6 @@
 // État partagé : rendu immédiat depuis le cache local du navigateur, rafraîchi en arrière-plan.
+import { auth } from './auth.svelte.js';
+
 const KEY = 'overview-v1';
 let initial = null;
 try { initial = JSON.parse(localStorage.getItem(KEY)); } catch { /* cache absent ou corrompu */ }
@@ -11,10 +13,14 @@ export const app = $state({
 });
 
 export async function loadOverview() {
+  // Hors session (déconnexion, écran de connexion), rien n'est relu ni recopié sur l'appareil.
+  if (auth.phase !== 'ready') return;
   try {
     const r = await fetch('/api/overview');
     if (!r.ok) throw new Error(String(r.status));
-    app.data = await r.json();
+    const data = await r.json();
+    if (auth.phase !== 'ready') return;
+    app.data = data;
     app.offline = false;
     localStorage.setItem(KEY, JSON.stringify(app.data));
     // Pastille sur l'icône de l'application installée : nombre de devoirs encore à rendre.

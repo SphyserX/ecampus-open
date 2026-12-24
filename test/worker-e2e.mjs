@@ -282,6 +282,8 @@ try {
     assert.match(got.headers.authorization, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/);
     const msg = JSON.parse(ece.decrypt(got.body, { version: 'aes128gcm', privateKey: ecdh, authSecret: b64u(auth) }).toString('utf8'));
     assert.equal(msg.body, 'Notifications activées sur cet appareil.');
+    assert.equal((await jpost('/api/push/subscribe', { ...sub, silent: true })).status, 200);
+    assert.equal(pushes.length, 1, 'réenregistrement à l’ouverture de l’appli : aucun message envoyé');
     assert.equal((await jpost('/api/push/subscribe', { endpoint: 'http://exemple.test/x', keys: { p256dh: 'a', auth: 'b' } })).status, 400, 'HTTP distant refusé');
   });
 

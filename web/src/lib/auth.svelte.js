@@ -1,11 +1,37 @@
 // Accès à l'appli : mot de passe sur les installations publiques (Cloudflare Workers).
 export const auth = $state({ phase: 'loading', required: false, configured: true, error: '', busy: false });
 
+// Copies locales des données (lecture hors ligne) : effacées dès que la session est fermée ou refusée.
+export async function forget() {
+  try { localStorage.removeItem('overview-v1'); } catch { /* stockage indisponible */ }
+  try { await caches?.delete('api-v1'); } catch { /* pas de cache */ }
+}
+
+// Déconnexion que le serveur n'a pas confirmée : le cookie reste valable, elle est refaite à la prochaine ouverture.
+const PENDING = 'logout-pending';
+let unsent = false; // tient lieu de marque pour cette page si le stockage refuse
+function setPending(on) {
+  unsent = on;
+  try { if (on) localStorage.setItem(PENDING, '1'); else localStorage.removeItem(PENDING); } catch { /* stockage indisponible */ }
+}
+const isPending = () => { try { return unsent || localStorage.getItem(PENDING) === '1'; } catch { return unsent; } };
+
+async function closeSession() {
+  const r = await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+  setPending(!r?.ok);
+  auth.error = r?.ok ? '' : r
+    ? 'Le serveur n’a pas confirmé la déconnexion : la session de cet appareil sera fermée à la prochaine ouverture.'
+    : 'Pas de réseau : la session de cet appareil sera fermée à la prochaine ouverture avec réseau.';
+  return !!r?.ok;
+}
+
 export async function checkAuth() {
+  if (isPending() && !(await closeSession())) { await forget(); auth.phase = 'login'; return; }
   try {
     const j = await (await fetch('/api/auth/state')).json();
     auth.required = j.required;
     auth.configured = j.configured;
+    if (j.required && j.configured && !j.authenticated) await forget();
     auth.phase = !j.configured ? 'setup' : j.authenticated ? 'ready' : 'login';
   } catch {
     auth.phase = 'ready'; // hors ligne : on affiche ce qui est en cache
@@ -16,15 +42,15 @@ export async function login(password) {
   auth.busy = true; auth.error = '';
   try {
     const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
-    if (r.ok) { auth.phase = 'ready'; return true; }
+    if (r.ok) { setPending(false); auth.phase = 'ready'; return true; }
     auth.error = (await r.json().catch(() => ({}))).error ?? `Échec (${r.status})`;
   } catch { auth.error = 'Serveur injoignable.'; } finally { auth.busy = false; }
   return false;
 }
 
-// La déconnexion efface aussi les copies locales : un appareil partagé ne garde rien.
+// La déconnexion efface aussi les copies locales, avec ou sans réseau : un appareil partagé ne garde rien.
 export async function logout() {
-  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-  try { localStorage.removeItem('overview-v1'); await caches?.delete('api-v1'); } catch { /* pas de cache */ }
+  await closeSession();
   auth.phase = 'login';
+  await forget();
 }

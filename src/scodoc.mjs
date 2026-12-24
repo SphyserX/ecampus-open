@@ -4,7 +4,7 @@ import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { courseLabel } from './names.mjs';
 import { createSession } from './http-session.mjs';
-import { formsOf } from './sso.mjs';
+import { formsOf, checkLoginHost } from './sso.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
 
 const BASE = () => String(rt.env.SCODOC_URL || 'https://bulletins.iut-velizy.uvsq.fr').replace(/\/$/, '');
@@ -35,9 +35,10 @@ export async function saveCredentials(user, password) {
   setMeta('scodoc_blocked', ''); // identifiants saisis (et vérifiés par l'appelant) : on réessaie, même s'ils sont identiques aux précédents
   session = null;
 }
-// Efface seulement l'identifiant et le mot de passe.
+// Efface l'identifiant, le mot de passe et les hôtes de connexion retenus.
 export function clearCredentials() {
   setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_blocked', '');
+  for (const k of ['sso_host', 'sso_base', 'scodoc_host', 'scodoc_base']) setMeta(k, '');
   session = null;
 }
 // Désactive les notes : efface le bulletin enregistré (les identifiants restent s'ils servent encore au renouvellement du token).
@@ -50,17 +51,35 @@ export function disableNotes() {
 export class AuthError extends Error {}
 // Identifiants refusés par le CAS : inutile (et dangereux pour le compte) de réessayer avec les mêmes.
 export class CredentialsRefused extends AuthError {}
+// La page de connexion a changé d'hôte ou n'est pas en HTTPS : le mot de passe n'est pas envoyé.
+export class HostChanged extends AuthError {}
 
-async function login(creds) {
+// Hôte où le mot de passe a été envoyé à la dernière connexion réussie, oublié si SCODOC_URL a changé depuis.
+const knownHost = () => {
+  const base = getMeta('scodoc_base');
+  return base && base !== BASE() ? null : getMeta('scodoc_host');
+};
+
+async function login(creds, expected) {
   const s = createSession({ label: 'ScoDoc' });
   // doAuth.php renvoie vers le formulaire du CAS ; on le remplit, le CAS renvoie le ticket à doAuth.php.
   const form = await s.follow(`${BASE()}/services/doAuth.php`);
   const execution = form.text.match(/name="execution"\s+value="([^"]+)"/)?.[1];
-  const action = form.text.match(/<form[^>]*id="fm1"[^>]*action="([^"]+)"/)?.[1];
+  // Balise <form id="fm1">, cherchée balise par balise pour que la lecture reste linéaire.
+  let action;
+  for (const open = /<form/g; !action && open.exec(form.text);) {
+    const end = form.text.indexOf('>', open.lastIndex);
+    if (end < 0) break;
+    const tag = form.text.slice(open.lastIndex, end);
+    const id = tag.indexOf('id="fm1"');
+    if (id >= 0) action = tag.slice(id + 8).match(/action="([^"]+)"/)?.[1];
+    open.lastIndex = end + 1;
+  }
   if (!execution || !action) throw new Error('ScoDoc : formulaire du CAS introuvable');
   // action="login" sans paramètre : on garde le « service » de la page du formulaire.
   const target = new URL(action.replace(/&amp;/g, '&'), form.url);
   if (!target.search) target.search = new URL(form.url).search;
+  try { checkLoginHost(target, BASE(), expected); } catch (e) { throw new HostChanged(e.message); }
   const loginUrl = target.href;
   const body = new URLSearchParams({ username: creds.user, password: creds.password, execution, _eventId: 'submit', geolocation: '' }).toString();
   const res = await s.request(loginUrl, { method: 'POST', body });
@@ -69,17 +88,20 @@ async function login(creds) {
     if (formsOf(res.text).some((f) => 'execution' in f.fields && 'password' in f.fields)) throw new CredentialsRefused('identifiants UVSQ refusés');
     throw new AuthError(`ScoDoc : connexion CAS refusée (HTTP ${res.status})`);
   }
+  setMeta('scodoc_host', target.host); setMeta('scodoc_base', BASE());
   await s.follow(res.location);
   return s;
 }
 
 // Appel à data.php ; une session expirée (réponse « redirect ») déclenche une seule reconnexion.
+// `creds` sans `stored: true` : identifiants qui viennent d'être saisis, l'hôte de connexion est appris au lieu d'être comparé.
 export async function query(q, params = {}, creds = null) {
+  const typed = !!creds && !creds.stored;
   if (creds) session = null; // identifiants fournis (vérification) : on repart d'une session neuve
   creds ??= await credentials();
   if (!creds) throw new AuthError('identifiants absents de la configuration');
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!session) session = await login(creds);
+    if (!session) session = await login(creds, typed && attempt === 0 ? null : knownHost());
     const url = `${BASE()}/services/data.php?${new URLSearchParams({ q, ...params })}`;
     const res = await session.request(url);
     let json;
@@ -99,26 +121,27 @@ export function keepGrades(r) {
   return { publie, ues, ressources, saes, options, semestre: { numero: sem.numero, annee_universitaire: sem.annee_universitaire, date_debut: sem.date_debut, notes: sem.notes, rang: sem.rang, ECTS: sem.ECTS } };
 }
 
-// Empreinte des identifiants, pour reconnaître « les mêmes » sans garder le mot de passe.
-async function fingerprint({ user, password }) {
-  const d = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${user}\0${password}`));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+// Identifiants bloqués après un échec : gardés chiffrés (comme le mot de passe) avec l'adresse du site, pour reconnaître « les mêmes ».
+const blockKey = ({ user, password }) => `${BASE()}\0${user}\0${password}`;
 
 export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
   if (!notesEnabled()) return { skipped: true };
-  // Un refus bloque les nouvelles tentatives tant que les identifiants ne changent pas (empreinte, jamais le mot de passe).
-  let print = '';
+  // Un refus ou un changement d'hôte bloque les nouvelles tentatives tant que les identifiants ne sont pas ressaisis ou changés.
+  let creds;
   try {
-    let creds;
     try { creds = await credentials(); } catch {
       setMeta('scodoc_error', 'Identifiants illisibles (le mot de passe de l’appli a changé ?) : ressaisis-les dans Réglages, Notes.');
       throw new Error('identifiants illisibles');
     }
-    print = creds ? await fingerprint(creds) : '';
-    if (print && getMeta('scodoc_blocked') === print) return { skipped: true, blocked: true };
+    const blocked = getMeta('scodoc_blocked');
+    if (blocked && creds) {
+      const known = await decryptSecret(blocked).catch(() => null);
+      if (known === blockKey(creds)) return { skipped: true, blocked: true };
+      if (known === null) setMeta('scodoc_blocked', ''); // valeur illisible : effacée, un nouvel essai a lieu
+    }
     const sems = await query('semestresEtudiant');
     const list = Array.isArray(sems) ? sems : [];
+    setMeta('scodoc_blocked', '');
     const put = rt.db.prepare('INSERT INTO scodoc(semestre,json,synced_at) VALUES(?,?,?) ON CONFLICT(semestre) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at');
     let n = 0;
     for (const s of list) {
@@ -132,9 +155,9 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     setMeta('scodoc_error', '');
     return { semestres: n };
   } catch (e) {
-    if (e instanceof CredentialsRefused) {
-      if (print) setMeta('scodoc_blocked', print);
-      setMeta('scodoc_error', 'Identifiant ou mot de passe refusé : ressaisis-les dans Réglages, Notes.');
+    if (e instanceof CredentialsRefused || e instanceof HostChanged) {
+      if (creds) setMeta('scodoc_blocked', await encryptSecret(blockKey(creds)));
+      setMeta('scodoc_error', e instanceof HostChanged ? e.message : 'Identifiant ou mot de passe refusé : ressaisis-les dans Réglages, Notes.');
     } else if (e.message !== 'identifiants illisibles') setMeta('scodoc_error', e.message);
     throw e;
   }

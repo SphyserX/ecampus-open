@@ -94,8 +94,8 @@ test('notes : identifiants vérifiés et enregistrés à nouveau, le blocage est
   const { saveCredentials, syncScodoc, disableNotes, clearCredentials } = await import('../src/scodoc.mjs');
   await saveCredentials('etudiant', 'mot-de-passe-fictif');
   setMeta('notes_on', '1');
-  const print = async () => { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('etudiant\0mot-de-passe-fictif')); return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join(''); };
-  setMeta('scodoc_blocked', await print());
+  const { encryptSecret } = await import('../src/secret.mjs');
+  setMeta('scodoc_blocked', await encryptSecret(`${mock.url}/scodoc\0etudiant\0mot-de-passe-fictif`));
   assert.equal((await syncScodoc()).blocked, true);
   await saveCredentials('etudiant', 'mot-de-passe-fictif');
   assert.equal((await syncScodoc()).semestres, 1, 'même identifiants, saisis et vérifiés : la synchro repart');
@@ -183,7 +183,7 @@ test('notes : une page de maintenance du CAS donne un 502 et ne compte pas dans 
     const r = await put('/api/settings/scodoc', { username: 'etudiant', password: 'maintenance' }, cookie);
     assert.equal(r.status, 502, `essai ${i + 1}`);
   }
-  assert.equal(getMeta('scodoc_fail') ?? '', '', 'aucun échec compté');
+  assert.equal(JSON.parse(getMeta('scodoc_fail') || '{"n":0}').n, 0, 'aucun échec compté');
   const bad = await put('/api/settings/scodoc', { username: 'etudiant', password: 'mauvais' }, cookie);
   assert.equal(bad.status, 400, 'un vrai refus reste un refus');
   assert.ok(getMeta('scodoc_fail'), 'et lui est compté');

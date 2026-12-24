@@ -36,7 +36,7 @@
   {:else}
     <p class="hint-p">Pour se mettre à jour elle-même, l'appli a besoin d'un <b>token Cloudflare</b> qui lui permet de redéployer ton Worker, et rien d'autre. Trente secondes :</p>
     <a class="btn pri block" href={TOKEN_URL} target="_blank" rel="noopener noreferrer">1. Créer le token chez Cloudflare</a>
-    <p class="hint-p">2. Dans la page qui s'ouvre, déjà remplie : « Continue to summary », puis « Create Token ».<br />3. Copie le token et colle-le ci-dessous.</p>
+    <p class="hint-p">2. Dans la page qui s'ouvre, déjà remplie : choisis ton compte dans « Account Resources » à la place de « All accounts », puis « Continue to summary » et « Create Token ».<br />3. Copie le token et colle-le ci-dessous.</p>
     <details class="manual">
       <summary>Le formulaire n'est pas rempli ?</summary>
       <p class="hint-p">« Create Token », « Create Custom Token ». Permissions : <b>Account</b>, <b>Workers Scripts</b>, <b>Edit</b>. Account Resources : ton compte. Rien d'autre.</p>

@@ -2,7 +2,8 @@ import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabel } from './names.mjs';
-import { upcomingExams } from './ical.mjs';
+import { upcomingExams, internalHostError } from './ical.mjs';
+import { encryptSecret, decryptSecret } from './secret.mjs';
 import { generateVapid, sendPush } from './webpush.mjs';
 
 const db = () => rt.db;
@@ -24,12 +25,30 @@ export function addSubscription(sub) {
   // HTTPS obligatoire ; un récepteur local en HTTP n'est accepté que pour les tests (ALLOW_LOCAL_HTTP=1).
   const secure = /^https:\/\//.test(sub.endpoint);
   const local = rt.env.ALLOW_LOCAL_HTTP === '1' && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(sub.endpoint);
-  if (!secure && !local) throw new Error('abonnement invalide');
+  let url = null;
+  try { url = new URL(sub.endpoint); } catch { url = null; }
+  if ((!secure && !local) || !url || internalHostError(url)) throw new Error('abonnement invalide');
   db().prepare(`INSERT INTO push_subs(endpoint,p256dh,auth,created_at) VALUES(?,?,?,?)
     ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh, auth=excluded.auth`).run(sub.endpoint, sub.keys.p256dh, sub.keys.auth, Math.floor(Date.now() / 1000));
 }
 export const removeSubscription = (endpoint) => db().prepare('DELETE FROM push_subs WHERE endpoint = ?').run(endpoint);
 export const subscriptionCount = () => db().prepare('SELECT COUNT(*) n FROM push_subs').get().n;
+
+// Les abonnements suivent APP_PASSWORD : le sceau (meta « push_seal ») ne se relit qu'avec le même mot de passe, sinon les
+// appareils sont oubliés. Sans sceau, il est posé et les abonnements restent. Sans mot de passe (usage local), rien n'est retiré.
+export async function pruneSubscriptions() {
+  if (!rt.env.APP_PASSWORD) return;
+  const seal = getMeta('push_seal');
+  if (seal) {
+    try { await decryptSecret(seal); return; } catch {
+      if (getMeta('push_seal') !== seal) return; // déjà traité par un appel simultané
+      db().exec('DELETE FROM push_subs');
+      setMeta('push_seal', '');
+    }
+  }
+  const fresh = await encryptSecret('push');
+  if (!getMeta('push_seal')) setMeta('push_seal', fresh);
+}
 
 // Envoi réel ; remplaçable dans les tests.
 let transport = async (sub, payload) => sendPush(sub, payload, { vapid: await getVapid(), subject: subject(), ttl: 6 * 3600 });
@@ -52,6 +71,7 @@ export async function pushOne(sub, message) {
 export async function pushAll(message) {
   const payload = JSON.stringify(message);
   let sent = 0;
+  if (subscriptionCount()) await pruneSubscriptions();
   for (const s of db().prepare('SELECT * FROM push_subs').all()) {
     try {
       await transport({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
@@ -134,6 +154,7 @@ export function pickReminder(duedate, now, isSent, list = thresholds('assign')) 
 
 export async function runNotifications(now = Math.floor(Date.now() / 1000)) {
   if (!subscriptionCount()) return { sent: 0, reason: 'aucun abonné' };
+  if (!getMeta('push_seal')) await pruneSubscriptions();
 
   // Première exécution : les devoirs déjà connus ne déclenchent pas d'alerte « nouveau ».
   if (!getMeta('notif_baseline')) {

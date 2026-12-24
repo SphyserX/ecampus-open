@@ -5,10 +5,24 @@ import { rt } from './runtime.mjs';
 import { siteUrl } from './moodle.mjs';
 import { extractToken } from './token.mjs';
 import { createSession } from './http-session.mjs';
+import { getMeta, setMeta } from './db.mjs';
 
 export class SsoError extends Error {}
 // Le CAS a refusé l'identifiant ou le mot de passe (et seulement cela : une page d'erreur quelconque n'en est pas un).
 export class SsoRefusedError extends SsoError {}
+// La page de connexion n'est pas celle où le mot de passe peut partir : il n'est pas envoyé.
+export class SsoHostError extends SsoError {}
+
+// Contrôle fait juste avant l'envoi du mot de passe : HTTPS (sauf adresse configurée en http, pour les tests locaux) et, si un hôte
+// est retenu depuis la dernière connexion réussie, ce même hôte.
+export function checkLoginHost(target, base, expected) {
+  if (target.protocol !== 'https:' && !(target.protocol === 'http:' && new URL(base).protocol === 'http:')) {
+    throw new SsoHostError(`La page de connexion n'est pas en HTTPS (${target.host}) : mot de passe non envoyé.`);
+  }
+  if (expected && target.host !== expected) {
+    throw new SsoHostError(`La page de connexion est passée de ${expected} à ${target.host} : mot de passe non envoyé. Ne le ressaisis dans les réglages que si tu reconnais cette nouvelle adresse.`);
+  }
+}
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const decodeEntities = (s) => String(s ?? '')
@@ -18,21 +32,45 @@ const decodeEntities = (s) => String(s ?? '')
 // Valeur d'un attribut HTML, entre guillemets doubles, simples, ou sans guillemets.
 const attr = (tag, name) => { const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>"']+))`, 'i')); return m ? (m[1] ?? m[2] ?? m[3]) : undefined; };
 
+// Parcours des balises en une seule passe (indexOf, expressions sans retour arrière) : le temps reste proportionnel à la taille de la
+// page, même si elle est hostile. Une balise s'arrête au premier « > ».
+function* tags(html, names) {
+  const open = new RegExp(`<(?:${names})\\b`, 'gi');
+  for (let m; (m = open.exec(html));) {
+    const gt = html.indexOf('>', open.lastIndex);
+    if (gt < 0) return;
+    yield { start: m[0], attrs: html.slice(open.lastIndex, gt), end: gt + 1 };
+    open.lastIndex = gt + 1;
+  }
+}
+// Éléments avec leur contenu, jusqu'à la première balise fermante.
+function* blocks(html, name) {
+  const open = new RegExp(`<${name}\\b`, 'gi'), close = new RegExp(`</${name}>`, 'gi');
+  for (let m; (m = open.exec(html));) {
+    const gt = html.indexOf('>', open.lastIndex);
+    if (gt < 0) return;
+    close.lastIndex = gt + 1;
+    const c = close.exec(html);
+    if (!c) return;
+    yield { attrs: html.slice(open.lastIndex, gt), body: html.slice(gt + 1, c.index) };
+    open.lastIndex = close.lastIndex;
+  }
+}
+
 export function formsOf(html) {
   const out = [];
-  for (const m of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+  for (const m of blocks(html, 'form')) {
     const fields = {};
     const inputs = [];
     let visible = 0;
-    for (const i of m[2].matchAll(/<(input|button)\b([^>]*)>/gi)) {
-      i[1] = i[2];
-      const name = attr(i[1], 'name');
-      const type = (attr(i[1], 'type') ?? (i[0].startsWith('<button') ? 'submit' : 'text')).toLowerCase();
-      const value = decodeEntities(attr(i[1], 'value'));
-      if (name) { fields[name] = value; inputs.push({ name, type, value, checked: /\bchecked\b/i.test(i[1]) }); }
+    for (const i of tags(m.body, 'input|button')) {
+      const name = attr(i.attrs, 'name');
+      const type = (attr(i.attrs, 'type') ?? (i.start.startsWith('<button') ? 'submit' : 'text')).toLowerCase();
+      const value = decodeEntities(attr(i.attrs, 'value'));
+      if (name) { fields[name] = value; inputs.push({ name, type, value, checked: /\bchecked\b/i.test(i.attrs) }); }
       if (!['hidden', 'submit', 'button', 'checkbox', 'radio'].includes(type)) visible++;
     }
-    out.push({ action: decodeEntities(attr(m[1], 'action')), method: (attr(m[1], 'method') ?? 'get').toLowerCase(), fields, inputs, hiddenOnly: visible === 0 });
+    out.push({ action: decodeEntities(attr(m.attrs, 'action')), method: (attr(m.attrs, 'method') ?? 'get').toLowerCase(), fields, inputs, hiddenOnly: visible === 0 });
   }
   return out;
 }
@@ -40,10 +78,10 @@ export function formsOf(html) {
 // Liens de connexion par établissement sur la page d'eCampus (SAML) : texte du lien et adresse.
 export function idpLinks(html, base) {
   const out = [];
-  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-    const href = decodeEntities(attr(m[1], 'href'));
+  for (const m of blocks(html, 'a')) {
+    const href = decodeEntities(attr(m.attrs, 'href'));
     if (!/\/auth\/[a-z0-9]+\/login\.php/i.test(href)) continue;
-    const name = decodeEntities(m[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    const name = decodeEntities(m.body.replace(/<[^>]+(>?)/g, (tag, closed) => (closed ? ' ' : tag))).replace(/\s+/g, ' ').trim();
     out.push({ name, url: new URL(href, base).href });
   }
   return out;
@@ -69,10 +107,25 @@ export function consentBody(form) {
 }
 
 // Redirection demandée par la page elle-même (balise meta refresh ou JavaScript).
+function metaRefresh(html) {
+  for (const tag of tags(html, 'meta')) {
+    const refresh = /http-equiv\s*=\s*["']?refresh["']?/i.exec(tag.attrs);
+    if (!refresh) continue;
+    const from = tag.end - 1 - tag.attrs.length + refresh.index + refresh[0].length;
+    for (const c of tag.attrs.slice(refresh.index + refresh[0].length).matchAll(/content\s*=\s*["']/gi)) {
+      // La valeur va jusqu'au guillemet suivant, et peut contenir « > ».
+      const quote = /["']/g;
+      quote.lastIndex = from + c.index + c[0].length;
+      const value = html.slice(quote.lastIndex, quote.exec(html)?.index);
+      const url = value.match(/url\s*=\s*([^"'>\s]+)/i)?.[1];
+      if (url) return url;
+    }
+  }
+  return null;
+}
 export function htmlRedirect(html) {
-  const meta = html.match(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*content\s*=\s*["'][^"']*url\s*=\s*([^"'>\s]+)/i)?.[1];
-  const js = html.match(/(?:window|document|top|self)\.location(?:\.href|\.replace\s*\()?\s*=?\s*\(?\s*["']([^"']+)["']/i)?.[1];
-  const url = meta ?? js;
+  const js = () => html.match(/(?:window|document|top|self)\.location(?:\.href|\.replace\s*\()?\s*(?:=\s*)?(?:\(\s*)?["']([^"']+)["']/i)?.[1];
+  const url = metaRefresh(html) ?? js();
   return url ? decodeEntities(url) : null;
 }
 
@@ -82,12 +135,15 @@ const isApp = (loc) => /^moodlemobile:\/\//i.test(loc);
 // Où la connexion s'est arrêtée, sans rien de personnel : pages visitées (hôte et chemin), titre, structure des formulaires.
 function diagnostic(history, page) {
   const trail = history.slice(-7).map((h) => `${h.status} ${h.host}${h.path}`).join(' > ');
-  const title = (page.text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 70);
+  const title = (blocks(page.text, 'title').next().value?.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 70);
   const forms = formsOf(page.text).slice(0, 3).map((f) => `${f.method.toUpperCase()} ${(f.action || '').split('?')[0].slice(-60) || '(même page)'} [${Object.keys(f.fields).slice(0, 8).join(',')}]`).join(' ; ');
   return `(Étapes : ${trail}. Dernière page : ${title ? `« ${title} »` : 'sans titre'}${forms ? `, formulaires : ${forms}` : ', sans formulaire'}.)`;
 }
 
-export async function tokenFromCredentials({ username, password }) {
+// Hôte où le mot de passe a été envoyé à la dernière connexion réussie. Oublié si ECAMPUS_URL a changé depuis : l'adresse vient de
+// la configuration du serveur, pas d'eCampus.
+// `expectedHost` vide : les identifiants viennent d'être saisis, l'hôte rencontré est appris.
+export async function tokenFromCredentials({ username, password, expectedHost = null }) {
   const site = siteUrl();
   if (!site) throw new SsoError('ECAMPUS_URL manquant.');
   if (!username || !password) throw new SsoError('Identifiant et mot de passe requis.');
@@ -107,7 +163,10 @@ export async function tokenFromCredentials({ username, password }) {
     page = await s.follow(link.url, {}, { stopAt: isApp });
   }
 
+  const learnt = getMeta('sso_base');
+  const expected = learnt && learnt !== site ? null : expectedHost;
   let sent = false;
+  let loginHost = null;
   for (let step = 0; step < 16 && !page.stopped; step++) {
     const forms = formsOf(page.text);
     const cas = forms.find((f) => 'execution' in f.fields && 'password' in f.fields);
@@ -116,6 +175,8 @@ export async function tokenFromCredentials({ username, password }) {
       if (sent) throw new SsoRefusedError('Identifiant ou mot de passe refusé.');
       const action = new URL(cas.action || '', page.url);
       if (!action.search) action.search = new URL(page.url).search;
+      checkLoginHost(action, site, expected);
+      loginHost = action.host;
       const body = new URLSearchParams({ ...cas.fields, username, password, _eventId: 'submit' });
       sent = true;
       page = await s.follow(action.href, { method: 'POST', body: body.toString() }, { stopAt: isApp });
@@ -145,5 +206,8 @@ export async function tokenFromCredentials({ username, password }) {
       ? `Connexion non terminée : eCampus n'a pas renvoyé le token après l'envoi des identifiants (double authentification ou page inattendue). ${where} Utilise la saisie manuelle du token.`
       : `Page de connexion inattendue. ${where} Utilise la saisie manuelle du token.`);
   }
-  try { return extractToken(page.stopLocation).token; } catch { throw new SsoError('eCampus n’a pas renvoyé de token exploitable.'); }
+  let token;
+  try { token = extractToken(page.stopLocation).token; } catch { throw new SsoError('eCampus n’a pas renvoyé de token exploitable.'); }
+  if (loginHost) { setMeta('sso_host', loginHost); setMeta('sso_base', site); }
+  return token;
 }

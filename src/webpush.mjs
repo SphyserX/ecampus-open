@@ -71,6 +71,7 @@ export async function sendPush(sub, payload, { vapid, subject, ttl = 6 * 3600 })
       Urgency: 'normal',
     },
     body,
+    redirect: 'manual', // une redirection est une erreur, jamais suivie
     signal: AbortSignal.timeout(15000),
   });
   if (res.status < 200 || res.status > 299) {

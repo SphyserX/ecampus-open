@@ -38,7 +38,17 @@ export async function initPush() {
   try {
     const sub = await (await registration()).pushManager.getSubscription();
     push.subscribed = !!sub && Notification.permission === 'granted';
+    if (push.subscribed && !push.busy) await resend(sub);
   } catch { /* état inconnu : le bouton reste utilisable */ }
+}
+
+// Le serveur oublie les abonnements quand le mot de passe de l'appli change : l'appareil redonne le sien à chaque
+// ouverture, sans message de confirmation. Sans réseau, rien ne change ; refusé, l'interrupteur s'éteint.
+async function resend(sub) {
+  const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...sub.toJSON(), silent: true }) }).catch(() => null);
+  if (!r || r.ok || r.status === 401) return;
+  push.subscribed = false;
+  push.message = 'Le serveur n’a pas repris l’abonnement : touche pour réactiver les notifications.';
 }
 
 const explain = (e) => {
@@ -63,7 +73,7 @@ export async function togglePush() {
     trace('sw-pret', reg.active?.state ?? 'inactif');
     const existing = await within(10000, reg.pushManager.getSubscription(), 'lecture de l’abonnement');
     trace('abonnement-existant', existing ? 'oui' : 'non');
-    if (existing) {
+    if (existing && push.subscribed) {
       await fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: existing.endpoint }) });
       await existing.unsubscribe();
       push.subscribed = false;
@@ -71,6 +81,8 @@ export async function togglePush() {
       return;
     }
     if (perm !== 'granted') { push.message = perm === 'denied' ? 'Notifications bloquées. Autorise-les dans Android : Paramètres, Applications, eCampus, Notifications.' : 'Autorisation non accordée.'; return; }
+    // Abonnement que l'appli n'affiche pas comme actif : remplacé, la clé du serveur a pu changer.
+    if (existing) await existing.unsubscribe();
     const publicKey = await serverKey();
     trace('demande', 'subscribe');
     const sub = await within(60000, reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(publicKey) }), 'abonnement au service push');

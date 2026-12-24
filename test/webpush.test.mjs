@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createECDH, createPublicKey, createVerify, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
 import { encryptPayload, generateVapid, sendPush, b64u, unb64u } from '../src/webpush.mjs';
 
 // Déchiffrement par http_ece (bibliothèque indépendante, celle de web-push) : le chiffrement maison doit être lisible.
@@ -59,4 +60,19 @@ test('refus du service push : exception avec statusCode et body', async () => {
   try {
     await assert.rejects(sendPush(b.sub, 'x', { vapid, subject: 'https://exemple.test' }), (e) => e.statusCode === 410 && e.body === 'gone');
   } finally { globalThis.fetch = realFetch; }
+});
+
+test('envoi : une redirection du service push n’est pas suivie', async () => {
+  const hits = [];
+  const server = createServer((req, res) => {
+    hits.push(`${req.method} ${req.url}`);
+    if (req.url === '/admin') return res.end('interne');
+    res.writeHead(302, { location: '/admin' }).end();
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  try {
+    const sub = { ...browser().sub, endpoint: `http://127.0.0.1:${server.address().port}/push` };
+    await assert.rejects(sendPush(sub, 'x', { vapid: await generateVapid(), subject: 'https://exemple.test' }), (e) => e.statusCode === 302);
+    assert.deepEqual(hits, ['POST /push']);
+  } finally { server.close(); }
 });

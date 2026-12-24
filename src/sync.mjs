@@ -23,7 +23,8 @@ export const decode = (s) => (s ?? '')
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
   .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
   .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, k) => ENT[k]);
-const text = (html) => decode((html ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+// Une « < » jamais refermée est gardée telle quelle ; la lecture reste linéaire.
+export const text = (html) => decode((html ?? '').replace(/<[^>]*(>?)/g, (tag, closed) => (closed ? ' ' : tag))).replace(/\s+/g, ' ').trim();
 
 const pause = () => sleep(Number(rt.env.PAUSE_MS ?? 300));
 const nowSec = () => Math.floor(Date.now() / 1000);
