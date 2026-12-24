@@ -18,7 +18,7 @@ function setPending(on) {
 const isPending = () => { try { return unsent || localStorage.getItem(PENDING) === '1'; } catch { return unsent; } };
 
 async function closeSession() {
-  const r = await fetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(10000) }).catch(() => null);
+  const r = await fetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout?.(10000) }).catch(() => null);
   setPending(!r?.ok);
   auth.error = r?.ok ? '' : r
     ? 'Le serveur n’a pas confirmé la déconnexion : la session de cet appareil sera fermée à la prochaine ouverture.'

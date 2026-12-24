@@ -329,7 +329,8 @@ async function runTick({ budget = Infinity, minutes = 45 } = {}) {
   if (!isSyncing() && nowSec() - (Number(getMeta('sync_finished')) || 0) >= minutes * 60) startSync('planifiée');
   const r = isSyncing() ? await stepSync({ budget }) : { done: true, idle: true };
   if (r.done && !r.idle) return r;
-  if (!isSyncing()) await runNotifications().catch(() => {});
+  // Pas avant la première synchro : les devoirs qu'elle apporte passeraient pour nouveaux.
+  if (!isSyncing() && getMeta('sync_finished')) await runNotifications().catch(() => {});
   return r;
 }
 

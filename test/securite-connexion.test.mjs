@@ -179,14 +179,14 @@ test('refus : ce qui reste en base ne permet pas de retrouver le mot de passe sa
   await assert.rejects(syncScodoc(), /refusé/);
   assert.match(getMeta('scodoc_blocked'), /^v2\./);
   assert.deepEqual(await syncScodoc(), { skipped: true, blocked: true });
-  // ancienne empreinte hexadécimale : un essai de plus, puis blocage sous la nouvelle forme
+  // ancienne empreinte hexadécimale des mêmes identifiants : toujours bloqué, sans nouvel essai, et remplacée par la nouvelle forme
   const old = createHash('sha256').update(`etudiant\0${PW}`).digest('hex');
   setMeta('scodoc_blocked', old);
-  await assert.rejects(syncScodoc(), /refusé/);
+  assert.deepEqual(await syncScodoc(), { skipped: true, blocked: true });
   assert.match(getMeta('scodoc_blocked'), /^v2\./);
-  assert.equal(w.sent.length, 2);
-  // l'essai réussit : l'ancienne valeur disparaît
-  w.refuse = false; setMeta('scodoc_blocked', old);
+  assert.equal(w.sent.length, 1);
+  // empreinte d'autres identifiants : effacée, l'essai a lieu
+  w.refuse = false; setMeta('scodoc_blocked', createHash('sha256').update('autre\0autre').digest('hex'));
   await syncScodoc();
   assert.equal(getMeta('scodoc_blocked'), '');
 });

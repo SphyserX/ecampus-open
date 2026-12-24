@@ -232,3 +232,16 @@ test('planificateur : entre deux synchros, chaque passage envoie les rappels et 
   await tick({ minutes: 45 });
   assert.equal(sent.length, count, 'jamais deux fois');
 });
+
+test('planificateur : avant la première synchro, rien n’est noté comme déjà connu (pas d’alerte par devoir existant ensuite)', async () => {
+  const { tick } = await import('../src/sync.mjs');
+  const { setMeta } = await import('../src/db.mjs');
+  reset('premier-mot-de-passe');
+  db.exec("DELETE FROM meta WHERE key IN ('notif_baseline', 'notif_baseline_ann', 'sync_finished', 'sync_state')");
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  await tick({ minutes: 45 });
+  assert.equal(getMeta('notif_baseline'), null);
+  setMeta('sync_finished', Math.floor(Date.now() / 1000));
+  await tick({ minutes: 45 });
+  assert.ok(getMeta('notif_baseline'));
+});

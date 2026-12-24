@@ -124,6 +124,12 @@ export function keepGrades(r) {
 
 // Identifiants bloqués après un échec : gardés chiffrés (comme le mot de passe) avec l'adresse du site, pour reconnaître « les mêmes ».
 const blockKey = ({ user, password }) => `${BASE()}\0${user}\0${password}`;
+// Jusqu'à la 1.4.1, le blocage était une empreinte SHA-256 : reconnue une dernière fois, puis remplacée par la forme chiffrée.
+async function oldBlock(value, { user, password }) {
+  if (!/^[0-9a-f]{64}$/.test(value)) return false;
+  const d = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${user}\0${password}`));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('') === value;
+}
 
 export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
   if (!notesEnabled()) return { skipped: true };
@@ -138,6 +144,7 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     if (blocked && creds) {
       const known = await decryptSecret(blocked).catch(() => null);
       if (known === blockKey(creds)) return { skipped: true, blocked: true };
+      if (await oldBlock(blocked, creds)) { setMeta('scodoc_blocked', await encryptSecret(blockKey(creds))); return { skipped: true, blocked: true }; }
       if (known === null) setMeta('scodoc_blocked', ''); // valeur illisible : effacée, un nouvel essai a lieu
     }
     const sems = await query('semestresEtudiant');
