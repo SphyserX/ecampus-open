@@ -215,7 +215,7 @@ Le token expire un jour. Par défaut, l'appli te le signale (bandeau, notificati
 - **à la connexion** : coche « Renouveler mon token automatiquement » sous les champs ;
 - **plus tard** : Réglages, Renouvellement du token, Activer.
 
-Dans ce cas, ton identifiant et ton mot de passe sont **gardés chiffrés sur ton serveur** (AES-256-GCM, clé dérivée de `APP_PASSWORD` par PBKDF2, 100 000 itérations, sel propre à chaque secret). Quand eCampus refuse le token, l'appli rejoue la connexion, enregistre le nouveau token et reprend la synchro, sans notification. Si les identifiants sont refusés un jour (mot de passe changé), le renouvellement **se désactive de lui-même** et tu reçois la notification « token expiré » ; après un échec passager, l'appli attend dix minutes avant de réessayer. Le mot de passe n'est renvoyé qu'au serveur de connexion de la dernière réussite, en HTTPS : si son adresse change, rien n'est envoyé, le renouvellement se désactive et le message donne la nouvelle adresse.
+Dans ce cas, ton identifiant et ton mot de passe sont **gardés chiffrés sur ton serveur** (AES-256-GCM, clé dérivée de `APP_PASSWORD` par PBKDF2, 100 000 itérations, sel propre à chaque secret). Quand eCampus refuse le token, l'appli rejoue la connexion, enregistre le nouveau token et reprend la synchro, sans notification. Si les identifiants sont refusés un jour (mot de passe changé), le renouvellement **se désactive de lui-même** et tu reçois la notification « token expiré » ; après un échec passager, l'appli attend dix minutes avant de réessayer. Le mot de passe n'est renvoyé qu'au serveur de connexion de la dernière réussite, en HTTPS : si son adresse change, rien n'est envoyé, le renouvellement se désactive et le message donne la nouvelle adresse. Cette adresse est retenue à la première connexion réussie depuis la version 1.4.2.
 
 - Ces identifiants sont ceux qui servent aussi aux [notes](#notes-bulletin) : si tu as activé les notes, activer le renouvellement **ne stocke rien de plus**. Chacune des deux options s'éteint sans effacer l'autre ; les identifiants ne sont effacés que quand plus rien ne les utilise.
 - Désactivé par défaut. **Ce mot de passe ouvre tout ton compte universitaire** : c'est un choix de confort contre un risque réel. Active la double authentification sur ton compte Cloudflare (ou protège ton serveur) si tu le coches.
@@ -312,7 +312,24 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 
 **Tes données pendant une mise à jour.** Elles ne sont pas touchées : le code est remplacé, la base reste (volume Docker, base du Worker). Quand une version fait évoluer la base, l'appli applique elle-même les changements au démarrage, un par un, chacun dans une transaction : s'il échoue, rien n'est modifié à moitié, l'appli refuse de démarrer et la cause est dans les journaux (`docker compose logs ecampus`, ou `npx wrangler tail`). **Revenir à une version plus ancienne après une mise à jour n'est pas supporté** : à partir de la 1.1.0, l'appli refuse de démarrer sur une base plus récente qu'elle, pour ne rien abîmer ; la 1.0.0 n'a pas cette protection. Sur Docker, fais une [sauvegarde](#mettre-à-jour-sauvegarder-désinstaller) avant une mise à jour importante.
 
-**Sauvegarder** : sur Docker, copie le contenu du volume `ecampus-data` (par exemple `docker run --rm -v ecampus-data:/data -v "$PWD":/sauvegarde alpine sh -c "umask 077; tar czf /sauvegarde/ecampus-data.tgz -C /data ."` ; l'archive appartient à root). Il contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant (seuls tes notes perso et les noms de matières que tu as changés sont perdus).
+**Sauvegarder** : sur Docker, arrête l'appli puis archive son volume, depuis le dossier du projet (sous Windows, dans l'« Invite de commandes » et non PowerShell, qui abîme l'archive ; la dernière ligne ne s'y applique pas) :
+
+```bash
+docker compose stop
+docker compose run --rm --no-deps -T ecampus tar czf - -C /data . > ecampus-data.tgz
+docker compose start
+chmod 600 ecampus-data.tgz
+```
+
+Vérifie que l'archive contient bien `ecampus.db` : `tar tzf ecampus-data.tgz`. Pour la remettre en place (elle **remplace** les données actuelles) :
+
+```bash
+docker compose stop
+docker compose run --rm --no-deps -T ecampus sh -c "rm -f /data/ecampus.db*; tar xzf - -C /data" < ecampus-data.tgz
+docker compose start
+```
+
+L'archive contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant (seuls tes notes perso et les noms de matières que tu as changés sont perdus).
 
 **Désinstaller**
 - Cloudflare : `npx wrangler delete` dans le dossier (ou, dans le tableau de bord, « Workers & Pages », ton Worker, Settings, Delete). Cela supprime aussi sa base, donc ton token et tes réglages.
@@ -400,7 +417,7 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 - **HTTPS** fourni par Cloudflare, sans rien à configurer.
 - **Une page publique sans données** : n'importe qui peut voir l'écran de connexion, mais toute l'API répond « connexion requise » (401) sans session valide. Sans mot de passe défini, elle refuse tout.
 - **Le mot de passe** est comparé à temps constant. Un appareil qui s'est déjà connecté une fois reçoit un second cookie (`ecampus_device`, un an, gardé à la déconnexion) : ses essais ont leur propre verrou, qu'un inconnu ne peut pas déclencher. Pour les autres appareils, cinq échecs bloquent leur adresse dix minutes, et cinquante échecs toutes adresses confondues bloquent les nouveaux appareils dix minutes. Les essais simultanés sont comptés avant d'être vérifiés.
-- **Le cookie de session** est signé, illisible par le JavaScript de la page (`HttpOnly`), non envoyé par d'autres sites (`SameSite`) et limité au HTTPS (`Secure`). **Changer `APP_PASSWORD` ferme toutes les sessions ouvertes** : c'est le réflexe en cas de doute (téléphone perdu, mot de passe vu par quelqu'un). « Se déconnecter » efface aussi les copies locales ; sans réseau, la session est fermée à la prochaine ouverture avec réseau. Changer `APP_PASSWORD` coupe aussi les notifications des appareils qui ne se reconnectent pas.
+- **Le cookie de session** est signé, illisible par le JavaScript de la page (`HttpOnly`), non envoyé par d'autres sites (`SameSite`) et limité au HTTPS (`Secure`). **Changer `APP_PASSWORD` ferme toutes les sessions ouvertes** : c'est le réflexe en cas de doute (téléphone perdu, mot de passe vu par quelqu'un). « Se déconnecter » efface aussi les copies locales ; sans réseau, la session est fermée à la prochaine ouverture avec réseau. Changer `APP_PASSWORD` coupe aussi les notifications des appareils qui ne se reconnectent pas (si tu viens de la 1.4.1 ou d'avant : mets à jour, laisse l'appli tourner dix minutes, puis change-le).
 - **Les requêtes d'écriture venues d'un autre site sont refusées**, les fichiers de cours qui pourraient s'exécuter (HTML, SVG…) ne s'ouvrent jamais dans ton appli, et les liens venus d'eCampus qui ne sont pas en `http(s)` (`javascript:`, `data:`…) sont retirés.
 - **L'auteur du projet n'a accès à rien** : le code tourne dans **ton** compte Cloudflare. Les secrets (`APP_PASSWORD`…) ne se relisent plus après leur enregistrement.
 
