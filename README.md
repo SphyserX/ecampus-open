@@ -293,7 +293,7 @@ Sur Cloudflare : le bloc `[vars]` de `wrangler.toml` pour les réglages (visible
 | `UPDATE_NOTES_URL`, `UPDATE_DOWNLOAD_URL`, `CF_API_URL` | essais et forks : adresses des notes de version (`{version}` remplacé), du paquet de mise à jour, et de l'API Cloudflare | variable |
 | `BROADCAST_URL` | adresse du fichier de messages (par défaut `announcements.json` de la branche `main` du dépôt officiel). Un fork la change pour publier ses propres messages | variable |
 | `SYNC_TRACE` | `1` affiche dans les journaux les tâches de synchro et les fonctions eCampus appelées (jamais de paramètre ni de secret) : utile pour comprendre une synchro qui n'avance pas | variable |
-| `ALLOW_NO_PASSWORD` | Docker ou Node : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé. **À éviter** | sans objet |
+| `ALLOW_NO_PASSWORD` | Docker ou Node : `1` permet de démarrer sans mot de passe sur un réseau entièrement privé, et de répondre à un autre nom que `localhost` ou `127.0.0.1` (reverse proxy, Tailscale). **À éviter** | sans objet |
 | `BIND_ADDR` | Docker seulement : adresse de la machine sur laquelle le port est ouvert (toutes par défaut ; `127.0.0.1` derrière un tunnel ou un reverse proxy) | sans objet |
 | `HOST`, `PORT`, `DATA_DIR` | Node seulement : adresse d'écoute (`127.0.0.1` par défaut), port (`3000`) et dossier de la base (`data/`). L'image Docker les fixe à `0.0.0.0`, `3000` et `/data` | sans objet |
 
@@ -325,7 +325,7 @@ Vérifie que l'archive contient bien `ecampus.db` : `tar tzf ecampus-data.tgz`. 
 
 ```bash
 docker compose stop
-docker compose run --rm --no-deps -T ecampus sh -c "cat > /tmp/s.tgz && tar tzf /tmp/s.tgz | grep -q ecampus.db && rm -f /data/ecampus.db* && tar xzf /tmp/s.tgz -C /data" < ecampus-data.tgz
+docker compose run --rm --no-deps -T ecampus sh -c "cat > /tmp/s.tgz && tar tzf /tmp/s.tgz > /tmp/liste && grep -q ecampus.db /tmp/liste && rm -f /data/ecampus.db* && tar xzf /tmp/s.tgz -C /data" < ecampus-data.tgz
 docker compose start
 ```
 
