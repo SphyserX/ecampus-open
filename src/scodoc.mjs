@@ -99,10 +99,12 @@ export async function query(q, params = {}, creds = null) {
   if (creds) session = null; // identifiants fournis (vérification) : on repart d'une session neuve
   creds ??= await credentials();
   if (!creds) throw new AuthError('identifiants absents de la configuration');
+  let host = typed ? null : knownHost();
   for (let attempt = 0; attempt < 2; attempt++) {
     // Gardée à part : les réglages peuvent oublier ou remplacer la session pendant l'attente d'une réponse.
-    const s = session ?? await login(creds, typed && attempt === 0 ? null : knownHost());
+    const s = session ?? await login(creds, host);
     session = s;
+    host = s.loginHost ?? host; // une reconnexion dans le même appel reste sur l'hôte de la première
     const url = `${BASE()}/services/data.php?${new URLSearchParams({ q, ...params })}`;
     const res = await s.request(url);
     let json;

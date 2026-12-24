@@ -180,6 +180,16 @@ test('refus sans mot de passe d’appli : le blocage déchiffré ne contient pas
   assert.deepEqual(await syncScodoc(), { skipped: true, blocked: true });
 });
 
+test('notes : identifiants saisis après un vrai changement d’hôte, session redemandée une fois : la nouvelle page est acceptée', async () => {
+  const w = world();
+  setMeta('scodoc_host', 'ancien.test'); setMeta('scodoc_base', 'https://bulletins.test');
+  let asked = 0;
+  rt.fetchExtra = ((f) => async (url, o) => (url.includes('/services/data.php') && !asked++ ? Response.json({ redirect: '/' }) : f(url, o)))(rt.fetchExtra);
+  assert.deepEqual(await query('semestresEtudiant', {}, { user: 'etudiant', password: PW }), []);
+  assert.deepEqual(w.sent, ['https://cas.test', 'https://cas.test']);
+  assert.equal(getMeta('scodoc_host'), 'cas.test');
+});
+
 test('identifiants effacés : les hôtes retenus aussi', async () => {
   world();
   await tokenFromCredentials(typed);
