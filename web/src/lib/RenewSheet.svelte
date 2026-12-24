@@ -1,6 +1,6 @@
 <script>
   import Sheet from './Sheet.svelte';
-  import { app, ui, loadOverview } from './store.svelte.js';
+  import { app, ui, followSync } from './store.svelte.js';
 
   let username = $state('');
   let password = $state('');
@@ -18,7 +18,7 @@
       const r = await fetch('/api/settings/renew', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { error = j.error ?? `Échec (${r.status})`; if (payload.enabled && !payload.username) retype = true; return; }
-      username = ''; password = ''; retype = false; ui.renew = false; loadOverview();
+      username = ''; password = ''; retype = false; ui.renew = false; followSync();
     } catch { error = 'Serveur injoignable.'; } finally { busy = false; }
   }
   const activate = (e) => { e.preventDefault(); if (username.trim() && password) send({ enabled: true, username, password }); };

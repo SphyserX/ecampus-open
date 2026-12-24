@@ -27,7 +27,7 @@ export function privateAddress(ip) {
 // lesquelles le nom se résout quand l'environnement sait le faire (Node, Docker). Sur Cloudflare Workers le réseau de l'hébergeur n'est de
 // toute façon pas joignable. ALLOW_LOCAL_HTTP est réservé aux tests : il autorise 127.0.0.1 et localhost, rien d'autre.
 export function internalHostError(u) {
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/(?<!\.)\.+$/, '');
   if (rt.env.ALLOW_LOCAL_HTTP === '1' && (host === '127.0.0.1' || host === 'localhost')) return null;
   const bad = 'Adresse refusée : elle pointe vers le réseau local ou un hôte interne.';
   if (host === 'localhost' || (!host.includes('.') && !host.includes(':')) || /\.(local|localhost|localdomain|internal|lan|home|corp|intranet)$/.test(host)) return bad;
@@ -37,7 +37,7 @@ export function internalHostError(u) {
 // Contrôle des adresses vers lesquelles un nom se résout (une seule adresse privée suffit à refuser). Il reste théoriquement possible
 // qu'un nom change de réponse entre ce contrôle et la connexion (DNS rebinding) : la protection est celle d'un garde-fou, pas d'un pare-feu.
 async function resolvedAddressError(u) {
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/(?<!\.)\.+$/, '');
   if (!rt.resolveHost || /^[\d.]+$/.test(host) || host.includes(':')) return null;
   if (rt.env.ALLOW_LOCAL_HTTP === '1' && host === 'localhost') return null;
   let addresses = [];
@@ -88,6 +88,13 @@ function parseDate(v) {
   return z ? Math.floor(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s) / 1000) : parisToEpoch(+y, +mo, +d, +h, +mi, +s);
 }
 
+// « DS (salle 2) » devient « DS » : la parenthèse finale de la dernière ligne est retirée, sans expression à retour arrière.
+function kind(t) {
+  if (!t.endsWith(')')) return t;
+  const i = t.indexOf('(', Math.max(t.lastIndexOf('\n'), t.lastIndexOf('\u2028'), t.lastIndexOf('\u2029')) + 1);
+  return i < 0 ? t : t.slice(0, i).trimEnd();
+}
+
 export function parseIcs(text) {
   const lines = text.replace(/\r/g, '').replace(/\n[ \t]/g, '').split('\n');
   const events = [];
@@ -109,7 +116,7 @@ export function parseIcs(text) {
     const [who, grp = ''] = first.length > 1 ? first : ['', first[0] ?? ''];
     return {
       uid: e.UID, start: parseDate(e.DTSTART), end: parseDate(e.DTEND), code,
-      title: code ? head.replace(/^[^-]+-\s+/, '') : head, type: rest.join(' ').replace(/\s*\(.*\)$/, '') || null,
+      title: code ? head.replace(/^[^-]+-\s+/, '') : head, type: kind(rest.join(' ')) || null,
       location: unescape(e.LOCATION ?? '') || null, teacher: who || null, grp: grp || null,
     };
   }).filter((e) => e.start && e.end);

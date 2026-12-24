@@ -172,6 +172,9 @@ details.manual summary { min-height: 44px; display: flex; align-items: center; c
 .file + .file { margin-top: 8px; }
 a.file:active { background: var(--raise); }
 .file .nm { flex: 1; min-width: 0; font-size: 16px; overflow-wrap: anywhere; line-height: 1.3; }
+/* Dépôt : les actions passent sous le nom quand la ligne est trop étroite pour les deux. */
+.deposit .file { flex-wrap: wrap; row-gap: 0; } .deposit .file .nm { flex-basis: 150px; }
+.file .acts { display: flex; margin-left: auto; }
 .file small { display: block; font-size: 14px; color: var(--mu); margin-top: 1px; }
 .file.new { border-color: var(--ac); } .file.rm { opacity: .5; } .file.rm .nm { text-decoration: line-through; }
 .file .mini { font-size: 14px; font-weight: 600; color: var(--ac); min-height: 44px; padding: 0 8px; border-radius: 10px; white-space: nowrap; display: inline-flex; align-items: center; text-decoration: none; }

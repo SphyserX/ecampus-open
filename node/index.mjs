@@ -1,7 +1,7 @@
 // Serveur Node : SQLite sur disque, synchro et rappels par minuteries.
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { readFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, readdirSync, chmodSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initRuntime } from '../src/runtime.mjs';
@@ -28,7 +28,10 @@ function loadDotEnv() {
 const env = { ...loadDotEnv(), ...process.env };
 
 const dataDir = env.DATA_DIR || join(ROOT, 'data');
+// La base porte le token et les clés : lisible par le seul compte qui lance le serveur, fichiers déjà présents compris.
+process.umask(0o077);
 mkdirSync(dataDir, { recursive: true });
+for (const f of ['ecampus.db', 'ecampus.db-wal', 'ecampus.db-shm']) try { chmodSync(join(dataDir, f), 0o600); } catch { /* absent, ou Windows */ }
 const db = openDb(join(dataDir, 'ecampus.db'));
 ensureSchema(db);
 

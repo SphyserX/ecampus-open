@@ -370,3 +370,24 @@ test('Worker sans mot de passe : refus clair, rien d’ouvert', async () => {
   assert.equal(r.status, 503);
   assert.equal((await (await req('/api/auth/state')).json()).configured, false);
 });
+
+test('abonnement vers une adresse illisible : 400, pas 500', async () => {
+  rt.requireAuth = false; rt.env.APP_PASSWORD = 'un-mot-de-passe-test';
+  const c = (await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }))).headers.get('set-cookie').split(';')[0];
+  const r = await req('/api/push/subscribe', json({ endpoint: 'https://', keys: { p256dh: 'a', auth: 'b' } }), c);
+  assert.equal(r.status, 400);
+  assert.equal((await r.json()).error, 'abonnement invalide');
+});
+
+test('abonnement silencieux : enregistré sans notification', async () => {
+  const c = (await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }))).headers.get('set-cookie').split(';')[0];
+  const { setTransport, subscriptionCount } = await import('../src/notify.mjs');
+  const sent = [];
+  setTransport(async (sub) => { sent.push(sub.endpoint); });
+  const before = subscriptionCount();
+  const sub = { endpoint: 'https://push.example/silencieux', keys: { p256dh: 'a', auth: 'b' } };
+  assert.equal((await req('/api/push/subscribe', json({ ...sub, silent: true }), c)).status, 200);
+  assert.deepEqual([sent.length, subscriptionCount()], [0, before + 1]);
+  assert.equal((await req('/api/push/subscribe', json(sub), c)).status, 200);
+  assert.equal(sent.length, 1);
+});

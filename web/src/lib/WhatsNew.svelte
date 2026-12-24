@@ -7,13 +7,15 @@
 
   // Après une mise à jour, les notes de la version installée s'affichent une fois. Sans version déjà vue (première
   // ouverture, ou mise à jour depuis une version qui ne la notait pas), elles s'affichent seulement si la mise à jour
-  // en un clic est possible mais pas activée, pour la proposer.
+  // en un clic est possible mais pas activée, pour la proposer. Avant la connexion à eCampus, rien ne s'ouvre : sa feuille est
+  // déjà à l'écran.
   const KEY = 'seen-version';
   const version = $derived(app.data?.version ?? null);
   const notes = $derived(version ? notesFor(changelog, version) : null);
   const offer = $derived(!!app.data?.selfUpdate?.available && !app.data.selfUpdate.configured);
   $effect(() => {
     if (!version || app.data?.selfUpdate === undefined) return; // aperçu en cache d'une version antérieure : on attend le serveur
+    if (!app.data.setup?.tokenSet) return;
     let seen = null;
     try { seen = localStorage.getItem(KEY); } catch { return; }
     if (seen === version) return;

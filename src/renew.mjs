@@ -3,7 +3,7 @@
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { call } from './moodle.mjs';
-import { tokenFromCredentials, SsoError, SsoRefusedError } from './sso.mjs';
+import { tokenFromCredentials, SsoError, SsoRefusedError, SsoHostError } from './sso.mjs';
 import { storedCredentials } from './scodoc.mjs';
 
 const RETRY_AFTER = 600; // après un échec passager, pas de nouvel essai avant dix minutes (un refus d'identifiants désactive tout, lui)
@@ -25,8 +25,7 @@ export async function renewToken() {
   try {
     const creds = await storedCredentials();
     if (!creds) throw new SsoError('Identifiants non gardés.');
-    const token = await tokenFromCredentials({ username: creds.user, password: creds.password });
-    await call('core_webservice_get_site_info', {}, { token });
+    const token = await tokenFromCredentials({ username: creds.user, password: creds.password, expectedHost: getMeta('sso_host'), accept: (t) => call('core_webservice_get_site_info', {}, { token: t }) });
     setMeta('ecampus_token', token);
     setMeta('renew_last', nowSec());
     setMeta('renew_error', '');
@@ -36,6 +35,8 @@ export async function renewToken() {
     let reason = e.message;
     // Mot de passe refusé : inutile de réessayer, et surtout de risquer un verrouillage du compte.
     if (e instanceof SsoRefusedError) { setMeta('renew_token', ''); reason = 'Identifiant ou mot de passe refusé : renouvellement automatique désactivé.'; }
+    // Page de connexion déplacée : désactivé aussi, pour ne pas y revenir avec le mot de passe toutes les dix minutes.
+    if (e instanceof SsoHostError) { setMeta('renew_token', ''); reason = `${e.message} Renouvellement automatique désactivé.`; }
     setMeta('renew_error', reason);
     return { ok: false, reason };
   }

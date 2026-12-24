@@ -93,9 +93,11 @@
     <div class="file" class:rm={removed[f.name]}>
       <FileIcon name={f.name} url={f.url} />
       <span class="nm">{f.name}<small>{bytes(f.size)}</small></span>
+      <span class="acts">
       {#if !removed[f.name] && previewable(f.name)}<a class="mini" href={f.url} target="_blank" rel="noopener">Aperçu</a>{/if}
       {#if !removed[f.name]}<a class="mini" href={`${f.url}&download=1`}>Télécharger</a>{/if}
       {#if !locked}<button class="mini" onclick={() => { removed[f.name] = !removed[f.name]; result = null; }} aria-label={removed[f.name] ? `Garder ${f.name}` : `Retirer ${f.name}`}>{removed[f.name] ? 'Annuler' : 'Retirer'}</button>{/if}
+      </span>
     </div>
   {/each}
   {#each added as f (f.name + f.size)}

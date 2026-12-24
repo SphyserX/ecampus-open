@@ -59,7 +59,8 @@ if (only) {
 }
 
 if (run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim() !== 'main') die('il faut être sur main.');
-if (run('git', ['status', '--porcelain', '--untracked-files=no']).trim()) die('des fichiers suivis sont modifiés : commite ou range-les.');
+if (run('git', ['status', '--porcelain', '--untracked-files=all']).trim()) die('des fichiers sont modifiés ou non suivis : commite ou range-les.');
+if (run('git', ['ls-files', '--others', '--ignored', '--exclude-standard', 'web/public', 'src', 'worker']).trim()) die('des fichiers ignorés par git dans web/public, src ou worker partiraient dans le paquet : retire-les.');
 run('git', ['fetch', '-q', 'origin', 'main']);
 const head = run('git', ['rev-parse', 'HEAD']).trim();
 if (head !== run('git', ['rev-parse', 'origin/main']).trim()) die('main n\'est pas identique à origin/main : pousse ou tire d\'abord.');

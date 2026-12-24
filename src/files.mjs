@@ -32,6 +32,7 @@ export async function serveFile(u, { download = false, name = 'fichier' } = {}) 
   const headers = new Headers({
     'content-type': type,
     'cache-control': 'private, max-age=86400',
+    vary: 'Cookie', // après la déconnexion, la copie du navigateur n'est plus servie
     'x-content-type-options': 'nosniff',
     'content-security-policy': 'sandbox',
     'content-disposition': `${download || ACTIVE.test(type) ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`,

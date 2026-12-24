@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshRuntime } from './helpers.mjs';
 
-const { db } = freshRuntime();
+const rt = freshRuntime();
+const { db } = rt;
+const { getMeta } = await import('../src/db.mjs');
 const n = await import('../src/notify.mjs');
 
 const H = 3600, D = 86400;
@@ -150,4 +152,113 @@ test('réglages : DS à plusieurs seuils, annonces coupées, rappel vide', async
   await n.runNotifications(t0 + 3 * D);
   assert.equal(sent.some((m) => /Coupée|Nouveau devoir/.test(m.title)), false, 'annonces et nouveaux devoirs coupés');
   assert.equal(sent.some((m) => /Devoir 90/.test(m.title)), false, 'aucun rappel de devoir');
+});
+
+const keys = { p256dh: 'a', auth: 'b' };
+const endpoints = () => db.prepare('SELECT endpoint FROM push_subs ORDER BY endpoint').all().map((r) => r.endpoint);
+function reset(password) {
+  db.exec("DELETE FROM push_subs; DELETE FROM meta WHERE key = 'push_seal'");
+  rt.env.APP_PASSWORD = password;
+  sent.length = 0;
+  n.setTransport(async (sub) => { sent.push(sub.endpoint); });
+}
+
+test('abonnements : gardés à la mise à jour et au redémarrage, retirés avant tout envoi si le mot de passe change', async () => {
+  reset('premier-mot-de-passe');
+  n.addSubscription({ endpoint: 'https://push.example/ancien', keys });
+  assert.equal(await n.pushAll({ title: 'x' }), 1, 'pas encore de sceau : abonnement gardé');
+  assert.ok(getMeta('push_seal'));
+  assert.equal(getMeta('push_seal').includes('premier-mot-de-passe'), false);
+  assert.equal(await n.pushAll({ title: 'x' }), 1, 'même mot de passe');
+  rt.env.APP_PASSWORD = 'second-mot-de-passe';
+  sent.length = 0;
+  assert.equal(await n.pushAll({ title: 'x' }), 0);
+  assert.deepEqual([sent, endpoints()], [[], []]);
+  n.addSubscription({ endpoint: 'https://push.example/nouveau', keys });
+  assert.equal(await n.pushAll({ title: 'x' }), 1);
+});
+
+test('abonnements : le sceau est posé par les rappels, sans attendre un envoi', async () => {
+  reset('premier-mot-de-passe');
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  await n.runNotifications(now);
+  assert.ok(getMeta('push_seal'));
+});
+
+test('abonnements : sans mot de passe (usage local), rien n’est retiré', async () => {
+  reset('premier-mot-de-passe');
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  await n.pushAll({ title: 'x' });
+  rt.env.APP_PASSWORD = '';
+  assert.equal(await n.pushAll({ title: 'x' }), 1);
+  assert.deepEqual(endpoints(), ['https://push.example/1']);
+});
+
+test('abonnements : deux envois simultanés après un changement de mot de passe, un appareil ajouté entre-temps reste', async () => {
+  reset('premier-mot-de-passe');
+  n.addSubscription({ endpoint: 'https://push.example/ancien', keys });
+  await n.pushAll({ title: 'x' });
+  rt.env.APP_PASSWORD = 'second-mot-de-passe';
+  sent.length = 0;
+  const first = n.pushAll({ title: 'a' });
+  const second = n.pushAll({ title: 'b' });
+  await first;
+  n.addSubscription({ endpoint: 'https://push.example/nouveau', keys });
+  await second;
+  assert.deepEqual(endpoints(), ['https://push.example/nouveau']);
+  assert.equal(sent.includes('https://push.example/ancien'), false);
+});
+
+test('abonnement : hôte interne ou adresse illisible refusés', () => {
+  for (const endpoint of ['https://10.0.0.5/x', 'https://[::1]/x', 'https://nas.local/x', 'https://routeur/x', 'https://', 'https://a b/x', 7]) {
+    assert.throws(() => n.addSubscription({ endpoint, keys }), /abonnement invalide/, String(endpoint));
+  }
+});
+
+test('planificateur : entre deux synchros, chaque passage envoie les rappels et pose le sceau', async () => {
+  const { tick } = await import('../src/sync.mjs');
+  const { setMeta } = await import('../src/db.mjs');
+  reset('premier-mot-de-passe');
+  rt.env.UPDATE_CHECK = 'off'; rt.env.BROADCAST_CHECK = 'off';
+  n.setPrefs({ assign: ['1h'] });
+  const t = Math.floor(Date.now() / 1000);
+  seed(500, t + 1800, null);
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  setMeta('sync_finished', t); setMeta('sync_state', '');
+  await tick({ minutes: 45 });
+  assert.ok(getMeta('push_seal'));
+  assert.ok(sent.length >= 1, 'rappel envoyé sans attendre la synchro suivante');
+  const count = sent.length;
+  await tick({ minutes: 45 });
+  assert.equal(sent.length, count, 'jamais deux fois');
+});
+
+test('planificateur : avant la première synchro, rien n’est noté comme déjà connu (pas d’alerte par devoir existant ensuite)', async () => {
+  const { tick } = await import('../src/sync.mjs');
+  const { setMeta } = await import('../src/db.mjs');
+  reset('premier-mot-de-passe');
+  db.exec("DELETE FROM meta WHERE key IN ('notif_baseline', 'notif_baseline_ann', 'sync_finished', 'sync_state')");
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  await tick({ minutes: 45 });
+  assert.equal(getMeta('notif_baseline'), null);
+  setMeta('sync_finished', Math.floor(Date.now() / 1000));
+  await tick({ minutes: 45 });
+  assert.ok(getMeta('notif_baseline'));
+});
+
+test('planificateur : token expiré, la synchro échoue mais les rappels partent', async () => {
+  const { tick } = await import('../src/sync.mjs');
+  const { setMeta } = await import('../src/db.mjs');
+  reset('premier-mot-de-passe');
+  const messages = [];
+  n.setTransport(async (sub, payload) => { messages.push(JSON.parse(payload).title); });
+  n.addSubscription({ endpoint: 'https://push.example/1', keys });
+  const t = Math.floor(Date.now() / 1000);
+  n.setPrefs({ assign: ['1h'] });
+  seed(501, t + 1800, null);
+  setMeta('ecampus_token', 'a'.repeat(32)); setMeta('sync_finished', t - 86400); setMeta('sync_state', '');
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ exception: 'x', errorcode: 'invalidtoken', message: 'Jeton invalide' });
+  try { assert.ok((await tick({ minutes: 45 })).fatal); } finally { globalThis.fetch = real; setMeta('ecampus_token', ''); }
+  assert.ok(messages.some((m) => /Devoir 501/.test(m)), messages.join(' | '));
 });

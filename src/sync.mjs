@@ -23,7 +23,8 @@ export const decode = (s) => (s ?? '')
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
   .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
   .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, k) => ENT[k]);
-const text = (html) => decode((html ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+// Une « < » jamais refermée est gardée telle quelle ; la lecture reste linéaire.
+export const text = (html) => decode((html ?? '').replace(/<[^>]*(>?)/g, (tag, closed) => (closed ? ' ' : tag))).replace(/\s+/g, ' ').trim();
 
 const pause = () => sleep(Number(rt.env.PAUSE_MS ?? 300));
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -326,9 +327,11 @@ export async function tick(opts = {}) {
 
 async function runTick({ budget = Infinity, minutes = 45 } = {}) {
   if (!isSyncing() && nowSec() - (Number(getMeta('sync_finished')) || 0) >= minutes * 60) startSync('planifiée');
-  const r = isSyncing() ? await stepSync({ budget }) : { done: true };
-  if (r.done && !r.idle) return r;
-  if (!isSyncing()) await runNotifications().catch(() => {});
+  const r = isSyncing() ? await stepSync({ budget }) : { done: true, idle: true };
+  // Une synchro qui vient d'aboutir a déjà envoyé les rappels ; après un échec (token expiré, eCampus en panne), ils partent ici.
+  if (r.done && !r.idle && !r.fatal) return r;
+  // Pas avant la première synchro : les devoirs qu'elle apporte passeraient pour nouveaux.
+  if (!isSyncing() && getMeta('sync_finished')) await runNotifications().catch(() => {});
   return r;
 }
 

@@ -3,14 +3,14 @@ import '@fontsource-variable/figtree';
 import './style.css';
 import './lib/theme.svelte.js';
 import App from './App.svelte';
-import { auth } from './lib/auth.svelte.js';
+import { auth, forget } from './lib/auth.svelte.js';
 
 // Une réponse 401 de l'API renvoie à l'écran de connexion, quel que soit l'écran qui a fait l'appel.
 const nativeFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const res = await nativeFetch(input, init);
   const url = typeof input === 'string' ? input : input.url ?? '';
-  if (res.status === 401 && url.startsWith('/api/') && !url.startsWith('/api/auth/')) auth.phase = 'login';
+  if (res.status === 401 && url.startsWith('/api/') && !url.startsWith('/api/auth/')) { auth.phase = 'login'; await forget(); }
   return res;
 };
 

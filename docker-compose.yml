@@ -4,9 +4,13 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # Sans BIND_ADDR dans .env : toutes les adresses de la machine. BIND_ADDR=127.0.0.1 ferme le port au réseau.
+      - "${BIND_ADDR:+${BIND_ADDR}:}3000:3000"
     volumes:
       - ecampus-data:/data
+    # L'appli tourne en utilisateur node et n'a besoin d'aucun privilège.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges=true"]
     # Tout le fichier .env est transmis au conteneur (ECAMPUS_TOKEN, ICAL_URL, UVSQ_USER, MAX_UPLOAD_MB…).
     env_file: .env
     environment:
