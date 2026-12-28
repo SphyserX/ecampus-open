@@ -18,7 +18,7 @@
     "password": "node scripts/wrangler.mjs secret put APP_PASSWORD",
     "token": "node scripts/get-token.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:worker": "node test/worker-e2e.mjs"
+    "test:worker": "node test/worker-db.mjs && node test/worker-e2e.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

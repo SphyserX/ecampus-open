@@ -1,6 +1,6 @@
 import { rt } from './runtime.mjs';
 import { SCHEMA, MIGRATIONS } from './schema.mjs';
-import { statementsOf, hasLineComment } from './sqlsplit.mjs';
+import { statementsOf, hasLineComment } from '../core/sqlsplit.mjs';
 
 // Version du schéma que ce code attend : 1 (SCHEMA) plus une par migration.
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;
