@@ -44,6 +44,8 @@ svg.filled .cut { stroke: var(--bg); stroke-width: 1.9; }
 * { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; caret-color: var(--ac); }
 @media (pointer: coarse) { * { scrollbar-width: none; } *::-webkit-scrollbar { display: none; } }
 :focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; border-radius: 8px; }
+/* Les lignes des groupes touchent le bord de la carte (overflow caché) : l'anneau de focus se dessine à l'intérieur. */
+.group .item:focus-visible, .group .evrow:focus-visible, .group details > summary:focus-visible, .group > .grade:focus-visible, .setrow.outbtn:focus-visible, details.mod > summary:focus-visible { outline-offset: -3px; }
 input, textarea { font: inherit; color: var(--tx); }
 
 /* ---------- Coque ---------- */
