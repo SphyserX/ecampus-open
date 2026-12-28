@@ -1,7 +1,5 @@
 # eCampus mobile
 
-[![Tests](https://github.com/SphyserX/ecampus-mobile/actions/workflows/tests.yml/badge.svg)](https://github.com/SphyserX/ecampus-mobile/actions/workflows/tests.yml)
-
 **Tes devoirs, tes cours, ton agenda et tes notes eCampus sur ton téléphone Android, même sans réseau.**
 
 L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis ton téléphone. Pas de serveur à installer, pas de compte à créer : tu te connectes avec tes identifiants de l'université, et tes données restent chez toi.
@@ -83,25 +81,25 @@ Autre chose ? [Ouvre un ticket](https://github.com/SphyserX/ecampus-mobile/issue
 
 ## Développement
 
-L'interface est en Svelte 5, dans une coque Android Capacitor 9. Les écrans ne lisent qu'une base SQLite locale, que la synchro met à jour à côté.
+L'interface est en Svelte 5, dans une coque Android Capacitor 9. Les écrans ne lisent qu'une base SQLite locale, que la synchro met à jour à côté. Le fonctionnement (synchro, dépôts, rappels, emploi du temps, bulletin) est dans `../core`, partagé avec la version web.
 
 | Dossier | Contenu |
 |---|---|
 | `app/` | interface |
-| `core/` | logique : synchro, dépôts, rappels, emploi du temps, bulletin |
+| `local/` | ce qui n'existe que sur le téléphone : connexion, dépôt préparé hors ligne, fichiers gardés, alarmes, migrations de la base |
 | `platform/` | accès au natif (Android) ou à Node (tests) |
 | `android/` | code natif : connexion, chiffrement, téléchargements, synchro appli fermée, mises à jour |
 | `mock/` | faux eCampus, avec sa page de connexion et son ScoDoc |
 | `tools/` | construction, émulateur, publication |
 
-**Tests du cœur** (Node 24 ou plus, aucun compte nécessaire) :
+**Tests** (Node 24 ou plus, aucun compte nécessaire), depuis la racine du dépôt :
 
 ```bash
-git clone https://github.com/SphyserX/ecampus-mobile.git
-cd ecampus-mobile
 npm ci
 npm test
 ```
+
+Les commandes suivantes se lancent depuis ce dossier `mobile/`.
 
 **Construire l'APK de test** (Linux x64). `setup-toolchain.sh` installe Node, le JDK et le SDK Android dans `~/build/android-toolchain`. Il faut aussi une clé de signature à toi, décrite dans `~/.android-keys/ecampus-mobile/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
 
@@ -113,12 +111,12 @@ bash tools/mock.sh              # lance le faux eCampus (identifiants : etudiant
 
 L'APK de test s'installe à côté de la vraie appli. Il cherche le faux eCampus à l'adresse `10.0.2.2:8788`, celle de ton ordinateur vu depuis un émulateur Android.
 
-**Publier un message** à tous les utilisateurs : `node tools/annonce.mjs "Titre" "Texte"` montre le résultat, `--publier` l'envoie. Options : `--lien`, `--bouton`, `--jusqu AAAA-MM-JJ`, `--sans-notif`, `--liste`, `--retirer <id>`. Le script modifie `annonces.json` sur `main`, que chaque appli relit d'elle-même ; il n'y a pas de serveur d'envoi.
+**Publier un message** à tous les utilisateurs : `node tools/annonce.mjs "Titre" "Texte"` montre le résultat, `--publier` l'envoie. Options : `--lien`, `--bouton`, `--jusqu AAAA-MM-JJ`, `--sans-notif`, `--liste`, `--retirer <id>`. Le script modifie `annonces.json` dans le dépôt [ecampus-mobile](https://github.com/SphyserX/ecampus-mobile) (branche `main`), l'adresse que chaque appli installée relit d'elle-même ; il n'y a pas de serveur d'envoi.
 
-**Publier une version** : monter les numéros de version, décrire les changements dans `nouveautes.json`, puis `bash tools/release.sh`.
+**Publier une version** : monter les numéros de version, décrire les changements dans `nouveautes.json`, puis `bash tools/release.sh`. La release est créée dans le dépôt ecampus-mobile, où les applis installées cherchent leurs mises à jour.
 
 Une correction ou une idée ? Ouvre d'abord un ticket. Une demande de fusion doit passer les tests, lancés automatiquement par GitHub, et ne contenir aucune donnée personnelle.
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](../LICENSE)

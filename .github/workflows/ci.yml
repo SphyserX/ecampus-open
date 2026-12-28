@@ -19,8 +19,21 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npm run test:worker
       - name: Paquet de mise à jour en un clic
         run: node scripts/release.mjs --bundle /tmp/ecampus-worker.json
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - name: Interface de l'appli Android
+        run: npm run build --prefix mobile
 
   docker:
     runs-on: ubuntu-latest

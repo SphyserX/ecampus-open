@@ -61,8 +61,8 @@ Pour un utilisateur qui a son propre serveur (VPS, Raspberry Pi, NAS) : `cp .env
 
 ## Si tu dois modifier le code
 
-- `src/` est le cœur partagé par Node et Workers ; `node/` et `worker/` sont les deux entrées ; `web/` est l'interface Svelte.
-- Base de données : ne modifie jamais `SCHEMA` (`src/schema.mjs`). Toute évolution s'ajoute à `MIGRATIONS` avec le numéro suivant, avec un test dans `test/migrations.test.mjs`.
+- `core/` est le fonctionnement commun à la version web et à l'appli Android ; `server/` est propre au web (Node et Workers) ; `node/` et `worker/` sont ses deux entrées ; `web/` est son interface Svelte ; `mobile/` est l'appli Android. Une correction de logique se fait dans `core/`, jamais en double ; ce qui diffère passe par un port de `core/runtime.mjs`.
+- Base de données : ne modifie jamais `SCHEMA` (`core/schema.mjs`). Toute évolution s'ajoute à `MIGRATIONS` (`server/schema.mjs` pour le web, `mobile/local/schema.mjs` pour Android, numérotations séparées) avec le numéro suivant, avec un test dans `test/migrations.test.mjs`.
 - Assistant d'installation : `scripts/setup-lib.mjs` (parties pures, testées dans `test/setup-lib.test.mjs`) et `scripts/setup-run.mjs` (étapes, testées avec de faux `npx`/`npm`/`docker` dans `test/setup-flow.test.mjs`). Toute nouvelle panne connue s'ajoute à `RULES` de `setup-lib.mjs` avec un exemple réel de sortie dans `test/setup-lib.test.mjs`.
 - Tests : `npm test` (cœur), `npm run test:worker` (Worker complet sous workerd local, avec un faux eCampus). Les deux doivent passer.
 - Aucune donnée personnelle dans le dépôt : les tests utilisent des données inventées (`scripts/mock-moodle.mjs`).

@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Rappels locaux : la liste vient du JS (core/reminders.mjs), gardée ici pour être reprogrammée au redémarrage du
+ * Rappels locaux : la liste vient du JS (local/reminders.mjs), gardée ici pour être reprogrammée au redémarrage du
  * téléphone. Chaque alarme revérifie au moment de sonner que le devoir n'a pas été rendu entre-temps (base mise à jour
  * par la synchro, y compris en arrière-plan) : un devoir rendu ne déclenche plus de rappel.
  */

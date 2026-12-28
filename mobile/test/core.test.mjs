@@ -765,6 +765,8 @@ test('fichiers publiés : annonces.json valide, nouveautes.json décrit la versi
   assert.equal(new Set(messages.map((m) => m.id)).size, messages.length);
   const news = await read('nouveautes.json');
   assert.equal((await read('package.json')).version, VERSION);
+  assert.equal((await read('package-lock.json')).version, VERSION);
+  assert.match(await readFile(new URL('../android/app/build.gradle', import.meta.url), 'utf8'), new RegExp(`versionName "${VERSION.replaceAll('.', '\\.')}"`));
   assert.ok(news[VERSION]?.length > 0, `nouveautes.json : rien pour ${VERSION}`);
 });
 

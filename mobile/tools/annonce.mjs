@@ -1,7 +1,7 @@
 // Publie un message à tous les utilisateurs : bandeau à l'accueil, et notification (appli fermée) en quelques heures.
 //   node tools/annonce.mjs "Titre" "Texte" [--lien https://…] [--bouton "Libellé"] [--jusqu 2027-01-31] [--sans-notif]
 //   node tools/annonce.mjs --liste | --retirer <id>
-// Sans --publier, montre seulement le résultat. Avec, enregistre annonces.json, commite et pousse sur main.
+// Sans --publier, montre seulement le résultat. Avec, l'envoie sur la branche main du dépôt ecampus-mobile (outil gh connecté).
 // Une notification déjà reçue ne se reprend pas ; retirer un message n'enlève que le bandeau.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -34,10 +34,15 @@ if (o.retirer) {
   console.log(JSON.stringify(m, null, 2));
 }
 if (!o.publier) { console.log(`\nRien n'est publié. Ajoute --publier pour l'envoyer à tous.`); process.exit(0); }
-if (git('branch', '--show-current') !== 'main') stop('À faire depuis la branche main.');
-git('fetch', '-q', 'origin', 'main');
-if (git('rev-parse', 'HEAD') !== git('rev-parse', 'origin/main')) stop('main diffère de GitHub : pousser ou récupérer avant de publier un message.');
-writeFileSync(file, `${JSON.stringify({ messages }, null, 2)}\n`);
+// Les applis installées lisent ce fichier dans le dépôt ecampus-mobile (adresse fixée à la construction de l'APK) : c'est là qu'il est
+// publié, par l'API de GitHub. La copie de ce dépôt-ci doit être la même avant l'envoi.
+const PATH = 'repos/SphyserX/ecampus-mobile/contents/annonces.json';
+const gh = (...a) => JSON.parse(execFileSync('gh', ['api', ...a], { encoding: 'utf8' }));
+const online = gh(`${PATH}?ref=main`);
+const same = JSON.stringify(JSON.parse(Buffer.from(online.content, 'base64').toString('utf8'))) === JSON.stringify(JSON.parse(readFileSync(file, 'utf8')));
+if (!same) stop('annonces.json diffère de celui en ligne : reprendre la version en ligne avant de publier un message.');
+const next = `${JSON.stringify({ messages }, null, 2)}\n`;
+gh('-X', 'PUT', PATH, '-f', `message=${what}`, '-f', `content=${Buffer.from(next).toString('base64')}`, '-f', `sha=${online.sha}`, '-f', 'branch=main');
+writeFileSync(file, next);
 git('commit', '-q', '-m', what, '--', 'annonces.json');
-git('push', '-q', 'origin', 'main');
-console.log(`${what}. En ligne ; reçu en quelques heures.`);
+console.log(`${what}. En ligne ; reçu en quelques heures. Copie enregistrée ici (commit local à pousser).`);
