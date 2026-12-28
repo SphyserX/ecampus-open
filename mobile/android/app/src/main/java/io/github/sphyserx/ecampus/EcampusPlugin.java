@@ -619,7 +619,10 @@ public class EcampusPlugin extends Plugin {
         if (!BuildConfig.DEBUG) { call.reject("Indisponible.", "release"); return; }
         // 8 s de délai par défaut : le temps de passer l'appli en arrière-plan (le Worker ne tourne pas appli ouverte).
         long delay = Math.max(1, call.getInt("delay", 8));
-        androidx.work.WorkManager.getInstance(getContext()).enqueue(new androidx.work.OneTimeWorkRequest.Builder(SyncWorker.class).setInitialDelay(delay, java.util.concurrent.TimeUnit.SECONDS).build());
+        androidx.work.WorkManager.getInstance(getContext()).enqueue(new androidx.work.OneTimeWorkRequest.Builder(SyncWorker.class)
+            // Réseau demandé comme la synchro périodique : sans cela, Android le coupe à une appli en arrière-plan.
+            .setConstraints(new androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+            .setInitialDelay(delay, java.util.concurrent.TimeUnit.SECONDS).build());
         call.resolve();
     }
 

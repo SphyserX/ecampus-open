@@ -8,12 +8,14 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
-import { initRuntime, rt } from '../core/runtime.mjs';
-import { createDb, ensureSchema } from '../core/db.mjs';
+import { initRuntime, rt } from '../local/runtime.mjs';
+import { createDb } from '../../core/db.mjs';
+import { ensureSchema } from '../local/schema.mjs';
 import { nodeDriver, nodeNet } from '../platform/node.mjs';
-import { startSync } from '../core/sync.mjs';
-import { createApi, connect } from '../core/api.mjs';
-import { uploadName } from '../core/moodlefile.mjs';
+import { runSync } from '../../core/sync.mjs';
+import { createApi } from '../local/routes.mjs';
+import { connect } from '../local/auth.mjs';
+import { uploadName } from '../../core/moodlefile.mjs';
 import { mockMoodle } from '../mock/mock-moodle.mjs';
 
 const envFile = process.env.MOODLE_ENV || join(homedir(), 'build/ecampus-mobile/moodle-test.env');
@@ -111,7 +113,7 @@ async function scenarios() {
   const c = await connect().catch((e) => ({ error: e.message }));
   check(`connexion par launch.php, signature vérifiée (${JSON.stringify(c)})`, c.ok === true, JSON.stringify(c));
   if (!c.ok) return;
-  await startSync('test');
+  await runSync('test');
   const ov = await req('GET', '/api/overview');
   check(`synchro sans erreur (${ov.assignments.length} devoirs, erreur : ${ov.sync.error || 'aucune'})`, !ov.sync.error && ov.assignments.length >= 9, JSON.stringify(ov.sync));
   check(`aucun appel web service refusé pendant la synchro (${wsErrors.length})`, wsErrors.length === 0, JSON.stringify(wsErrors));

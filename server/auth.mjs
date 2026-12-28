@@ -1,5 +1,5 @@
 // Accès à l'appli : mot de passe unique (APP_PASSWORD) et cookie de session signé (HMAC-SHA256, clé aléatoire gardée en base).
-import { rt } from './runtime.mjs';
+import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { b64u } from './webpush.mjs';
 

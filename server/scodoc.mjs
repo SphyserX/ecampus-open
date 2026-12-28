@@ -1,8 +1,8 @@
-// Bulletin de notes : passerelle ScoDoc (Scodoc_Notes) d'un IUT, connexion par un CAS.
-// Les identifiants viennent de la configuration (UVSQ_USER, UVSQ_PASSWORD_B64) et ne sont jamais journalisés.
-import { rt } from './runtime.mjs';
+// Bulletin de notes : passerelle ScoDoc (Scodoc_Notes) d'un IUT, connexion par un CAS. Rangement et mise en forme : core/scodoc.mjs.
+// Les identifiants (saisis dans l'appli, ou UVSQ_USER et UVSQ_PASSWORD_B64) ne sont jamais journalisés.
+import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
-import { courseLabel } from './names.mjs';
+import { keepGrades } from '../core/scodoc.mjs';
 import { createSession } from './http-session.mjs';
 import { formsOf, checkLoginHost } from './sso.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
@@ -118,23 +118,15 @@ export async function query(q, params = {}, creds = null) {
   throw new AuthError('ScoDoc : session refusée après reconnexion');
 }
 
-// Seules les notes sont gardées : l'état civil du relevé (INE, NIP, naissance, e-mails) n'est jamais stocké.
-export function keepGrades(r) {
-  if (!r || typeof r !== 'object') return null;
-  const { publie, ues, ressources, saes, options } = r;
-  const sem = r.semestre ?? {};
-  return { publie, ues, ressources, saes, options, semestre: { numero: sem.numero, annee_universitaire: sem.annee_universitaire, date_debut: sem.date_debut, notes: sem.notes, rang: sem.rang, ECTS: sem.ECTS } };
-}
-
 // Identifiants bloqués après un échec : une empreinte, gardée chiffrée (seule, elle se casse vite), avec l'adresse du site pour
 // reconnaître « les mêmes ». Jusqu'à la 1.4.1 elle était en clair et sans l'adresse : reconnue une dernière fois, puis remplacée.
 const sha256 = async (text) => [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const blockKey = ({ user, password }) => sha256(`${BASE()}\0${user}\0${password}`);
 const isOldBlock = async (value, { user, password }) => value === await sha256(`${user}\0${password}`);
 
-export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
-  if (!notesEnabled()) return { skipped: true };
-  // Un refus ou un changement d'hôte bloque les nouvelles tentatives tant que les identifiants ne sont pas ressaisis ou changés.
+// Port rt.bulletin.read : semestres du bulletin, null si les identifiants sont bloqués. Un refus ou un changement d'hôte bloque les
+// nouvelles tentatives tant que les identifiants ne sont pas ressaisis ou changés.
+export async function readBulletin() {
   let creds;
   try {
     try { creds = await credentials(); } catch {
@@ -144,25 +136,19 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     const blocked = getMeta('scodoc_blocked');
     if (blocked && creds) {
       const known = await decryptSecret(blocked).catch(() => null);
-      if (known === await blockKey(creds)) return { skipped: true, blocked: true };
-      if (await isOldBlock(blocked, creds)) { setMeta('scodoc_blocked', await encryptSecret(await blockKey(creds))); return { skipped: true, blocked: true }; }
+      if (known === await blockKey(creds)) return null;
+      if (await isOldBlock(blocked, creds)) { setMeta('scodoc_blocked', await encryptSecret(await blockKey(creds))); return null; }
       if (known === null) setMeta('scodoc_blocked', ''); // valeur illisible : effacée, un nouvel essai a lieu
     }
     const sems = await query('semestresEtudiant');
     const list = Array.isArray(sems) ? sems : [];
     setMeta('scodoc_blocked', '');
-    const put = rt.sql.prepare('INSERT INTO scodoc(semestre,json,synced_at) VALUES(?,?,?) ON CONFLICT(semestre) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at');
-    let n = 0;
-    for (const s of list) {
-      const id = String(s.formsemestre_id ?? '');
-      if (!/^\d+$/.test(id)) continue;
-      const r = await query('relevéEtudiant', { semestre: id });
-      put.run(id, JSON.stringify({ semestre: s, releve: keepGrades(r['relevé']) }), now);
-      n++;
+    const out = [];
+    for (const semestre of list) {
+      const id = String(semestre.formsemestre_id ?? '');
+      if (/^\d+$/.test(id)) out.push({ id, semestre, releve: keepGrades((await query('relevéEtudiant', { semestre: id }))['relevé']) });
     }
-    setMeta('scodoc_synced', now);
-    setMeta('scodoc_error', '');
-    return { semestres: n };
+    return out;
   } catch (e) {
     if (e instanceof CredentialsRefused || e instanceof HostChanged) {
       if (creds) setMeta('scodoc_blocked', await encryptSecret(await blockKey(creds)));
@@ -173,66 +159,3 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
 }
 
 export const scodocStatus = () => ({ configured: notesEnabled(), synced: Number(getMeta('scodoc_synced')) || null, error: getMeta('scodoc_error') || null });
-
-// Bulletin ScoDoc (format BUT) ramené à une forme stable pour l'interface.
-// Les notes absentes valent « ~ » ou « - » chez ScoDoc : elles deviennent null.
-const num = (v) => {
-  const x = typeof v === 'object' && v !== null ? v.value : v;
-  const n = Number(String(x ?? '').replace(',', '.'));
-  return x === '' || x == null || Number.isNaN(n) ? null : n;
-};
-const stats = (o) => (o && typeof o === 'object' ? { min: num(o.min), max: num(o.max), moy: num(o.moy) } : null);
-
-// « RT1R04 » devient « R1.04 » et « RT1SA01 » « SAÉ 1.01 », comme dans l'emploi du temps.
-export const displayCode = (c) => String(c).replace(/^RT(\d)R(\d+)$/, 'R$1.$2').replace(/^RT(\d)SA(\d+)$/, 'SAÉ $1.$2');
-
-export function normalizeReleve(r) {
-  if (!r || typeof r !== 'object') return null;
-  const modules = (kind, src) => Object.entries(src ?? {}).map(([code, m]) => {
-    const evaluations = (m.evaluations ?? []).map((e) => {
-      const raw = typeof e.note === 'object' ? e.note?.value : e.note;
-      return {
-        id: e.id, description: e.description || 'Évaluation', date: e.date ?? e.date_debut ?? null,
-        coef: num(e.coef), note: num(e.note), moy: num(e.note?.moy),
-        // « ABS », « EXC »… affichés tels quels ; « ~ » veut dire pas encore de note.
-        mark: num(e.note) == null && raw && raw !== '~' && raw !== '-' ? String(raw) : null,
-      };
-    });
-    // Le bulletin BUT ne donne pas de moyenne par ressource : moyenne des notes pondérée par les coefficients.
-    const noted = evaluations.filter((e) => e.note != null && e.coef);
-    const w = noted.reduce((t, e) => t + e.coef, 0);
-    const own = num(m.moyenne);
-    return {
-      code: displayCode(code), raw: code, kind, titre: m.titre ?? code, evaluations,
-      moyenne: own ?? (w ? Math.round((noted.reduce((t, e) => t + e.note * e.coef, 0) / w) * 100) / 100 : null),
-      computed: own == null && !!w, stats: stats(m.moyenne),
-    };
-  });
-  const ues = Object.entries(r.ues ?? {}).map(([code, u]) => ({
-    code, titre: u.titre ?? code, moyenne: num(u.moyenne), stats: stats(u.moyenne), ects: num(u.ECTS?.acquis ?? u.ects), color: u.color ?? null,
-    rang: u.moyenne?.rang ? { value: u.moyenne.rang, total: u.moyenne.total ?? null } : null,
-  }));
-  return {
-    publie: r.publie !== false,
-    semestre: { numero: r.semestre?.numero ?? null, annee: r.semestre?.annee_universitaire ?? null, groupes: (r.semestre?.groupes ?? []).map((g) => g.group_name).filter(Boolean) },
-    moyenne: num(r.semestre?.notes), rang: r.semestre?.rang ? { value: r.semestre.rang.value ?? null, total: r.semestre.rang.total ?? null } : null,
-    ues, modules: [...modules('ressource', r.ressources), ...modules('sae', r.saes)],
-  };
-}
-
-// Dernier semestre connu, le plus récent d'abord.
-export function latestBulletin() {
-  const rows = rt.sql.prepare('SELECT semestre, json, synced_at FROM scodoc').all();
-  if (!rows.length) return null;
-  const parsed = rows.map((r) => ({ ...JSON.parse(r.json), synced: r.synced_at, id: r.semestre }));
-  parsed.sort((a, b) => String(b.semestre?.date_debut ?? b.id).localeCompare(String(a.semestre?.date_debut ?? a.id)) || Number(b.id) - Number(a.id));
-  const last = parsed[0];
-  const b = normalizeReleve(last.releve);
-  // Titres ScoDoc abrégés (« Ini. Rés. ») : on prend le nom du cours eCampus de même code, renommage compris.
-  const courses = rt.sql.prepare('SELECT id, fullname FROM courses').all();
-  for (const m of b?.modules ?? []) {
-    const c = courses.find((x) => x.fullname.endsWith(`(${m.raw})`));
-    if (c) m.titre = courseLabel(c.id, c.fullname);
-  }
-  return { id: last.id, titre: last.semestre?.titre_num ?? last.semestre?.titre ?? null, synced: last.synced, ...b };
-}

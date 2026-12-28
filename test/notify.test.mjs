@@ -6,6 +6,7 @@ const rt = freshRuntime();
 const { sql: db } = rt;
 const { getMeta } = await import('../server/db.mjs');
 const n = await import('../server/notify.mjs');
+const prefs = await import('../core/reminders.mjs');
 
 const H = 3600, D = 86400;
 const sent = [];
@@ -20,13 +21,13 @@ function seed(id, due, status) {
 const now = 1_800_000_000;
 
 test('seuils : le plus proche franchi seul est notifié', () => {
-  const none = () => false;
-  assert.equal(n.pickReminder(now + 4 * D, now, none), null);
-  assert.equal(n.pickReminder(now + 2 * D, now, none).latest.tag, 'j3');
-  assert.equal(n.pickReminder(now + 20 * H, now, none).latest.tag, 'j1');
-  assert.equal(n.pickReminder(now + 2 * H, now, none).latest.tag, 'h3');
-  assert.deepEqual(n.pickReminder(now + 2 * H, now, none).skip.map((t) => t.tag), ['j3', 'j1']);
-  assert.equal(n.pickReminder(now - 10, now, none), null, 'pas de rappel après l’échéance');
+  const none = () => false, list = prefs.parseReminders('3d,1d,3h');
+  assert.equal(n.pickReminder(now + 4 * D, now, none, list), null);
+  assert.equal(n.pickReminder(now + 2 * D, now, none, list).latest.tag, 'j3');
+  assert.equal(n.pickReminder(now + 20 * H, now, none, list).latest.tag, 'j1');
+  assert.equal(n.pickReminder(now + 2 * H, now, none, list).latest.tag, 'h3');
+  assert.deepEqual(n.pickReminder(now + 2 * H, now, none, list).skip.map((t) => t.tag), ['j3', 'j1']);
+  assert.equal(n.pickReminder(now - 10, now, none, list), null, 'pas de rappel après l’échéance');
 });
 
 test('première exécution : devoirs connus sans alerte « nouveau »', async () => {
@@ -78,9 +79,9 @@ test('annonce : une alerte, jamais pour une annonce d’un autre groupe', async 
 });
 
 test('rappels configurables : jours, heures, minutes, valeurs invalides ignorées', () => {
-  const t = n.parseReminders('2d, 30m, x, 0h, 5H');
+  const t = prefs.parseReminders('2d, 30m, x, 0h, 5H');
   assert.deepEqual(t.map((x) => x.tag), ['j2', 'h5', 'm30']);
-  assert.deepEqual(n.parseReminders('3d,1d,3h').map((x) => x.tag), ['j3', 'j1', 'h3']);
+  assert.deepEqual(prefs.parseReminders('3d,1d,3h').map((x) => x.tag), ['j3', 'j1', 'h3']);
 });
 
 test('DS et soutenance : un seul rappel, deux jours avant, avec le nom du cours', async () => {
@@ -105,9 +106,9 @@ test('DS et soutenance : un seul rappel, deux jours avant, avec le nom du cours'
 
 test('libellé relatif d’un jour', () => {
   const base = Date.UTC(2026, 11, 14, 10) / 1000; // lundi 14 déc., 11 h à Paris
-  assert.equal(n.relativeDay(base + 2 * D, base), 'dans 2 jours');
-  assert.equal(n.relativeDay(base + 20 * H, base), 'demain');
-  assert.equal(n.relativeDay(base + 3 * H, base), "aujourd'hui");
+  assert.equal(prefs.relativeDay(base + 2 * D, base), 'dans 2 jours');
+  assert.equal(prefs.relativeDay(base + 20 * H, base), 'demain');
+  assert.equal(prefs.relativeDay(base + 3 * H, base), "aujourd'hui");
 });
 
 test('envoi à un seul abonnement : 410 retire l’abonnement et rend le refus', async () => {
@@ -121,21 +122,21 @@ test('envoi à un seul abonnement : 410 retire l’abonnement et rend le refus',
   assert.deepEqual(await n.pushOne(sub, { title: 't' }), { ok: true });
 });
 
-test('réglages : valeurs par défaut, validation, enregistrement', () => {
-  assert.deepEqual(n.getPrefs().exam, ['2d']);
-  assert.deepEqual(n.getPrefs().assign, ['3d', '1d', '3h']);
-  assert.throws(() => n.setPrefs({ assign: ['abc'] }), /invalide/);
-  assert.throws(() => n.setPrefs({ exam: ['90d'] }), /invalide/);
-  const p = n.setPrefs({ assign: ['1d', '1d', '6h'], exam: ['7d', '1d'], ann: false });
+test('réglages : valeurs par défaut, validation, enregistrement', async () => {
+  assert.deepEqual((await prefs.getPrefs()).exam, ['2d']);
+  assert.deepEqual((await prefs.getPrefs()).assign, ['3d', '1d', '3h']);
+  await assert.rejects(prefs.setPrefs({ assign: ['abc'] }), /invalide/);
+  await assert.rejects(prefs.setPrefs({ exam: ['90d'] }), /invalide/);
+  const p = await prefs.setPrefs({ assign: ['1d', '1d', '6h'], exam: ['7d', '1d'], ann: false });
   assert.deepEqual(p, { assign: ['1d', '6h'], exam: ['7d', '1d'], news: true, ann: false, msg: true });
-  assert.deepEqual(n.getPrefs(), p);
+  assert.deepEqual(await prefs.getPrefs(), p);
 });
 
 test('réglages : DS à plusieurs seuils, annonces coupées, rappel vide', async () => {
   n.setTransport(async (sub, payload) => { sent.push(JSON.parse(payload)); });
   db.prepare('DELETE FROM push_subs').run();
   n.addSubscription({ endpoint: 'https://push.example/3', keys: { p256dh: 'a', auth: 'b' } });
-  n.setPrefs({ assign: [], exam: ['2d', '3h'], news: false, ann: false });
+  await prefs.setPrefs({ assign: [], exam: ['2d', '3h'], news: false, ann: false });
   sent.length = 0;
   const edt = (uid, start) => db.prepare('INSERT INTO timetable(uid,start,end,code,title,type,location) VALUES(?,?,?,?,?,?,?)').run(uid, start, start + 5400, 'R1.04', 'Fondamentaux', 'DS', 'Amphi C');
   const t0 = now + 10 * D;
@@ -216,11 +217,11 @@ test('abonnement : hôte interne ou adresse illisible refusés', () => {
 });
 
 test('planificateur : entre deux synchros, chaque passage envoie les rappels et pose le sceau', async () => {
-  const { tick } = await import('../server/sync.mjs');
+  const { tick } = await import('../server/planner.mjs');
   const { setMeta } = await import('../server/db.mjs');
   reset('premier-mot-de-passe');
   rt.env.UPDATE_CHECK = 'off'; rt.env.BROADCAST_CHECK = 'off';
-  n.setPrefs({ assign: ['1h'] });
+  await prefs.setPrefs({ assign: ['1h'] });
   const t = Math.floor(Date.now() / 1000);
   seed(500, t + 1800, null);
   n.addSubscription({ endpoint: 'https://push.example/1', keys });
@@ -234,7 +235,7 @@ test('planificateur : entre deux synchros, chaque passage envoie les rappels et 
 });
 
 test('planificateur : avant la première synchro, rien n’est noté comme déjà connu (pas d’alerte par devoir existant ensuite)', async () => {
-  const { tick } = await import('../server/sync.mjs');
+  const { tick } = await import('../server/planner.mjs');
   const { setMeta } = await import('../server/db.mjs');
   reset('premier-mot-de-passe');
   db.exec("DELETE FROM meta WHERE key IN ('notif_baseline', 'notif_baseline_ann', 'sync_finished', 'sync_state')");
@@ -247,14 +248,14 @@ test('planificateur : avant la première synchro, rien n’est noté comme déj�
 });
 
 test('planificateur : token expiré, la synchro échoue mais les rappels partent', async () => {
-  const { tick } = await import('../server/sync.mjs');
+  const { tick } = await import('../server/planner.mjs');
   const { setMeta } = await import('../server/db.mjs');
   reset('premier-mot-de-passe');
   const messages = [];
   n.setTransport(async (sub, payload) => { messages.push(JSON.parse(payload).title); });
   n.addSubscription({ endpoint: 'https://push.example/1', keys });
   const t = Math.floor(Date.now() / 1000);
-  n.setPrefs({ assign: ['1h'] });
+  await prefs.setPrefs({ assign: ['1h'] });
   seed(501, t + 1800, null);
   setMeta('ecampus_token', 'a'.repeat(32)); setMeta('sync_finished', t - 86400); setMeta('sync_state', '');
   const real = globalThis.fetch;

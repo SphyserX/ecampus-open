@@ -16,12 +16,13 @@ const BROADCAST_URL = `http://127.0.0.1:${srv.address().port}/messages.json`;
 after(() => { srv.closeAllConnections(); srv.close(); });
 
 const n = await import('../server/notify.mjs');
+const prefs = await import('../core/reminders.mjs');
 const sent = [];
 n.setTransport(async (sub, payload) => { sent.push(JSON.parse(payload)); });
-const { checkBroadcast, activeMessages, dismissMessage } = await import('../server/broadcast.mjs');
+const { checkMessages: checkBroadcast, activeMessages, dismissMessage } = await import('../core/messages.mjs');
 const { getMeta, setMeta } = await import('../server/db.mjs');
 const { createApp } = await import('../server/app.mjs');
-const { tick } = await import('../server/sync.mjs');
+const { tick } = await import('../server/planner.mjs');
 
 const HOUR = 3600;
 const msg = (o = {}) => ({ id: 'sondage-1', title: 'Ton avis sur l\'appli', body: 'Deux minutes pour répondre.', link: 'https://forms.example/abc', linkLabel: 'Répondre', ...o });
@@ -41,7 +42,7 @@ test('message publié : lu, rendu par activeMessages, sans rien envoyer de l\'ut
   assert.equal(hits.length, 1);
   assert.equal(hits[0].headers['user-agent'], 'ecampus-open');
   assert.ok(!hits[0].headers.cookie && !hits[0].headers.authorization);
-  assert.deepEqual(activeMessages(NOW), [msg()]);
+  assert.deepEqual(await activeMessages(NOW), [msg()]);
 });
 
 test('par défaut, le fichier lu est announcements.json de la branche main du dépôt officiel', async () => {
@@ -70,7 +71,7 @@ test('BROADCAST_CHECK=off : aucune requête, aucun message montré, même déjà
   hits.length = 0;
   await checkBroadcast(NOW + 10 * 86400);
   assert.equal(hits.length, 0);
-  assert.deepEqual(activeMessages(NOW), []);
+  assert.deepEqual(await activeMessages(NOW), []);
 });
 
 test('échec (réseau, 500, JSON cassé, limite de débit) : les messages connus restent, nouvel essai dans l\'heure', async () => {
@@ -80,7 +81,7 @@ test('échec (réseau, 500, JSON cassé, limite de débit) : les messages connus
     reply = bad;
     const t = NOW + 6 * HOUR;
     await assert.doesNotReject(checkBroadcast(t));
-    assert.equal(activeMessages(t).length, 1, `${bad.status} ${bad.body} : messages conservés`);
+    assert.equal((await activeMessages(t)).length, 1, `${bad.status} ${bad.body} : messages conservés`);
     await checkBroadcast(t + 60);
     assert.equal(hits.length, 2, 'pas de rafale');
     await checkBroadcast(t + HOUR);
@@ -94,7 +95,7 @@ test('fichier retiré (404) ou liste vide : plus aucun message', async () => {
     await checkBroadcast(NOW);
     reply = r;
     await checkBroadcast(NOW + 6 * HOUR);
-    assert.deepEqual(activeMessages(NOW + 6 * HOUR), []);
+    assert.deepEqual(await activeMessages(NOW + 6 * HOUR), []);
   }
 });
 
@@ -102,7 +103,7 @@ test('message expiré (until passé) : plus montré ; until du jour : encore mon
   setup();
   reply.body = { messages: [msg({ id: 'a', until: '2026-12-21' }), msg({ id: 'b', until: '2026-12-22' }), msg({ id: 'c' })] };
   await checkBroadcast(NOW);
-  assert.deepEqual(activeMessages(NOW).map((m) => m.id), ['b', 'c']);
+  assert.deepEqual((await activeMessages(NOW)).map((m) => m.id), ['b', 'c']);
 });
 
 test('entrées invalides écartées une par une, les autres gardées', async () => {
@@ -119,21 +120,21 @@ test('entrées invalides écartées une par une, les autres gardées', async () 
     'texte', null,
   ] };
   await checkBroadcast(NOW);
-  assert.deepEqual(activeMessages(NOW).map((m) => m.id), ['ok']);
+  assert.deepEqual((await activeMessages(NOW)).map((m) => m.id), ['ok']);
 });
 
 test('champs facultatifs : un titre seul suffit ; les champs inconnus ne sont pas gardés', async () => {
   setup();
   reply.body = { messages: [{ id: 'mini', title: 'Bonjour', html: '<b>x</b>', extra: 1 }] };
   await checkBroadcast(NOW);
-  assert.deepEqual(activeMessages(NOW), [{ id: 'mini', title: 'Bonjour' }]);
+  assert.deepEqual(await activeMessages(NOW), [{ id: 'mini', title: 'Bonjour' }]);
 });
 
 test('au plus 10 messages gardés', async () => {
   setup();
   reply.body = { messages: Array.from({ length: 15 }, (_, i) => msg({ id: `m${i}` })) };
   await checkBroadcast(NOW);
-  assert.equal(activeMessages(NOW).length, 10);
+  assert.equal((await activeMessages(NOW)).length, 10);
 });
 
 test('notify : une seule notification par message, jamais renvoyée aux lectures suivantes', async () => {
@@ -150,7 +151,7 @@ test('notify : une seule notification par message, jamais renvoyée aux lectures
 
 test('notify : pas de notification pour un message déjà expiré ou masqué', async () => {
   setup();
-  dismissMessage('masque');
+  await dismissMessage('masque');
   reply.body = { messages: [msg({ id: 'vieux', notify: true, until: '2026-01-01' }), msg({ id: 'masque', notify: true })] };
   await checkBroadcast(NOW);
   assert.equal(sent.length, 0);
@@ -158,35 +159,35 @@ test('notify : pas de notification pour un message déjà expiré ou masqué', a
 
 test('notify : coupé par la préférence « msg » des notifications', async () => {
   setup();
-  n.setPrefs({ msg: false });
-  assert.equal(n.getPrefs().msg, false);
+  await prefs.setPrefs({ msg: false });
+  assert.equal((await prefs.getPrefs()).msg, false);
   reply.body = { messages: [msg({ notify: true })] };
   await checkBroadcast(NOW);
   assert.equal(sent.length, 0);
-  assert.equal(activeMessages(NOW).length, 1, 'le message reste affiché dans l\'appli');
+  assert.equal((await activeMessages(NOW)).length, 1, 'le message reste affiché dans l\'appli');
 });
 
 test('masquer un message : il ne revient plus, même relu ; un identifiant inconnu est refusé', async () => {
   setup();
   await checkBroadcast(NOW);
-  assert.equal(dismissMessage('sondage-1'), true);
-  assert.deepEqual(activeMessages(NOW), []);
+  assert.equal(await dismissMessage('sondage-1'), true);
+  assert.deepEqual(await activeMessages(NOW), []);
   setMeta('broadcast_checked', '0');
   await checkBroadcast(NOW + 6 * HOUR);
-  assert.deepEqual(activeMessages(NOW + 6 * HOUR), []);
-  assert.equal(dismissMessage('a b'), false);
+  assert.deepEqual(await activeMessages(NOW + 6 * HOUR), []);
+  assert.equal(await dismissMessage('a b'), false);
 });
 
 test('la liste des messages masqués ne grossit pas sans fin', async () => {
   setup();
-  for (let i = 0; i < 300; i++) dismissMessage(`m${i}`);
+  for (let i = 0; i < 300; i++) await dismissMessage(`m${i}`);
   assert.ok(JSON.parse(getMeta('broadcast_dismissed')).length <= 200);
 });
 
 test('tick() lit les messages', async () => {
   setup();
   await tick({ minutes: 45 });
-  assert.equal(activeMessages(Math.floor(Date.now() / 1000)).length, 1);
+  assert.equal((await activeMessages(Math.floor(Date.now() / 1000))).length, 1);
 });
 
 test('/api/overview rend les messages, /api/messages/:id/dismiss les masque, derrière le mot de passe', async () => {

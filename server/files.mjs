@@ -1,27 +1,5 @@
-import { getToken, siteUrl } from './moodle.mjs';
-import { rt } from './runtime.mjs';
-
-// Seules les URLs de fichiers d'eCampus passent par le relais.
-export function isEcampusFile(u) {
-  try {
-    const url = new URL(u);
-    return url.origin === new URL(siteUrl()).origin && /^\/(webservice\/)?pluginfile\.php\//.test(url.pathname);
-  } catch { return false; }
-}
-
-export const proxyUrl = (u) => `/api/file?u=${encodeURIComponent(u)}`;
-
-// Télécharge un fichier d'eCampus avec le token (qui reste côté serveur). Pas de cache disque : les Workers n'en ont pas,
-// le navigateur garde la réponse 24 h.
-export async function fetchFile(u) {
-  const url = new URL(u);
-  url.pathname = url.pathname.replace(/^\/pluginfile\.php\//, '/webservice/pluginfile.php/');
-  url.searchParams.set('token', getToken());
-  rt.calls++;
-  const res = await fetch(url, { signal: AbortSignal.timeout(120000) });
-  if (!res.ok) { res.body?.cancel(); throw Object.assign(new Error('fichier indisponible'), { status: res.status === 404 ? 404 : 502 }); }
-  return res;
-}
+// Relais des fichiers d'eCampus vers le navigateur (/api/file).
+import { fetchFile } from './net.mjs';
 
 // Un fichier de cours ne doit jamais s'exécuter dans notre origine (cookie de session) : les types actifs sont forcés en téléchargement.
 const ACTIVE = /html|xml|svg|javascript|ecmascript/i;

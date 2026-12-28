@@ -1,9 +1,9 @@
 // Connexion automatique : à partir de l'identifiant et du mot de passe de l'établissement, joue la connexion de l'appli mobile
 // (page de connexion eCampus, lien de l'établissement, CAS, formulaire SAML renvoyé à eCampus) et rend le token.
 // Le mot de passe n'est ni gardé ni journalisé : il ne sert que dans cet appel.
-import { rt } from './runtime.mjs';
-import { siteUrl } from './moodle.mjs';
-import { extractToken } from './token.mjs';
+import { rt } from '../core/runtime.mjs';
+import { siteUrl } from '../core/moodle.mjs';
+import { extractToken } from '../core/token.mjs';
 import { createSession } from './http-session.mjs';
 import { getMeta, setMeta } from './db.mjs';
 

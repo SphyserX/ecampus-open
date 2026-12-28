@@ -7,13 +7,13 @@ import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
 const mock = await startMock({ courses: 15, assignmentsPerCourse: 3 });
 after(() => mock.close());
 const rt = freshRuntime({ ECAMPUS_URL: mock.url, ECAMPUS_TOKEN: MOCK_TOKEN });
-const sync = await import('../server/sync.mjs');
+const sync = { ...await import('../core/sync.mjs'), ...await import('../server/planner.mjs') };
 const { getMeta } = await import('../server/db.mjs');
 const count = (t) => rt.sql.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 
 test('synchro en tranches : jamais plus de 40 appels par tranche, résultat complet', async () => {
-  assert.equal(sync.startSync('test'), true);
-  assert.equal(sync.startSync('doublon'), false, 'une seule synchro à la fois');
+  assert.equal(await sync.startSync('test'), true);
+  assert.equal(await sync.startSync('doublon'), false, 'une seule synchro à la fois');
   let slices = 0, worst = 0;
   for (;;) {
     const before = mock.state.calls;
@@ -21,7 +21,7 @@ test('synchro en tranches : jamais plus de 40 appels par tranche, résultat comp
     worst = Math.max(worst, mock.state.calls - before);
     slices++;
     if (r.done) break;
-    assert.ok(sync.isSyncing(), 'état conservé entre deux tranches');
+    assert.ok(await sync.isSyncing(), 'état conservé entre deux tranches');
     assert.ok(slices < 40, 'la synchro doit finir');
   }
   assert.ok(slices > 1, `découpée en plusieurs tranches (${slices})`);
@@ -35,7 +35,7 @@ test('synchro en tranches : jamais plus de 40 appels par tranche, résultat comp
   assert.equal(count('calendar_events'), 1);
   assert.ok(Number(getMeta('sync_finished')) > 0);
   assert.equal(getMeta('sync_error'), '');
-  assert.equal(sync.isSyncing(), false);
+  assert.equal(await sync.isSyncing(), false);
 });
 
 test('syncAll d’une traite rend les compteurs', async () => {
@@ -57,7 +57,7 @@ test('token refusé : synchro arrêtée proprement, erreur enregistrée', async 
   setMeta('ecampus_token', 'ffffffffffffffffffffffffffffffff');
   await sync.syncAll();
   assert.match(getMeta('sync_error'), /invalidtoken/);
-  assert.equal(sync.isSyncing(), false);
+  assert.equal(await sync.isSyncing(), false);
   setMeta('ecampus_token', '');
-  assert.equal(sync.startSync('sans token'), true, 'le token de l’environnement reprend la main');
+  assert.equal(await sync.startSync('sans token'), true, 'le token de l’environnement reprend la main');
 });

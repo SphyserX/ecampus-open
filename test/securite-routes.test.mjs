@@ -12,7 +12,7 @@ const rt = freshRuntime({ ECAMPUS_URL: mock.url, SCODOC_URL: `${mock.url}/scodoc
 const { createApp } = await import('../server/app.mjs');
 const { getMeta, setMeta } = await import('../server/db.mjs');
 const { saveCredentials } = await import('../server/scodoc.mjs');
-const sync = await import('../server/sync.mjs');
+const sync = { ...await import('../core/sync.mjs'), ...await import('../server/planner.mjs') };
 const app = createApp();
 
 const send = (method, body, headers = {}) => ({ method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });

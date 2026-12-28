@@ -1,7 +1,7 @@
 // Savoir si une version plus récente est publiée : une requête par jour vers github.com/<dépôt>/releases/latest,
 // dont la redirection donne l'étiquette (UPDATE_URL : une adresse qui répond comme l'API des releases).
 // Rien de l'utilisateur n'est envoyé (ni cookie, ni identifiant) ; un échec ne gêne jamais l'appli.
-import { rt } from './runtime.mjs';
+import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { VERSION, REPO } from './version.mjs';
 import { notesFor } from './changelog.mjs';

@@ -31,7 +31,7 @@ const { VERSION } = await import('../server/version.mjs');
 const { isNewer, parseTag, checkUpdate, updateInfo } = await import('../server/update.mjs');
 const { getMeta, setMeta } = await import('../server/db.mjs');
 const { createApp } = await import('../server/app.mjs');
-const { tick } = await import('../server/sync.mjs');
+const { tick } = await import('../server/planner.mjs');
 
 const release = (tag, url = `https://github.com/SphyserX/ecampus-open/releases/tag/${tag}`) => ({ tag_name: tag, html_url: url, body: 'notes', name: tag });
 const setup = (env = {}) => { hits.length = 0; notesHits.length = 0; reply = { status: 200, body: release('v9.9.9') }; notesReply = { status: 404, body: '' }; return freshRuntime({ UPDATE_CHECK: 'on', UPDATE_URL, UPDATE_NOTES_URL, ECAMPUS_URL: mock.url, ...env }); };

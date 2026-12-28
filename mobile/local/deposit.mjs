@@ -1,31 +1,16 @@
-// Dépôt d'un devoir. Moodle remplace toute la zone de fichiers à chaque enregistrement : on renvoie donc l'état final
-// complet (fichiers gardés + nouveaux), après avoir relu eCampus, puis on vérifie ce qu'eCampus contient vraiment.
-// Le dépôt est d'abord préparé sur le téléphone (possible hors ligne) ; il ne part que sur demande explicite, jamais
-// tout seul, et jamais si eCampus a changé depuis la préparation sans que l'utilisateur ait revu et confirmé.
-import { rt } from './runtime.mjs';
-import { call, reason } from './moodle.mjs';
-import { syncSubmission, submissionOf, pluginOf } from './sync.mjs';
-import { isEcampusFile } from './files.mjs';
-import { uploadName, uniqueName, typeAllowed } from './moodlefile.mjs';
+// Dépôt préparé sur le téléphone (possible hors ligne), puis envoyé par core/deposit.mjs : il ne part que sur demande explicite,
+// jamais tout seul, et jamais si eCampus a changé depuis la préparation sans que l'utilisateur ait revu et confirmé.
+import { rt } from '../../core/runtime.mjs';
+import { DepositError, sameNames, assignment, serverFiles, readServer, problems, transfer, transferError, verify } from '../../core/deposit.mjs';
+import { uploadName, uniqueName } from '../../core/moodlefile.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
-export class DepositError extends Error {
-  constructor(message, status = 400, extra = {}) { super(message); this.status = status; Object.assign(this, extra); }
-}
-const sameNames = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+const KEPT = ' Ton dépôt préparé est conservé.';
 // Fichiers d'eCampus à garder : tous, sauf ceux que l'utilisateur a retirés lui-même (présents à la préparation et
 // absents de sa liste). Un fichier apparu sur eCampus après la préparation est donc gardé par défaut.
 const effectiveKeep = (keep, base, serverNames) => serverNames.filter((n) => !(base.includes(n) && !keep.includes(n)));
 // Envois en cours dans ce processus : un état « envoi » sans envoi actif vient d'une appli tuée pendant l'envoi.
 const sending = new Set();
-
-async function assignment(id) {
-  const a = await rt.db.get('SELECT * FROM assignments WHERE id = ?', id);
-  if (!a) throw new DepositError('devoir inconnu', 404);
-  if (!a.file_enabled) throw new DepositError("Ce devoir n'accepte pas de fichiers.");
-  return a;
-}
-const serverFiles = async (id) => JSON.parse((await rt.db.get('SELECT files_json FROM submissions WHERE assign_id = ?', id))?.files_json || '[]');
 
 // État du dépôt préparé (null s'il n'y en a pas), avec les fichiers d'eCampus connus à la dernière synchro.
 export async function getDeposit(id) {
@@ -98,34 +83,18 @@ export async function cancelDeposit(id) {
   return getDeposit(id);
 }
 
-// Problèmes qui empêchent l'envoi (mêmes règles qu'eCampus), calculés sur l'état final.
-function problems(a, final, added) {
-  const out = [];
-  if (!final.length) out.push('Le dépôt ne peut pas être vide.');
-  if (new Set(final.map((n) => n.toLowerCase())).size !== final.length) out.push('Deux fichiers portent le même nom.');
-  if (a.max_files && final.length > a.max_files) out.push(`${a.max_files} fichier(s) maximum.`);
-  for (const f of added) {
-    if (a.max_bytes && f.size > a.max_bytes) out.push(`« ${f.name} » dépasse la taille maximale.`);
-    if (!typeAllowed(f.name, a.filetypes)) out.push(`« ${f.name} » : type refusé (attendu : ${a.filetypes}).`);
-  }
-  return out;
-}
-
 // Relit eCampus et dit si l'envoi peut partir tel quel. Rien n'est envoyé ici.
 export async function checkDeposit(id) {
   const a = await assignment(id);
-  try { await syncSubmission(id); } catch (e) {
-    throw new DepositError(`Relecture d'eCampus impossible avant l'envoi : ${reason(e.errorcode)}. Ton dépôt préparé est conservé.`, 502, { code: e.errorcode });
-  }
+  const { locked } = await readServer(id, { kept: KEPT });
   const { pending, server } = await getDeposit(id);
   if (!pending) throw new DepositError('Aucun dépôt préparé.');
-  const sub = await rt.db.get('SELECT can_edit FROM submissions WHERE assign_id = ?', id);
   const names = server.map((f) => f.name);
   const kept = pending.keep.filter((n) => names.includes(n));
   const final = [...kept, ...pending.files.map((f) => f.name)];
   const removed = pending.base.filter((n) => names.includes(n) && !kept.includes(n));
   return {
-    locked: !sub?.can_edit,
+    locked,
     conflict: !sameNames(pending.base, names),
     server: server.map((f) => ({ name: f.name, size: f.size })),
     base: pending.base, removed, added: server.filter((f) => !pending.base.includes(f.name)).map((f) => f.name),
@@ -153,34 +122,23 @@ export async function sendDeposit(id, { seen }) {
   await rt.db.run("UPDATE pending_deposits SET state = 'envoi', error = NULL, base_json = ?, updated_at = ? WHERE assign_id = ?", JSON.stringify(check.server.map((f) => f.name)), nowSec(), id);
   const tmp = [];
   try {
-    const plugindata = { files_filemanager: 0 };
-    // Texte en ligne activé : Moodle enregistre le texte avec les fichiers et échoue sans lui. Le texte rendu, relu juste
-    // avant, est renvoyé tel quel (itemid 0 : images du texte laissées en place). Un texte avec images revient avec des
-    // adresses réécrites qui l'abîmeraient : ce dépôt se fait alors sur eCampus.
-    if (a.text_enabled) {
-      const text = pluginOf(submissionOf(await call('mod_assign_get_submission_status', { assignid: id })), 'onlinetext')?.editorfields?.[0];
-      if (/pluginfile\.php/.test(text?.text ?? '')) throw new DepositError('Ce devoir contient aussi un texte avec des images : dépose sur eCampus pour ne pas abîmer ce texte.', 422);
-      plugindata.onlinetext_editor = { text: text?.text ?? '', format: text?.format ?? 1, itemid: 0 };
-    }
-    let itemid = 0;
-    // Fichiers gardés : récupérés depuis eCampus puis renvoyés (la zone est remplacée en entier).
-    for (const f of kept) {
-      if (!isEcampusFile(f.url)) throw new DepositError(`Adresse inattendue pour « ${f.name} ».`, 500);
-      // Copie temporaire nommée sans le nom du fichier : un nom accepté par Moodle (255 caractères) dépasserait la limite
-      // des noms du système de fichiers (255 octets).
-      const path = `depots/${id}/garde-${Date.now()}-${tmp.length}.tmp`;
-      await rt.net.download(f.url, path);
-      tmp.push(path);
-      itemid = (await rt.net.upload(path, f.name, itemid)).itemid;
-    }
-    for (const f of files) itemid = (await rt.net.upload(f.path, f.name, itemid)).itemid;
-    plugindata.files_filemanager = itemid;
-    const warnings = await call('mod_assign_save_submission', { assignmentid: id, plugindata });
-    if (Array.isArray(warnings) && warnings.length) throw new DepositError(warnings.map((w) => w.message).join(' '), 422);
+    await transfer(a, {
+      kept, added: files,
+      async copyKept(f, itemid) {
+        // Copie temporaire nommée sans le nom du fichier : un nom accepté par Moodle (255 caractères) dépasserait la limite
+        // des noms du système de fichiers (255 octets).
+        const path = `depots/${id}/garde-${Date.now()}-${tmp.length}.tmp`;
+        await rt.net.download(f.url, path);
+        tmp.push(path);
+        return (await rt.net.upload(path, f.name, itemid)).itemid;
+      },
+      sendNew: async (f, itemid) => (await rt.net.upload(f.path, f.name, itemid)).itemid,
+    });
   } catch (e) {
-    const msg = e instanceof DepositError ? e.message : `Échec de l'envoi : ${reason(e.code || e.errorcode)}. Ton dépôt préparé est conservé.`;
+    const shown = transferError(e);
+    const msg = e instanceof DepositError ? shown.message : `${shown.message}${KEPT}`;
     await rt.db.run("UPDATE pending_deposits SET state = 'erreur', error = ?, updated_at = ? WHERE assign_id = ?", msg, nowSec(), id);
-    throw new DepositError(msg, e.status ?? 502);
+    throw new DepositError(msg, shown.status);
   } finally {
     sending.delete(id);
     for (const p of tmp) await rt.net.deleteFile(p).catch(() => {});
@@ -191,13 +149,10 @@ export async function sendDeposit(id, { seen }) {
 // Vérification : ce qu'eCampus contient vraiment. Si c'est exactement le dépôt prévu, le dépôt préparé est effacé du
 // téléphone ; sinon il est gardé, avec l'écart signalé.
 export async function verifyDeposit(id, expected) {
-  try { await syncSubmission(id); } catch { /* vérification refaite plus tard */ }
-  const after = await rt.db.get('SELECT status, files_json FROM submissions WHERE assign_id = ?', id);
-  const actual = JSON.parse(after?.files_json || '[]').map((f) => ({ name: f.name, size: f.size }));
-  const ok = sameNames(actual.map((f) => f.name), expected);
-  if (ok) await cancelDeposit(id);
-  else await rt.db.run("UPDATE pending_deposits SET state = 'ecart', error = ?, updated_at = ? WHERE assign_id = ?", `eCampus contient : ${actual.map((f) => f.name).join(', ') || 'aucun fichier'}.`, nowSec(), id);
-  return { ok, status: after?.status ?? null, expected, actual };
+  const r = await verify(id, expected);
+  if (r.ok) await cancelDeposit(id);
+  else await rt.db.run("UPDATE pending_deposits SET state = 'ecart', error = ?, updated_at = ? WHERE assign_id = ?", `eCampus contient : ${r.actual.map((f) => f.name).join(', ') || 'aucun fichier'}.`, nowSec(), id);
+  return r;
 }
 
 // Après une appli tuée pendant l'envoi : on relit eCampus. Si le dépôt prévu y est, c'est fini ; sinon il reste préparé.
@@ -208,17 +163,6 @@ export async function resumeInterrupted(id) {
   const r = await verifyDeposit(id, expected);
   if (!r.ok) await rt.db.run("UPDATE pending_deposits SET state = 'pret', error = ?, updated_at = ? WHERE assign_id = ?", "Envoi interrompu : rien n'a été enregistré sur eCampus. Tu peux renvoyer.", nowSec(), id);
   return r;
-}
-
-// Soumission pour évaluation : seulement pour les devoirs en deux temps, jamais déclenchée par un dépôt.
-export async function finalize(id, acceptStatement) {
-  const a = await assignment(id);
-  if (a.direct) throw new DepositError("Ce devoir n'a pas d'étape de soumission.");
-  if (a.requires_statement && acceptStatement !== true) throw new DepositError('La déclaration doit être acceptée.');
-  const w = await call('mod_assign_submit_for_grading', { assignmentid: id, acceptsubmissionstatement: a.requires_statement ? 1 : 0 });
-  if (Array.isArray(w) && w.length) throw new DepositError(w.map((x) => x.message).join(' '), 422);
-  await syncSubmission(id).catch(() => {});
-  return { ok: true, status: (await rt.db.get('SELECT status FROM submissions WHERE assign_id = ?', id))?.status };
 }
 
 export const pendingIds = async () => (await rt.db.all('SELECT assign_id FROM pending_deposits')).map((r) => r.assign_id);

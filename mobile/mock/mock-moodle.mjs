@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { md5 } from '../core/md5.mjs';
-import { paramFile, phpBasename, typeAllowed } from '../core/moodlefile.mjs';
+import { md5 } from '../../core/md5.mjs';
+import { paramFile, phpBasename, typeAllowed } from '../../core/moodlefile.mjs';
 // Faux eCampus pour les tests : mêmes fonctions web service que le vrai, données inventées.
 // mockMoodle() rend { handle(request) -> Response, state } ; lancé seul, il écoute sur le port MOCK_PORT (8788 par défaut).
 export const MOCK_TOKEN = '0123456789abcdef0123456789abcdef';

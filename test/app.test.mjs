@@ -8,7 +8,7 @@ const mock = await startMock({ courses: 3, assignmentsPerCourse: 3 });
 after(() => mock.close());
 const rt = freshRuntime({ ECAMPUS_URL: mock.url, APP_PASSWORD: 'un-mot-de-passe-test' });
 const { createApp } = await import('../server/app.mjs');
-const sync = await import('../server/sync.mjs');
+const sync = { ...await import('../core/sync.mjs'), ...await import('../server/planner.mjs') };
 const { getMeta, setMeta } = await import('../server/db.mjs');
 const { saveCredentials: saveCredentialsFor } = await import('../server/scodoc.mjs');
 const app = createApp();
@@ -132,7 +132,7 @@ test('lien iCal : webcals:// converti, calendrier vérifié, DS et soutenances d
   assert.equal(dead.status, 400, 'adresse injoignable refusée avec un message');
   assert.equal(getMeta('ical_url'), null, 'rien d’enregistré après un refus');
   // le lien d'abonnement d'agenda « webcals:// » est du https
-  const { normalizeIcalUrl } = await import('../server/ical.mjs');
+  const { normalizeIcalUrl } = await import('../core/ical.mjs');
   assert.equal(normalizeIcalUrl(' webcals://celcat.exemple.test/cal/ical/G1/schedule.ics '), 'https://celcat.exemple.test/cal/ical/G1/schedule.ics');
   assert.equal(normalizeIcalUrl('WEBCAL://a.test/x.ics'), 'https://a.test/x.ics');
   assert.equal(normalizeIcalUrl('<https://a.test/x.ics>'), 'https://a.test/x.ics');
@@ -152,16 +152,16 @@ test('lien iCal : webcals:// converti, calendrier vérifié, DS et soutenances d
 });
 
 test('lien iCal enregistré pendant une synchro en cours : l’emploi du temps est quand même relu', async () => {
-  const { startSync, requestTasks } = await import('../server/sync.mjs');
+  const { startSync, requestTasks } = await import('../core/sync.mjs');
   rt.sql.prepare("DELETE FROM meta WHERE key IN ('ical_url','sync_state')").run();
   rt.sql.exec('DELETE FROM timetable');
-  assert.equal(startSync('longue'), true);
+  assert.equal(await startSync('longue'), true);
   // La synchro a déjà dépassé l'étape « ical » quand le lien arrive : la file reçoit la tâche en tête.
   const st = JSON.parse(getMeta('sync_state')); st.queue = ['finish']; (await import('../server/db.mjs')).setMeta('sync_state', JSON.stringify(st));
   (await import('../server/db.mjs')).setMeta('ical_url', `${mock.url}/cal/ical/G1-FICTIF/schedule.ics`);
-  assert.equal(requestTasks('ical', ['ical']), true);
+  assert.equal(await requestTasks('ical', ['ical']), true);
   assert.deepEqual(JSON.parse(getMeta('sync_state')).queue, ['ical', 'finish']);
-  assert.equal(requestTasks('ical', ['ical']), true);
+  assert.equal(await requestTasks('ical', ['ical']), true);
   assert.deepEqual(JSON.parse(getMeta('sync_state')).queue, ['ical', 'finish'], 'pas de doublon');
   while (!(await sync.stepSync()).done);
   assert.equal(rt.sql.prepare('SELECT COUNT(*) n FROM timetable').get().n, 3);
@@ -170,9 +170,9 @@ test('lien iCal enregistré pendant une synchro en cours : l’emploi du temps e
 test('emploi du temps injoignable : l’erreur est visible dans les réglages, le reste continue', async () => {
   const { setMeta } = await import('../server/db.mjs');
   setMeta('ical_url', 'https://celcat.invalide.test/cal/x.ics');
-  const { requestTasks } = await import('../server/sync.mjs');
+  const { requestTasks } = await import('../core/sync.mjs');
   rt.sql.prepare("DELETE FROM meta WHERE key = 'sync_state'").run();
-  requestTasks('ical', ['ical']);
+  await requestTasks('ical', ['ical']);
   while (!(await sync.stepSync()).done);
   const ov = await (await req('/api/overview', {}, cookie)).json();
   assert.match(ov.setup.icalError, /iCal/);
@@ -212,7 +212,7 @@ test('notes : le mot de passe chiffré ne se relit pas si APP_PASSWORD change', 
 });
 
 const rotate = (to) => fetch(`${mock.url}/__rotate${to ? `?to=${to}` : ''}`);
-const runSync = async (reason = 'test') => { sync.startSync(reason); while (!(await sync.stepSync()).done); };
+const runSync = async (reason = 'test') => { await sync.startSync(reason); while (!(await sync.stepSync()).done); };
 const put = (path, b) => req(path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }, cookie);
 
 test('renouvellement automatique : proposé à la connexion, identifiants gardés chiffrés, notes toujours à activer', async () => {

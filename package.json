@@ -17,19 +17,21 @@
     "setup": "node scripts/setup.mjs",
     "password": "node scripts/wrangler.mjs secret put APP_PASSWORD",
     "token": "node scripts/get-token.mjs",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs mobile/test/*.test.mjs",
     "test:worker": "node test/worker-db.mjs && node test/worker-e2e.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "hono": "^4.6.0",
-    "sanitize-html": "^2.18.2"
+    "hono": "^4.13.28",
+    "sanitize-html": "^2.19.0"
   },
   "devDependencies": {
     "@fontsource-variable/figtree": "^5.3.1",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "svelte": "^5.60.2",
-    "vite": "^8.4.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "fast-check": "^4.11.1",
+    "parse5": "^8.1.1",
+    "svelte": "^5.63.0",
+    "vite": "^8.4.6",
     "web-push": "^4.0.0",
     "wrangler": "^4.0.0"
   },

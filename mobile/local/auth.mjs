@@ -3,10 +3,10 @@
 // rejouer la connexion seul (rt.net.renew) quand eCampus refuse le token. Dans les deux cas, le retour
 // moodlemobile://token=… est vérifié ici (signature liée au passport), puis le token part dans le stockage chiffré natif ;
 // il n'est gardé nulle part en JS.
-import { rt } from './runtime.mjs';
-import { getMeta, setMeta } from './db.mjs';
-import { call, siteUrl, reason } from './moodle.mjs';
-import { extractToken, checkSignature } from './token.mjs';
+import { rt } from '../../core/runtime.mjs';
+import { getMeta, setMeta } from '../../core/db.mjs';
+import { call, siteUrl, reason } from '../../core/moodle.mjs';
+import { extractToken, checkSignature } from '../../core/token.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const randomHex = (n) => [...globalThis.crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');

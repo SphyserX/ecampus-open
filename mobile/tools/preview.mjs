@@ -1,15 +1,16 @@
 // Aperçu de l'interface dans un navigateur, pour les captures téléphone / tablette : sert dist/ (construit avec
-// VITE_PREVIEW=1) et répond aux /api/* avec le vrai cœur (core/api.mjs) sous Node, base en mémoire, faux eCampus en mémoire,
+// VITE_PREVIEW=1) et répond aux /api/* avec la vraie couche locale (local/routes.mjs) sous Node, base en mémoire, faux eCampus en mémoire,
 // connexion déjà faite et une synchro passée. node tools/preview.mjs [port]  (8790 par défaut)
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { mockMoodle } from '../mock/mock-moodle.mjs';
-import { initRuntime, rt } from '../core/runtime.mjs';
-import { createDb, ensureSchema, setMeta } from '../core/db.mjs';
+import { initRuntime, rt } from '../local/runtime.mjs';
+import { createDb, setMeta } from '../../core/db.mjs';
+import { ensureSchema } from '../local/schema.mjs';
 import { nodeDriver, nodeNet } from '../platform/node.mjs';
-import { createApi } from '../core/api.mjs';
-import { startSync } from '../core/sync.mjs';
+import { createApi } from '../local/routes.mjs';
+import { runSync } from '../../core/sync.mjs';
 
 const SITE = 'http://ecampus.test';
 const mock = mockMoodle({ courses: 6 });
@@ -21,7 +22,7 @@ if (process.env.PREVIEW_EMPTY !== '1') {
   await setMeta('ical_url', `${SITE}/cal/ical/G1-FICTIF/schedule.ics`);
   // Identifiants gardés (faux CAS) : bulletin ScoDoc lu par la synchro, onglet Notes affiché. PREVIEW_NOTES=0 : sans.
   if (process.env.PREVIEW_NOTES !== '0') rt.net.setCredentials({ user: 'etudiant', password: 'mot-de-passe-fictif', host: new URL(SITE).host });
-  await startSync('aperçu');
+  await runSync('aperçu');
 }
 const api = createApi();
 const DIST = new URL('../dist/', import.meta.url).pathname;

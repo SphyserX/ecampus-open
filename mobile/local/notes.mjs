@@ -1,6 +1,6 @@
 // Notes personnelles : export et import en JSON. Le fichier garde le nom du devoir et du cours pour rester lisible,
 // mais l'import se fait sur l'identifiant du devoir. À l'import, pour un même devoir, la note la plus récente l'emporte.
-import { rt } from './runtime.mjs';
+import { rt } from '../../core/runtime.mjs';
 
 export const NOTES_FORMAT = 'ecampus-notes';
 
@@ -16,13 +16,13 @@ export async function exportNotes() {
 export async function importNotes(data) {
   if (data?.format !== NOTES_FORMAT || !Array.isArray(data.notes)) throw new Error('Ce fichier n\'est pas un export de notes de l\'appli.');
   let added = 0, replaced = 0, kept = 0;
-  await rt.db.tx(async (t) => {
+  await rt.db.tx(function* (t) {
     for (const n of data.notes) {
       const id = Number(n.assign_id), body = String(n.body ?? '').slice(0, 20000), at = Number(n.updated_at) || 0;
       if (!Number.isSafeInteger(id) || !body) continue;
-      const cur = await t.get('SELECT body, updated_at FROM notes WHERE assign_id = ?', id);
+      const cur = yield t.get('SELECT body, updated_at FROM notes WHERE assign_id = ?', id);
       if (cur && (cur.updated_at >= at || cur.body === body)) { kept++; continue; }
-      await t.run('INSERT INTO notes(assign_id, body, updated_at) VALUES(?,?,?) ON CONFLICT(assign_id) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at', id, body, at);
+      yield t.run('INSERT INTO notes(assign_id, body, updated_at) VALUES(?,?,?) ON CONFLICT(assign_id) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at', id, body, at);
       if (cur) replaced++; else added++;
     }
   });

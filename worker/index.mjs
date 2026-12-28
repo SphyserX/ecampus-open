@@ -4,7 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { initRuntime } from '../server/runtime.mjs';
 import { ensureSchema } from '../server/db.mjs';
 import { createApp } from '../server/app.mjs';
-import { tick } from '../server/sync.mjs';
+import { tick } from '../server/planner.mjs';
 import { wrapStorage } from './sqldb.mjs';
 import { syncEnv, forward } from '../server/envheader.mjs';
 

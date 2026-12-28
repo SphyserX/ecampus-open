@@ -8,10 +8,12 @@ import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
 
 const rt = freshRuntime();
 const { tokenFromCredentials, SsoError, SsoHostError, formsOf, idpLinks, htmlRedirect } = await import('../server/sso.mjs');
-const { query, syncScodoc, saveCredentials, clearCredentials, storedCredentials, HostChanged } = await import('../server/scodoc.mjs');
+const { query, saveCredentials, clearCredentials, storedCredentials, HostChanged } = await import('../server/scodoc.mjs');
+const { syncScodoc } = await import('../core/scodoc.mjs');
 const { renewToken } = await import('../server/renew.mjs');
-const { parseIcs, internalHostError } = await import('../server/ical.mjs');
-const { text } = await import('../server/sync.mjs');
+const { parseIcs } = await import('../core/ical.mjs');
+const { internalHostError } = await import('../server/net.mjs');
+const { text } = await import('../core/sync.mjs');
 const { getMeta, setMeta } = await import('../server/db.mjs');
 
 const PW = 'mot-de-passe-fictif';

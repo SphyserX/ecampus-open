@@ -1,16 +1,19 @@
-// Synchronisation avec eCampus : la file de tâches est enregistrée en base (meta « sync_state ») et reprise si l'appli
-// est tuée en cours de route. Les écrans ne lisent que la base ; la synchro la met à jour ensuite.
+// Synchronisation avec eCampus, découpée en tâches reprenables : la file est enregistrée en base (meta « sync_state »). Elle
+// reprend où elle en était si l'appli est tuée (Android) ou si la tranche s'arrête (Worker : une cinquantaine d'appels sortants
+// par invocation, d'où le budget de stepSync). Les écrans ne lisent que la base.
 import { rt } from './runtime.mjs';
-import { setMeta, getMeta } from './db.mjs';
-import { call, sleep, hasToken } from './moodle.mjs';
+import { setMeta, getMeta, SET_META } from './db.mjs';
+import { call, sleep } from './moodle.mjs';
 import { groupTokens, isMine } from './groups.mjs';
 import { syncTimetable } from './ical.mjs';
-import { refreshReminders, tokenExpiredNotice, clearTokenNotice } from './reminders.mjs';
 import { syncScodoc } from './scodoc.mjs';
-import { renewToken } from './auth.mjs';
 
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
+// Appels sortants d'une tâche, quand elle en fait plus d'un (iCal : redirections et second essai).
+const COST = { scodoc: 14, base: 2, ical: 3 };
+// Appels d'une reconnexion complète (page de connexion, serveur d'identité, CAS, consentement, passerelle, retour du token, vérification).
+const RENEW_COST = 20;
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 export const decode = (s) => (s ?? '')
@@ -20,42 +23,59 @@ export const decode = (s) => (s ?? '')
 // Une « < » jamais refermée est gardée telle quelle ; la lecture reste linéaire.
 export const text = (html) => decode((html ?? '').replace(/<[^>]*(>?)/g, (tag, closed) => (closed ? ' ' : tag))).replace(/\s+/g, ' ').trim();
 
-const pause = () => sleep(Number(rt.env.PAUSE_MS ?? 150));
+const pause = () => sleep(Number(rt.env.PAUSE_MS ?? rt.options.pauseMs));
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-async function loadState() {
-  const raw = await getMeta('sync_state');
+// État enregistré, ou null s'il n'y en a pas, s'il est illisible ou trop ancien.
+function parseState(raw) {
   if (!raw) return null;
   try {
     const st = JSON.parse(raw);
-    if (st?.t0 && nowSec() - st.t0 < STALE_STATE) return st;
-  } catch { /* état illisible : abandonné */ }
-  await setMeta('sync_state', '');
-  return null;
+    return st?.t0 && Array.isArray(st.queue) && nowSec() - st.t0 < STALE_STATE ? st : null;
+  } catch { return null; }
 }
-const saveState = (st) => setMeta('sync_state', JSON.stringify(st));
+const READ = "SELECT value FROM meta WHERE key = 'sync_state'";
+const loadState = async () => parseState(await getMeta('sync_state'));
+const newState = (reason, queue) => ({
+  t0: nowSec(), reason, queue, userid: null, courses: [], groups: {}, events: [], calErrors: 0,
+  stats: { courses: 0, assignments: 0, mine: 0, statuses: 0, contents: 0, events: 0, grades: 0, announcements: 0, notifications: 0, timetable: 0, errors: 0 },
+});
 
-// Synchro en cours dans ce processus (une seule à la fois).
-let running = null;
-export const isSyncing = async () => running !== null || (await loadState()) !== null;
+// Enregistre l'état après une tâche ; rend false si la synchro a été close entre-temps (rien n'est alors ressuscité).
+const saveState = (st) => rt.db.tx(function* (t) {
+  if (!parseState((yield t.get(READ))?.value)) return false;
+  yield t.run(SET_META, 'sync_state', JSON.stringify(st));
+  return true;
+});
 
-// Démarre une synchro, ou reprend celle qu'une fermeture de l'appli a interrompue. Rend la promesse de fin, ou null sans token.
+export const isSyncing = async () => (await loadState()) !== null;
+
+// Prépare une synchro complète. Rend false si une autre est en cours ou si aucun compte ne permet d'en lancer une.
 export async function startSync(reason = 'manuelle') {
-  if (running) return running;
-  if (!(await hasToken())) return null;
-  let st = await loadState();
-  if (!st) {
-    st = {
-      t0: nowSec(), reason, queue: ['base'], userid: null, courses: [], groups: {},
-      events: [], calErrors: 0,
-      stats: { courses: 0, assignments: 0, mine: 0, statuses: 0, contents: 0, events: 0, announcements: 0, notifications: 0, timetable: 0, errors: 0 },
-    };
-    await saveState(st);
-    await setMeta('sync_started', st.t0);
-  }
-  running = runSteps(st).finally(() => { running = null; rt.onSync?.('fin'); });
-  rt.onSync?.('début');
-  return running;
+  if (!(await rt.auth.canStart())) return false;
+  return rt.db.tx(function* (t) {
+    if (parseState((yield t.get(READ))?.value)) return false;
+    const st = newState(reason, ['base']);
+    yield t.run(SET_META, 'sync_state', JSON.stringify(st));
+    yield t.run(SET_META, 'sync_started', String(st.t0));
+    return true;
+  });
+}
+
+// Demande des tâches précises (relire l'emploi du temps ou les notes après un réglage). Si une synchro est en cours, elles passent
+// en tête de sa file ; sinon une file minimale est créée. Rend false sans compte.
+export async function requestTasks(reason, tasks) {
+  const allowed = await rt.auth.canStart();
+  return rt.db.tx(function* (t) {
+    const stored = parseState((yield t.get(READ))?.value);
+    if (!stored && !allowed) return false;
+    // Une synchro qui tourne dans ce processus garde son état en mémoire et l'enregistre : c'est lui qu'on modifie.
+    const st = stored ? (active ?? stored) : newState(reason, [...tasks, 'done']);
+    if (stored) for (const x of [...tasks].reverse()) if (!st.queue.includes(x)) st.queue.unshift(x);
+    yield t.run(SET_META, 'sync_state', JSON.stringify(st));
+    if (!stored) yield t.run(SET_META, 'sync_started', String(st.t0));
+    return true;
+  });
 }
 
 const TASKS = {
@@ -68,7 +88,7 @@ const TASKS = {
     st.queue.push(
       ...courses.map((c) => `groups:${c.id}`), 'assignments',
       ...courses.map((c) => `contents:${c.id}`), 'calendar:0', 'calendar:1', 'calendar:2', 'calendar_commit',
-      'forums', 'notifs', 'ical', 'scodoc', 'finish',
+      ...(rt.options.moodleGrades ? courses.map((c) => `grades:${c.id}`) : []), 'forums', 'notifs', 'ical', 'scodoc', 'finish',
     );
   },
 
@@ -102,12 +122,12 @@ const TASKS = {
         file_enabled=excluded.file_enabled, text_enabled=excluded.text_enabled, mine=excluded.mine, synced_at=excluded.synced_at`;
     const knownStatus = new Map((await rt.db.all('SELECT assign_id, synced_at FROM submissions')).map((r) => [r.assign_id, r.synced_at]));
     const toStatus = [];
-    await rt.db.tx(async (t) => {
+    await rt.db.tx(function* (t) {
       for (const c of res.courses) {
         for (const a of c.assignments) {
           const cfg = (plugin, name) => a.configs.find((x) => x.plugin === plugin && x.name === name)?.value;
           const mine = isMine(a.name, new Set(st.groups[c.id] ?? [])) ? 1 : 0;
-          await t.run(upAssign, a.id, a.cmid, c.id, a.name, a.intro || '',
+          yield t.run(upAssign, a.id, a.cmid, c.id, a.name, a.intro || '',
             JSON.stringify((a.introattachments || []).map((f) => ({ name: f.filename, size: f.filesize, url: f.fileurl, time: f.timemodified }))),
             a.allowsubmissionsfromdate || null, a.duedate || null, a.cutoffdate || null,
             a.submissiondrafts ? 0 : 1, a.requiresubmissionstatement ? 1 : 0,
@@ -132,7 +152,7 @@ const TASKS = {
     st.stats.statuses++;
   },
 
-  // Contenu des cours : sections, fichiers, liens, textes. Gardé en entier : tout reste lisible hors ligne.
+  // Contenu des cours : sections, fichiers, liens, textes.
   async contents(st, id) {
     const sections = (await call('core_course_get_contents', { courseid: Number(id) }))
       .filter((s) => s.uservisible !== false)
@@ -168,18 +188,31 @@ const TASKS = {
   async calendar_commit(st) {
     const events = new Map(st.events.map((e) => [e.id, e]));
     if (st.calErrors) return; // une lecture en échec : on garde l'ancien calendrier plutôt qu'un calendrier incomplet
-    await rt.db.tx(async (t) => {
-      await t.exec('DELETE FROM calendar_events');
-      for (const e of events.values()) await t.run('INSERT INTO calendar_events(id,name,timestart,course_id,kind,module,url,overdue) VALUES(?,?,?,?,?,?,?,?)', e.id, e.name, e.timestart, e.course, e.kind, e.module, e.url, e.overdue);
+    await rt.db.tx(function* (t) {
+      yield t.exec('DELETE FROM calendar_events');
+      for (const e of events.values()) yield t.run('INSERT INTO calendar_events(id,name,timestart,course_id,kind,module,url,overdue) VALUES(?,?,?,?,?,?,?,?)', e.id, e.name, e.timestart, e.course, e.kind, e.module, e.url, e.overdue);
     });
     st.stats.events = events.size;
     st.events = [];
   },
 
+  // Notes de Moodle (option) : éléments notés du cours, avec le commentaire du professeur.
+  async grades(st, id) {
+    const g = await call('gradereport_user_get_grade_items', { courseid: Number(id), userid: st.userid });
+    const all = g.usergrades?.[0]?.gradeitems ?? [];
+    const row = (i) => ({
+      name: decode(i.itemname) || 'Total du cours', grade: i.gradeformatted, max: i.grademax, pct: i.percentageformatted,
+      weight: i.weightformatted, feedback: text(i.feedback), graded: i.gradedategraded || null, hidden: !!i.gradeishidden,
+    });
+    await rt.db.run('INSERT INTO grades(course_id,json,synced_at) VALUES(?,?,?) ON CONFLICT(course_id) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at',
+      Number(id), JSON.stringify({ items: all.filter((i) => i.itemtype !== 'course').map(row), total: all.filter((i) => i.itemtype === 'course').map(row)[0] ?? null }), st.t0);
+    st.stats.grades = (st.stats.grades ?? 0) + 1;
+  },
+
   // Annonces : forums « news » qui ont des discussions.
   async forums(st) {
     const forums = await call('mod_forum_get_forums_by_courses', { courseids: st.courses.map((c) => c.id) });
-    st.queue.splice(st.queue.indexOf('notifs'), 0, ...forums.filter((f) => f.type === 'news' && f.numdiscussions > 0).map((f) => `disc:${f.id}:${f.course}`));
+    st.queue.unshift(...forums.filter((f) => f.type === 'news' && f.numdiscussions > 0).map((f) => `disc:${f.id}:${f.course}`));
   },
   async disc(st, forumId, courseId) {
     const r = await call('mod_forum_get_forum_discussions', { forumid: Number(forumId), perpage: 10 });
@@ -194,67 +227,103 @@ const TASKS = {
   // Notifications d'eCampus.
   async notifs(st) {
     const r = await call('message_popup_get_popup_notifications', { useridto: st.userid, limit: 30 });
-    await rt.db.tx(async (t) => {
-      await t.exec('DELETE FROM notifications');
-      for (const n of r.notifications) await t.run('INSERT INTO notifications(id,subject,url,created,is_read) VALUES(?,?,?,?,?)', n.id, decode(n.smallmessage || n.subject), n.contexturl || null, n.timecreated, n.read ? 1 : 0);
+    await rt.db.tx(function* (t) {
+      yield t.exec('DELETE FROM notifications');
+      for (const n of r.notifications) yield t.run('INSERT INTO notifications(id,subject,url,created,is_read) VALUES(?,?,?,?,?)', n.id, decode(n.smallmessage || n.subject), n.contexturl || null, n.timecreated, n.read ? 1 : 0);
     });
     st.stats.notifications = r.notifications.length;
   },
 
-  // Emploi du temps : une panne de Celcat ne fait pas échouer la synchro (erreur gardée dans meta ical_error).
-  async ical(st) {
-    try { st.stats.timetable = (await syncTimetable()).events ?? 0; } catch { st.stats.errors++; }
-  },
+  // Emploi du temps et bulletin : une panne (gardée dans meta ical_error, scodoc_error) compte comme une erreur, sans plus.
+  async ical(st) { st.stats.timetable = (await syncTimetable()).events ?? 0; },
+  async scodoc(st) { st.stats.scodoc = (await syncScodoc()).semestres ?? 0; },
 
-  // Bulletin ScoDoc (identifiants gardés seulement) : une panne ne fait pas échouer la synchro (erreur dans meta scodoc_error).
-  async scodoc() {
-    await syncScodoc().catch(() => {});
-  },
+  // Fin d'une file demandée par requestTasks.
+  async done(st) { await endSync(st); },
 
   async finish(st) {
     await setMeta('sync_finished', nowSec());
     await setMeta('sync_error', '');
-    await clearTokenNotice();
+    await rt.hooks.tokenOk();
     await endSync(st);
-    // Rappels refaits d'après les données fraîches ; une panne des notifications ne fait pas échouer la synchro.
-    await refreshReminders().catch(() => {});
+    // Rappels d'après les données fraîches ; une panne des notifications ne fait pas échouer la synchro.
+    await rt.hooks.synced().catch(() => {});
   },
 };
 
-async function endSync(st, extra = {}) {
-  await setMeta('sync_last', JSON.stringify({ reason: st.reason, ...st.stats, ...extra }));
-  await setMeta('sync_state', '');
+const endSync = (st, extra = {}) => rt.db.tx(function* (t) {
+  yield t.run(SET_META, 'sync_last', JSON.stringify({ reason: st.reason, ...st.stats, ...extra }));
+  yield t.run(SET_META, 'sync_state', '');
+});
+
+// État de la synchro en cours d'exécution dans ce processus (voir requestTasks), et passage en cours (un seul à la fois).
+let active = null;
+let stepping = null;
+// Exécute des tâches de la file jusqu'à épuisement du budget d'appels (illimité par défaut). Rend { done, fatal? }.
+export function stepSync(opts = {}) {
+  stepping ??= doStep(opts).finally(() => { stepping = null; });
+  return stepping;
+}
+async function doStep({ budget = Infinity } = {}) {
+  // Lu et retenu d'un seul geste : une demande de tâches faite au même instant modifie bien l'état qui va s'exécuter.
+  const st = await rt.db.tx(function* (t) { return (active = parseState((yield t.get(READ))?.value)); });
+  if (!st) return { done: true, idle: true };
+  try { return await runSteps(st, budget); } finally { active = null; }
 }
 
-// Exécute la file jusqu'au bout. L'état est enregistré après chaque tâche : une appli tuée reprend à la tâche suivante.
-async function runSteps(st) {
+async function runSteps(st, budget) {
+  const start = rt.calls;
   while (st.queue.length) {
     const [name, ...args] = st.queue[0].replace(/#retry$/, '').split(':');
+    const used = rt.calls - start;
+    if (used > 0 && used + (COST[name] ?? 1) > budget) break;
     const task = st.queue.shift();
+    if (rt.env.SYNC_TRACE === '1') console.warn(`trace tâche ${name}`);
     try {
       await TASKS[name](st, ...args);
     } catch (e) {
-      // Token refusé : une reconnexion automatique (identifiants gardés) par synchro, puis la même tâche est rejouée.
-      if (e.errorcode === 'invalidtoken' && !st.renewed) {
-        st.renewed = true;
-        if ((await renewToken().catch(() => ({ ok: false }))).ok) { st.queue.unshift(task); await saveState(st); continue; }
+      let reason = null;
+      // Token refusé : une reconnexion automatique par synchro (identifiants gardés), puis la même tâche est rejouée.
+      if (e.errorcode === 'invalidtoken' && !st.renewTried && !st.renewed && await rt.auth.canRenew()) {
+        // Tranche déjà entamée : la reconnexion dépasserait le plafond d'appels. On reporte la tâche à la tranche suivante, sans rien marquer.
+        if (used > 0 && used + RENEW_COST > budget) { st.queue.unshift(task); await saveState(st); return { done: false }; }
+        st.renewTried = true;
+        const r = await rt.auth.renew().catch(() => ({ ok: false }));
+        if (r.ok) { st.queue.unshift(task); await saveState(st); continue; }
+        reason = r.reason ?? null;
       }
-      // Token refusé, réseau absent dès la première tâche : la synchro s'arrête là, les données locales restent intactes.
+      // Token refusé, ou échec de la toute première tâche : la synchro s'arrête là, les données restent intactes.
       if (e.errorcode === 'invalidtoken' || e.errorcode === 'noconfig' || name === 'base') {
-        await setMeta('sync_error', e.errorcode === 'invalidtoken' ? 'invalidtoken' : e.message);
-        await endSync(st, { fatal: e.errorcode || e.message });
-        if (e.errorcode === 'invalidtoken') await tokenExpiredNotice().catch(() => {});
-        return { done: true, fatal: e.errorcode || e.message };
+        const fatal = e.errorcode || e.message;
+        await setMeta('sync_error', e.errorcode !== 'invalidtoken' ? e.message : reason ? `invalidtoken (renouvellement automatique : ${reason})` : 'invalidtoken');
+        await endSync(st, { fatal });
+        if (e.errorcode === 'invalidtoken') await rt.hooks.tokenExpired(reason).catch(() => {});
+        return { done: true, fatal };
       }
-      // Une tâche qui échoue sur le réseau est retentée une fois, juste avant « finish » (marque « #retry »).
-      if ((e.errorcode === 'network' || e.errorcode === 'timeout') && !task.endsWith('#retry') && name !== 'finish') st.queue.splice(-1, 0, `${task}#retry`);
+      // Une tâche qui échoue sur le réseau est retentée une fois, juste avant la dernière (marque « #retry »).
+      if ((e.errorcode === 'network' || e.errorcode === 'timeout') && !task.endsWith('#retry') && st.queue.length) st.queue.splice(-1, 0, `${task}#retry`);
       st.stats.errors++;
     }
-    if (!st.queue.length) break;
-    await saveState(st);
+    if (!st.queue.length || !(await saveState(st))) break;
     await pause();
   }
-  return { done: true };
+  return { done: !(await loadState()) };
+}
+
+// Synchro menée d'une traite, sans budget : reprend celle qui a été interrompue, ou en commence une. Rend null sans compte.
+let running = null;
+export function runSync(reason) {
+  running ??= (async () => {
+    if (!(await startSync(reason)) && !(await isSyncing())) return null;
+    if (!(await rt.auth.canStart())) return null;
+    rt.onSync('début');
+    try {
+      let r;
+      do r = await stepSync(); while (!r.done);
+      return r;
+    } finally { rt.onSync('fin'); }
+  })().finally(() => { running = null; });
+  return running;
 }
 
 // Remise qui compte pour l'étudiant : celle du groupe sur un devoir rendu en équipe (teamsubmission, la sienne y reste
@@ -262,7 +331,7 @@ async function runSteps(st) {
 export const submissionOf = (st) => st.lastattempt?.teamsubmission ?? st.lastattempt?.submission;
 export const pluginOf = (sub, type) => sub?.plugins?.find((p) => p.type === type);
 
-// Relit un seul devoir (utilisé aussi après un dépôt).
+// Relit un seul devoir (utilisé aussi avant et après un dépôt).
 export async function syncSubmission(assignId, now = nowSec()) {
   const st = await call('mod_assign_get_submission_status', { assignid: assignId });
   const sub = submissionOf(st);

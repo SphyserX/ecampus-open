@@ -1,8 +1,8 @@
 // Renouvellement automatique du token : quand eCampus le refuse et que l'utilisateur a choisi de garder ses identifiants
 // (chiffrés), l'appli rejoue la connexion et enregistre le nouveau token. Désactivé par défaut.
-import { rt } from './runtime.mjs';
+import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
-import { call } from './moodle.mjs';
+import { call } from '../core/moodle.mjs';
 import { tokenFromCredentials, SsoError, SsoRefusedError, SsoHostError } from './sso.mjs';
 import { storedCredentials } from './scodoc.mjs';
 

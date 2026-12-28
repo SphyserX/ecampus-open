@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { cleanMessage } from '../core/messages.mjs';
+import { cleanMessage } from '../../core/messages.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 const file = `${root}annonces.json`;

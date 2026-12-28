@@ -1,10 +1,10 @@
 // Fichiers d'eCampus disponibles hors ligne. Le téléchargement est fait par la plateforme, en flux, vers le dossier privé
 // de l'appli (rt.net.download) ; ici on tient l'index : quels fichiers existent, lesquels sont téléchargés, lesquels ont
 // changé sur eCampus depuis (date ou taille différente).
-import { rt } from './runtime.mjs';
-import { getMeta, setMeta } from './db.mjs';
-import { isEcampusFile } from './files.mjs';
-import { isMine, myGroups } from './groups.mjs';
+import { rt } from '../../core/runtime.mjs';
+import { getMeta, setMeta } from '../../core/db.mjs';
+import { isEcampusFile } from '../../core/files.mjs';
+import { isMine, myGroups } from '../../core/groups.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -35,14 +35,13 @@ export function offlineState(row, known) {
 
 export const offlineRows = async () => new Map((await rt.db.all('SELECT * FROM offline_files')).map((r) => [r.url, r]));
 
-// Ajoute à une liste de fichiers (format de withProxy) leur état hors ligne et, pour les images téléchargées, une
-// adresse locale affichable (miniature).
-export function annotate(files, rows, known) {
-  return files.map((f) => {
-    const raw = f.raw ?? null;
+// Ajoute à des fichiers prêts pour l'écran (`shown`, format de withProxy) leur état hors ligne et, pour les images téléchargées, une
+// adresse locale affichable (miniature). `files` : les mêmes, avec leur adresse d'origine.
+export function annotate(shown, files, rows, known) {
+  return shown.map((f, i) => {
+    const raw = f.url ? files[i].url : null;
     const row = raw ? rows.get(raw) : null;
-    const { raw: _drop, ...rest } = f;
-    return { ...rest, offline: offlineState(row, known?.get(raw)), local: row && rt.net.localUrl ? rt.net.localUrl(row.path) : null };
+    return { ...f, offline: offlineState(row, known?.get(raw)), local: row && rt.net.localUrl ? rt.net.localUrl(row.path) : null };
   });
 }
 

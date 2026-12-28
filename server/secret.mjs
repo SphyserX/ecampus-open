@@ -4,7 +4,7 @@
 // Sans mot de passe d'appli (usage local), la clé vient d'un secret aléatoire gardé dans la base : protection plus faible, réservée au
 // poste de l'utilisateur. Changer APP_PASSWORD oblige à ressaisir le secret.
 // Format : « v2.<itérations>.<sel>.<iv>.<chiffré> ». L'ancien format « <iv>.<chiffré> » (HKDF, sans sel propre) reste lisible.
-import { rt } from './runtime.mjs';
+import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { b64u, unb64u } from './webpush.mjs';
 

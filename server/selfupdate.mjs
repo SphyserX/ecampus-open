@@ -2,7 +2,7 @@
 // (ecampus-worker.json, construit par `npm run release`) et se redéploie par l'API Cloudflare avec un token de l'utilisateur
 // limité à « Workers Scripts : Edit ». Variables, secrets, base (Durable Object) et crons sont gardés.
 // Ordre : fichiers du front (session d'envoi, lots), puis le script, qui crée la nouvelle version et la déploie.
-import { rt } from './runtime.mjs';
+import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
 import { VERSION } from './version.mjs';

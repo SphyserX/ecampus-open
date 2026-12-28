@@ -8,7 +8,7 @@ import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
 const mock = await startMock({ courses: 3 });
 after(() => mock.close());
 const rt = freshRuntime({ ECAMPUS_URL: mock.url, ECAMPUS_TOKEN: MOCK_TOKEN, ALLOW_LOCAL_HTTP: '1', SCODOC_URL: `${mock.url}/scodoc`, APP_PASSWORD: 'mdp-test' });
-const sync = await import('../server/sync.mjs');
+const sync = { ...await import('../core/sync.mjs'), ...await import('../server/planner.mjs') };
 const { getMeta, setMeta } = await import('../server/db.mjs');
 const feed = `${mock.url}/cal/ical/G1-FICTIF/schedule.ics`;
 const rows = () => rt.sql.prepare('SELECT COUNT(*) n FROM timetable').get().n;
@@ -17,23 +17,23 @@ test('tâche demandée pendant qu’une étape tourne : elle n’est pas perdue'
   setMeta('ical_url', feed);
   rt.sql.exec('DELETE FROM timetable');
   rt.sql.prepare("DELETE FROM meta WHERE key = 'sync_state'").run();
-  assert.equal(sync.startSync('longue'), true);
+  assert.equal(await sync.startSync('longue'), true);
   // La synchro en est à son avant-dernière tâche quand le lien arrive : l'étape « ical » est déjà passée.
   const st = JSON.parse(getMeta('sync_state')); st.queue = ['calendar:0', 'finish']; setMeta('sync_state', JSON.stringify(st));
   const running = sync.stepSync();
-  assert.equal(sync.requestTasks('ical', ['ical']), true);
+  assert.equal(await sync.requestTasks('ical', ['ical']), true);
   while (!(await running).done) { /* tranche suivante */ }
-  while (sync.isSyncing()) await sync.stepSync();
+  while (await sync.isSyncing()) await sync.stepSync();
   assert.equal(rows(), 3, 'l’emploi du temps a été relu malgré la demande tardive');
 });
 
 test('demande de tâche une fois la synchro terminée : une nouvelle file est créée, rien n’est ressuscité', async () => {
   rt.sql.prepare("DELETE FROM meta WHERE key = 'sync_state'").run();
-  assert.equal(sync.isSyncing(), false);
-  assert.equal(sync.requestTasks('ical', ['ical']), true);
+  assert.equal(await sync.isSyncing(), false);
+  assert.equal(await sync.requestTasks('ical', ['ical']), true);
   assert.deepEqual(JSON.parse(getMeta('sync_state')).queue, ['ical', 'done']);
-  while (sync.isSyncing()) await sync.stepSync();
-  assert.equal(sync.isSyncing(), false);
+  while (await sync.isSyncing()) await sync.stepSync();
+  assert.equal(await sync.isSyncing(), false);
 });
 
 test('page d’erreur dont le titre contient « refusé » : pas pris pour un mot de passe refusé', async () => {
@@ -56,7 +56,8 @@ test('page d’erreur dont le titre contient « refusé » : pas pris pour un mo
 });
 
 test('notes : mot de passe refusé = une seule tentative, puis arrêt jusqu’à ce que les identifiants changent', async () => {
-  const { saveCredentials, syncScodoc } = await import('../server/scodoc.mjs');
+  const { saveCredentials } = await import('../server/scodoc.mjs');
+  const { syncScodoc } = await import('../core/scodoc.mjs');
   await saveCredentials('etudiant', 'ancien-mot-de-passe');
   setMeta('notes_on', '1');
   await assert.rejects(syncScodoc(), /refusé/);
@@ -71,7 +72,7 @@ test('notes : mot de passe refusé = une seule tentative, puis arrêt jusqu’à
 });
 
 test('lien iCal vers le réseau interne refusé, redirections contrôlées', async () => {
-  const { checkIcal } = await import('../server/ical.mjs');
+  const { checkIcal } = await import('../core/ical.mjs');
   for (const bad of ['https://192.168.1.10/x.ics', 'https://10.0.0.5/x.ics', 'https://169.254.169.254/x', 'https://[::1]/x.ics', 'https://localhost.localdomain/x.ics', 'https://serveur.local/x.ics', 'https://intranet/x.ics', 'https://172.20.0.2/x.ics', 'https://100.64.0.1/x.ics']) {
     await assert.rejects(checkIcal(bad), /réseau local|interne/, bad);
   }
@@ -80,7 +81,8 @@ test('lien iCal vers le réseau interne refusé, redirections contrôlées', asy
 });
 
 test('notes : une page de maintenance du CAS (sans formulaire) n’est pas un refus d’identifiants', async () => {
-  const { saveCredentials, syncScodoc, CredentialsRefused, AuthError } = await import('../server/scodoc.mjs');
+  const { saveCredentials, CredentialsRefused, AuthError } = await import('../server/scodoc.mjs');
+  const { syncScodoc } = await import('../core/scodoc.mjs');
   await saveCredentials('etudiant', 'maintenance');
   setMeta('notes_on', '1');
   await assert.rejects(syncScodoc(), (e) => e instanceof AuthError && !(e instanceof CredentialsRefused));
@@ -91,7 +93,8 @@ test('notes : une page de maintenance du CAS (sans formulaire) n’est pas un re
 });
 
 test('notes : identifiants vérifiés et enregistrés à nouveau, le blocage est levé même s’ils sont identiques', async () => {
-  const { saveCredentials, syncScodoc, disableNotes, clearCredentials } = await import('../server/scodoc.mjs');
+  const { saveCredentials, disableNotes, clearCredentials } = await import('../server/scodoc.mjs');
+  const { syncScodoc } = await import('../core/scodoc.mjs');
   await saveCredentials('etudiant', 'mot-de-passe-fictif');
   setMeta('notes_on', '1');
   const { createHash } = await import('node:crypto');
@@ -104,14 +107,14 @@ test('notes : identifiants vérifiés et enregistrés à nouveau, le blocage est
 });
 
 test('notes : identifiants gardés mais illisibles : erreur visible, pas de silence', async () => {
-  const { syncScodoc } = await import('../server/scodoc.mjs');
+  const { syncScodoc } = await import('../core/scodoc.mjs');
   setMeta('scodoc_user', 'etudiant'); setMeta('scodoc_pass', 'v2.1000.AAAA.AAAA.AAAA'); setMeta('notes_on', '1'); setMeta('scodoc_error', '');
   await assert.rejects(syncScodoc(), /illisible/);
   assert.match(getMeta('scodoc_error'), /illisibles.*Réglages, Notes/);
 });
 
 test('adresses internes : point final, majuscules, noms qui se résolvent vers le réseau local', async () => {
-  const { checkIcal } = await import('../server/ical.mjs');
+  const { checkIcal } = await import('../core/ical.mjs');
   const flag = rt.env.ALLOW_LOCAL_HTTP; delete rt.env.ALLOW_LOCAL_HTTP; // comme en production : aucune exception pour localhost
   try { await adressesInternes(checkIcal); } finally { rt.env.ALLOW_LOCAL_HTTP = flag; }
 });
@@ -192,7 +195,7 @@ test('notes : une page de maintenance du CAS donne un 502 et ne compte pas dans 
 
 test('renouvellement du token en fin de tranche : reporté à la tranche suivante, sans fausse erreur', async () => {
   const { saveCredentials } = await import('../server/scodoc.mjs');
-  const { requestTasks } = await import('../server/sync.mjs');
+  const { requestTasks } = await import('../core/sync.mjs');
   await saveCredentials('etudiant', 'mot-de-passe-fictif');
   for (const k of ['renew_error', 'renew_last_try', 'renew_last', 'sync_state', 'notes_on', 'sync_error']) setMeta(k, '');
   setMeta('renew_token', '1');
@@ -202,12 +205,12 @@ test('renouvellement du token en fin de tranche : reporté à la tranche suivant
   setMeta('ecampus_token', MOCK_TOKEN); // l'ancien token, désormais refusé
   rt.env.ECAMPUS_TOKEN = '';
   // Tranche déjà entamée (la tâche « ical » a consommé un appel) puis token refusé : le renouvellement coûterait trop.
-  requestTasks('test', ['ical', 'calendar:0']);
+  await requestTasks('test', ['ical', 'calendar:0']);
   const first = await sync.stepSync({ budget: 10 });
   assert.equal(first.done, false, 'la tranche s’arrête proprement');
   assert.equal(getMeta('renew_error') ?? '', '', 'pas de fausse erreur de renouvellement');
   assert.equal(getMeta('renew_last_try') ?? '', '', 'aucune tentative de connexion n’a eu lieu');
-  assert.ok(sync.isSyncing(), 'la synchro continue');
+  assert.ok(await sync.isSyncing(), 'la synchro continue');
   assert.equal(JSON.parse(getMeta('sync_state')).renewTried, undefined);
   while (!(await sync.stepSync({ budget: 10 })).done);
   assert.equal(getMeta('ecampus_token'), '00112233445566778899aabbccddeeff', 'renouvelé dans la tranche suivante');
@@ -218,7 +221,7 @@ test('renouvellement du token en fin de tranche : reporté à la tranche suivant
 });
 
 test('message d’erreur du lien iCal : une seule fois la ponctuation', async () => {
-  const { checkIcal } = await import('../server/ical.mjs');
+  const { checkIcal } = await import('../core/ical.mjs');
   const flag = rt.env.ALLOW_LOCAL_HTTP; delete rt.env.ALLOW_LOCAL_HTTP;
   try {
     for (const url of ['https://10.0.0.5/x.ics', 'https://localhost/x.ics']) await assert.rejects(checkIcal(url), (e) => !/\.\./.test(e.message), url);
@@ -227,7 +230,7 @@ test('message d’erreur du lien iCal : une seule fois la ponctuation', async ()
 });
 
 test('adresses réservées : bancs d’essai, NAT64, 6to4, Teredo, adresses mappées', async () => {
-  const { privateAddress } = await import('../server/ical.mjs');
+  const { privateAddress } = await import('../server/net.mjs');
   for (const ip of ['198.18.0.1', '198.19.255.254', '192.0.0.8', '192.0.2.1', '198.51.100.7', '203.0.113.9', '64:ff9b::7f00:1', '64:ff9b:1::1', '2002:c000:0204::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001::1', '::ffff:7f00:1', '::ffff:10.0.0.1', 'fd12:3456::1', 'fe80::1']) {
     assert.equal(privateAddress(ip), true, ip);
   }

@@ -13,6 +13,8 @@ source "$DIR/env.sh"
 W=$(bash "$DIR/sync-work.sh")
 cd "$W"
 [ -d node_modules ] || npm ci --no-audit --no-fund >/dev/null
+cd mobile
+[ -d node_modules ] || npm ci --no-audit --no-fund >/dev/null
 echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 if [ "$kind" = test ] || [ "$kind" = moodle ]; then
   site=http://10.0.2.2:8788; [ "$kind" = moodle ] && site=http://10.0.2.2:8789
@@ -34,4 +36,4 @@ else
 fi
 # L'APK doit dater de cette construction : un échec de Gradle laisserait sinon passer l'ancien.
 [ -f "$out" ] && [ "$(stat -c %Y "$out")" -ge "$start" ] || { echo "APK absent ou pas reconstruit (échec de Gradle ?) : $out" >&2; exit 1; }
-echo "$W/$out"
+echo "$W/mobile/$out"

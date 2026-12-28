@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { freshRuntime } from './helpers.mjs';
 
 freshRuntime();
-const { keepGrades, normalizeReleve, displayCode } = await import('../server/scodoc.mjs');
+const { keepGrades, normalizeReleve, displayCode } = await import('../core/scodoc.mjs');
 
 // Relevé au format de la passerelle (ScoDoc 9, BUT), valeurs inventées.
 const releve = {

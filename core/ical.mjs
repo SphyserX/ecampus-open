@@ -1,21 +1,22 @@
-// Emploi du temps (lien iCal de Celcat, ADE, Hyperplanning…) : téléchargé par la plateforme (rt.net.get, https seulement,
-// redirections suivies et vérifiées côté natif), découpé ici, rangé dans la table timetable. DS, examens et soutenances
-// remontent avec les devoirs.
+// Emploi du temps (lien iCal de Celcat, ADE, Hyperplanning…) : téléchargé par la plateforme (rt.net.get, qui n'accepte que https
+// et contrôle chaque redirection), découpé ici, rangé dans la table timetable. DS, examens et soutenances remontent avec les devoirs.
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
+import { sleep } from './moodle.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
-export const ICAL_TIMEOUT_MS = 20000;
+const TIMEOUT_MS = 20000;
 
 export async function download(url) {
   let res;
-  try { res = await rt.net.get(url, { timeoutMs: ICAL_TIMEOUT_MS }); } catch (e) {
+  try { res = await rt.net.get(url, { timeoutMs: TIMEOUT_MS }); } catch (e) {
+    // Refus de la plateforme (adresse interne, trop de redirections…) : son message est montré tel quel.
+    if (e.display) throw e;
     const why = { timeout: 'délai dépassé', site: 'adresse refusée (https seulement)', tls: 'certificat du site refusé (incomplet ou invalide)',
-      dns: 'adresse du serveur introuvable depuis ce téléphone (DNS)' }[e.code];
+      dns: `adresse du serveur introuvable depuis ${rt.options.here} (DNS)` }[e.code];
     const detail = /^[A-Z][A-Za-z]{2,60}$/.test(e.detail ?? '') ? ` (${e.detail})` : '';
-    throw Object.assign(new Error(`iCal : ${why ?? 'serveur injoignable depuis ce téléphone'}${detail}`), { code: e.code ?? 'network' });
+    throw Object.assign(new Error(`iCal : ${why ?? `serveur injoignable depuis ${rt.options.here}`}${detail}`), { code: e.code ?? 'network' });
   }
-  rt.calls++;
   // 5xx : le serveur d'emploi du temps est en panne, le lien n'est pas en cause.
   if (res.status >= 500) throw Object.assign(new Error(`le site d'emploi du temps est en panne (erreur ${res.status}), réessaie plus tard`), { code: 'down' });
   if (res.status !== 200) throw new Error(`iCal HTTP ${res.status}`);
@@ -47,7 +48,7 @@ function parseDate(v) {
 // « DS (salle 2) » devient « DS » : la parenthèse finale de la dernière ligne est retirée, sans expression à retour arrière.
 function kind(t) {
   if (!t.endsWith(')')) return t;
-  const i = t.indexOf('(', Math.max(t.lastIndexOf('\n'), t.lastIndexOf(' '), t.lastIndexOf(' ')) + 1);
+  const i = t.indexOf('(', Math.max(t.lastIndexOf('\n'), t.lastIndexOf('\u2028'), t.lastIndexOf('\u2029')) + 1);
   return i < 0 ? t : t.slice(0, i).trimEnd();
 }
 
@@ -94,7 +95,8 @@ export function parseIcs(text) {
   }).filter((e) => e.start && e.end);
 }
 
-export const icalUrl = async () => (await getMeta('ical_url')) || '';
+// Le lien saisi dans l'appli l'emporte sur la variable ICAL_URL (serveur).
+export const icalUrl = async () => (await getMeta('ical_url')) || rt.env.ICAL_URL || '';
 
 // Les pages d'emploi du temps donnent souvent un lien « webcal:// » ou « webcals:// » (abonnement d'agenda) : c'est du https.
 export const normalizeIcalUrl = (raw) => String(raw ?? '').trim().replace(/^["'<]+|["'>]+$/g, '').replace(/^webcals?:\/\//i, 'https://');
@@ -117,16 +119,16 @@ export async function syncTimetable() {
   try {
     let text;
     try { text = await download(url); } catch (e) {
-      // Coupure passagère (réseau pas encore prêt à l'ouverture de l'appli) : un second essai.
+      // Coupure passagère (par exemple réseau pas encore prêt à l'ouverture de l'appli) : un second essai.
       if (!['network', 'dns', 'timeout'].includes(e.code)) throw e;
-      await new Promise((r) => setTimeout(r, Number(rt.env.ICAL_RETRY_MS ?? 4000)));
+      await sleep(Number(rt.env.ICAL_RETRY_MS ?? 4000));
       text = await download(url);
     }
     const events = parseIcs(text);
     if (!events.length) throw new Error('iCal vide : emploi du temps conservé');
-    await rt.db.tx(async (t) => {
-      await t.exec('DELETE FROM timetable');
-      for (const e of events) await t.run('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)', e.uid, e.start, e.end, e.code, e.title, e.type, e.location, e.teacher, e.grp);
+    await rt.db.tx(function* (t) {
+      yield t.exec('DELETE FROM timetable');
+      for (const e of events) yield t.run('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)', e.uid, e.start, e.end, e.code, e.title, e.type, e.location, e.teacher, e.grp);
     });
     await setMeta('ical_synced', Math.floor(Date.now() / 1000));
     await setMeta('ical_error', '');
@@ -148,11 +150,13 @@ const plain = (t) => words(t).map((x) => x.toLowerCase()).join(' ');
 // « 2026_Analyse 2_(MA1R02) » -> « Analyse 2 ».
 const courseTitle = (full) => full.replace(/^\d{4}_/, '').replace(/_?\([^()]*\)$/, '').trim();
 
-// Cours eCampus d'une séance : par le code Celcat (préfixes de département lus dans les noms des cours), sinon par le
+// Cours eCampus d'une séance : par le code Celcat (préfixes de département lus dans les noms des cours, et COURSE_PREFIX sur un
+// serveur), sinon par le
 // nom du cours écrit dans l'intitulé de la séance (le plus long l'emporte, mots entiers, sans accents ni casse).
 export function matchCourse(ev, courses) {
   if (ev.code) {
     const prefixes = new Set(courses.map((c) => c.fullname.match(/\(([A-Z]+)\d+(?:R|SA)\d{2}\)$/)?.[1]).filter(Boolean));
+    if (rt.env.COURSE_PREFIX) prefixes.add(rt.env.COURSE_PREFIX);
     for (const p of prefixes) {
       const cc = courseCodeOf(ev.code, p);
       const c = cc && courses.find((x) => x.fullname.includes(`(${cc})`));

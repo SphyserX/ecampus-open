@@ -3,18 +3,18 @@ import '@fontsource-variable/figtree';
 import './style.css';
 import './lib/theme.svelte.js';
 import App from './App.svelte';
-import { initRuntime } from '../../core/runtime.mjs';
-import { checkMessages } from '../../core/messages.mjs';
-import { createDb, ensureSchema } from '../../core/db.mjs';
-import { createApi } from '../../core/api.mjs';
-import { startSync } from '../../core/sync.mjs';
-import { getMeta } from '../../core/db.mjs';
+import { initRuntime } from '../../local/runtime.mjs';
+import { createApi } from '../../local/routes.mjs';
+import { ensureSchema } from '../../local/schema.mjs';
+import { createDb, getMeta } from '../../../core/db.mjs';
+import { checkMessages } from '../../../core/messages.mjs';
+import { runSync } from '../../../core/sync.mjs';
 import { checkUpdateDaily } from './lib/update.svelte.js';
 import { capacitorDriver, capacitorNet, openExternal, openFile, initFiles } from '../../platform/capacitor.mjs';
 import { toast } from './lib/toast.js';
 import { capacitorNotify, initNotify } from '../../platform/notify.mjs';
 
-// Les écrans appellent /api/* comme sur la version web ; ici ces appels sont servis par la couche locale (core/api.mjs),
+// Les écrans appellent /api/* comme sur la version web ; ici ces appels sont servis par la couche locale (local/routes.mjs),
 // qui ne lit que la base. Tout autre fetch est refusé : le réseau passe par le code natif.
 async function boot() {
   const db = createDb(await capacitorDriver());
@@ -46,14 +46,14 @@ async function boot() {
   }, true);
   mount(App, { target: document.getElementById('app') });
   // Synchro à l'ouverture : les écrans s'affichent d'abord depuis la base.
-  startSync('ouverture').catch(() => {});
+  runSync('ouverture').catch(() => {});
   checkUpdateDaily().catch(() => {});
   const readMessages = () => checkMessages().then((read) => { if (read) window.dispatchEvent(new Event('ecampus-sync')); });
   readMessages();
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible') return;
     readMessages();
-    if (Date.now() / 1000 - (Number(await getMeta('sync_finished')) || 0) > 600) startSync('retour').catch(() => {});
+    if (Date.now() / 1000 - (Number(await getMeta('sync_finished')) || 0) > 600) runSync('retour').catch(() => {});
   });
 }
 

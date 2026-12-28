@@ -1,6 +1,6 @@
 // Petit client HTTP avec cookies, pour les connexions CAS / SAML : redirections suivies à la main (on peut s'arrêter
 // sur une adresse qui n'est pas du web, comme moodlemobile://), cookies gardés par hôte, jamais de journal des corps.
-import { rt } from './runtime.mjs';
+import { rt } from '../core/runtime.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 

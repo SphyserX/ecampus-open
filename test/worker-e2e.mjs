@@ -23,7 +23,7 @@ let failed = 0;
 const step = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
 function spawnLogged(cmd, args, opts) {
-  const p = spawn(cmd, args, { cwd: ROOT, ...opts });
+  const p = spawn(cmd, args, { cwd: ROOT, detached: true, ...opts }); // groupe à part : npx, wrangler et workerd s'arrêtent ensemble
   let out = '';
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
   p.logs = () => out;
@@ -346,7 +346,7 @@ try {
   console.log(`FAIL ${e.message}`);
   console.log(wr.logs().split('\n').slice(-25).join('\n'));
 } finally {
-  for (const p of procs) p.kill('SIGTERM');
+  for (const p of procs) try { process.kill(-p.pid, 'SIGTERM'); } catch { /* déjà arrêté */ }
   pushServer.close();
   setTimeout(() => { rmSync(tmp, { recursive: true, force: true }); process.exit(failed ? 1 : 0); }, 800);
 }
