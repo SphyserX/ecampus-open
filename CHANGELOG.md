@@ -2,6 +2,17 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.5.0
+
+### Nouveautés
+- **Nouvelle interface**, la même que l'appli Android eCampus : fond clair ou sombre selon ton téléphone ou ton ordinateur, cartes du prochain devoir et du prochain cours en tête de « À rendre », feuilles qui glissent du bas, rail de navigation sur grand écran.
+- **Réglages regroupés** en Rappels, Synchronisation, Compte, Affichage et Appli.
+- Nouvelle icône, dans les mêmes couleurs.
+
+### À savoir
+- Le thème suit maintenant celui du système. Pour garder le sombre : Réglages, Affichage, « Sombre ».
+- Les pastilles de couleur par cours et par UE disparaissent : la couleur ne sert plus qu'à l'état (en retard, bientôt, rendu) et aux notes basses.
+
 ## 1.4.2
 
 ### Sécurité
