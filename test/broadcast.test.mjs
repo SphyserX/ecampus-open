@@ -15,13 +15,13 @@ await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const BROADCAST_URL = `http://127.0.0.1:${srv.address().port}/messages.json`;
 after(() => { srv.closeAllConnections(); srv.close(); });
 
-const n = await import('../src/notify.mjs');
+const n = await import('../server/notify.mjs');
 const sent = [];
 n.setTransport(async (sub, payload) => { sent.push(JSON.parse(payload)); });
-const { checkBroadcast, activeMessages, dismissMessage } = await import('../src/broadcast.mjs');
-const { getMeta, setMeta } = await import('../src/db.mjs');
-const { createApp } = await import('../src/app.mjs');
-const { tick } = await import('../src/sync.mjs');
+const { checkBroadcast, activeMessages, dismissMessage } = await import('../server/broadcast.mjs');
+const { getMeta, setMeta } = await import('../server/db.mjs');
+const { createApp } = await import('../server/app.mjs');
+const { tick } = await import('../server/sync.mjs');
 
 const HOUR = 3600;
 const msg = (o = {}) => ({ id: 'sondage-1', title: 'Ton avis sur l\'appli', body: 'Deux minutes pour répondre.', link: 'https://forms.example/abc', linkLabel: 'Répondre', ...o });
@@ -29,7 +29,7 @@ const setup = (env = {}) => {
   hits.length = 0; sent.length = 0;
   reply = { status: 200, body: { messages: [msg()] } };
   const rt = freshRuntime({ BROADCAST_CHECK: 'on', BROADCAST_URL, ...env });
-  rt.db.prepare("INSERT INTO push_subs(endpoint, p256dh, auth, created_at) VALUES ('https://push.example/1', 'k', 'a', 1)").run();
+  rt.sql.prepare("INSERT INTO push_subs(endpoint, p256dh, auth, created_at) VALUES ('https://push.example/1', 'k', 'a', 1)").run();
   return rt;
 };
 // 2026-12-22 12:00 UTC

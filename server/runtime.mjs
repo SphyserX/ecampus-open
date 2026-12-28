@@ -1,8 +1,10 @@
-// Contexte partagé par le cœur : configuration, base SQL synchrone et hooks propres à la plateforme.
-// Chaque entrée (Node, Worker) appelle initRuntime() avant de servir quoi que ce soit.
-export const rt = {
-  env: {},
-  db: null,
+// Contexte du serveur (Node, Worker, tests du web) : le contexte commun (core/runtime.mjs) et ce que le web y ajoute.
+import { rt } from '../core/runtime.mjs';
+import { createSyncDb } from '../core/db.mjs';
+
+export { rt };
+
+const DEFAULTS = {
   // Demande d'exécuter la synchro en arrière-plan (Node : tout de suite ; Worker : par alarme).
   kick: () => {},
   // fetch avec autorités de certification supplémentaires (Node seulement), pour l'emploi du temps et ScoDoc.
@@ -20,7 +22,10 @@ export const rt = {
   clientIp: null,
 };
 
+// `sql` : base synchrone { prepare, exec, tx } (node/db.mjs, worker/sqldb.mjs). Le code du serveur s'en sert directement là où une
+// lecture et l'écriture qui en dépend ne doivent pas être séparées (verrous, clés, réservation d'une notification).
 export function initRuntime(opts) {
-  Object.assign(rt, { vapid: null, platform: 'node' }, opts);
+  Object.assign(rt, DEFAULTS, opts);
+  if (opts.sql) rt.db = createSyncDb(opts.sql);
   return rt;
 }

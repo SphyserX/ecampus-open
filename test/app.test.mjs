@@ -7,10 +7,10 @@ import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
 const mock = await startMock({ courses: 3, assignmentsPerCourse: 3 });
 after(() => mock.close());
 const rt = freshRuntime({ ECAMPUS_URL: mock.url, APP_PASSWORD: 'un-mot-de-passe-test' });
-const { createApp } = await import('../src/app.mjs');
-const sync = await import('../src/sync.mjs');
-const { getMeta, setMeta } = await import('../src/db.mjs');
-const { saveCredentials: saveCredentialsFor } = await import('../src/scodoc.mjs');
+const { createApp } = await import('../server/app.mjs');
+const sync = await import('../server/sync.mjs');
+const { getMeta, setMeta } = await import('../server/db.mjs');
+const { saveCredentials: saveCredentialsFor } = await import('../server/scodoc.mjs');
 const app = createApp();
 const req = (path, init = {}, cookie) => app.request(path, { ...init, headers: { ...(init.headers ?? {}), ...(cookie ? { cookie } : {}) } });
 const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -61,7 +61,7 @@ test('cinq échecs verrouillent la connexion, même avec le bon mot de passe', a
   for (let i = 0; i < 5; i++) await req('/api/auth/login', json({ password: 'faux' }));
   const r = await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }));
   assert.equal(r.status, 429);
-  rt.db.prepare("DELETE FROM meta WHERE key LIKE 'login_fail%'").run();
+  rt.sql.prepare("DELETE FROM meta WHERE key LIKE 'login_fail%'").run();
 });
 
 test('requête d’écriture venue d’un autre site refusée', async () => {
@@ -94,19 +94,19 @@ test('token : refusé s’il est faux, enregistré et jamais renvoyé s’il est
 });
 
 test('connexion automatique : bon identifiant enregistre le token, le mot de passe ne revient jamais', async () => {
-  rt.db.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','sso_fail')").run();
+  rt.sql.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','sso_fail')").run();
   const r = await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif' }), cookie);
   const text = await r.text();
   assert.equal(r.status, 200, text);
   assert.equal(JSON.parse(text).site, 'Faux eCampus');
   assert.equal(text.includes('mot-de-passe-fictif'), false);
   assert.equal(getMeta('ecampus_token'), MOCK_TOKEN);
-  const stored = rt.db.prepare('SELECT group_concat(value) v FROM meta').get().v;
+  const stored = rt.sql.prepare('SELECT group_concat(value) v FROM meta').get().v;
   assert.equal(stored.includes('mot-de-passe-fictif'), false, 'le mot de passe n’est écrit nulle part en base');
 });
 
 test('connexion automatique : refus clair, puis blocage après cinq échecs', async () => {
-  rt.db.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','sso_fail')").run();
+  rt.sql.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','sso_fail')").run();
   for (let i = 0; i < 5; i++) {
     const r = await req('/api/token/login', json({ username: 'etudiant', password: 'mauvais' }), cookie);
     assert.equal(r.status, 400);
@@ -115,7 +115,7 @@ test('connexion automatique : refus clair, puis blocage après cinq échecs', as
   assert.equal(getMeta('ecampus_token'), null);
   const locked = await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif' }), cookie);
   assert.equal(locked.status, 429);
-  rt.db.prepare("DELETE FROM meta WHERE key = 'sso_fail'").run();
+  rt.sql.prepare("DELETE FROM meta WHERE key = 'sso_fail'").run();
   await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif' }), cookie); // remet un token valide
 });
 
@@ -132,7 +132,7 @@ test('lien iCal : webcals:// converti, calendrier vérifié, DS et soutenances d
   assert.equal(dead.status, 400, 'adresse injoignable refusée avec un message');
   assert.equal(getMeta('ical_url'), null, 'rien d’enregistré après un refus');
   // le lien d'abonnement d'agenda « webcals:// » est du https
-  const { normalizeIcalUrl } = await import('../src/ical.mjs');
+  const { normalizeIcalUrl } = await import('../server/ical.mjs');
   assert.equal(normalizeIcalUrl(' webcals://celcat.exemple.test/cal/ical/G1/schedule.ics '), 'https://celcat.exemple.test/cal/ical/G1/schedule.ics');
   assert.equal(normalizeIcalUrl('WEBCAL://a.test/x.ics'), 'https://a.test/x.ics');
   assert.equal(normalizeIcalUrl('<https://a.test/x.ics>'), 'https://a.test/x.ics');
@@ -152,26 +152,26 @@ test('lien iCal : webcals:// converti, calendrier vérifié, DS et soutenances d
 });
 
 test('lien iCal enregistré pendant une synchro en cours : l’emploi du temps est quand même relu', async () => {
-  const { startSync, requestTasks } = await import('../src/sync.mjs');
-  rt.db.prepare("DELETE FROM meta WHERE key IN ('ical_url','sync_state')").run();
-  rt.db.exec('DELETE FROM timetable');
+  const { startSync, requestTasks } = await import('../server/sync.mjs');
+  rt.sql.prepare("DELETE FROM meta WHERE key IN ('ical_url','sync_state')").run();
+  rt.sql.exec('DELETE FROM timetable');
   assert.equal(startSync('longue'), true);
   // La synchro a déjà dépassé l'étape « ical » quand le lien arrive : la file reçoit la tâche en tête.
-  const st = JSON.parse(getMeta('sync_state')); st.queue = ['finish']; (await import('../src/db.mjs')).setMeta('sync_state', JSON.stringify(st));
-  (await import('../src/db.mjs')).setMeta('ical_url', `${mock.url}/cal/ical/G1-FICTIF/schedule.ics`);
+  const st = JSON.parse(getMeta('sync_state')); st.queue = ['finish']; (await import('../server/db.mjs')).setMeta('sync_state', JSON.stringify(st));
+  (await import('../server/db.mjs')).setMeta('ical_url', `${mock.url}/cal/ical/G1-FICTIF/schedule.ics`);
   assert.equal(requestTasks('ical', ['ical']), true);
   assert.deepEqual(JSON.parse(getMeta('sync_state')).queue, ['ical', 'finish']);
   assert.equal(requestTasks('ical', ['ical']), true);
   assert.deepEqual(JSON.parse(getMeta('sync_state')).queue, ['ical', 'finish'], 'pas de doublon');
   while (!(await sync.stepSync()).done);
-  assert.equal(rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n, 3);
+  assert.equal(rt.sql.prepare('SELECT COUNT(*) n FROM timetable').get().n, 3);
 });
 
 test('emploi du temps injoignable : l’erreur est visible dans les réglages, le reste continue', async () => {
-  const { setMeta } = await import('../src/db.mjs');
+  const { setMeta } = await import('../server/db.mjs');
   setMeta('ical_url', 'https://celcat.invalide.test/cal/x.ics');
-  const { requestTasks } = await import('../src/sync.mjs');
-  rt.db.prepare("DELETE FROM meta WHERE key = 'sync_state'").run();
+  const { requestTasks } = await import('../server/sync.mjs');
+  rt.sql.prepare("DELETE FROM meta WHERE key = 'sync_state'").run();
   requestTasks('ical', ['ical']);
   while (!(await sync.stepSync()).done);
   const ov = await (await req('/api/overview', {}, cookie)).json();
@@ -186,7 +186,7 @@ test('notes (ScoDoc) : identifiants vérifiés, mot de passe chiffré en base, s
   assert.equal(getMeta('scodoc_pass'), null, 'rien d’enregistré après un refus');
   const ok = await put({ username: 'etudiant', password: 'mot-de-passe-fictif' });
   assert.equal(ok.status, 200);
-  const dump = rt.db.prepare('SELECT group_concat(key || value) v FROM meta').get().v;
+  const dump = rt.sql.prepare('SELECT group_concat(key || value) v FROM meta').get().v;
   assert.equal(dump.includes('mot-de-passe-fictif'), false, 'le mot de passe n’est pas en clair en base');
   assert.ok(getMeta('scodoc_pass').includes('.'), 'enregistré sous forme chiffrée');
   while (!(await sync.stepSync()).done);
@@ -202,7 +202,7 @@ test('notes (ScoDoc) : identifiants vérifiés, mot de passe chiffré en base, s
 });
 
 test('notes : le mot de passe chiffré ne se relit pas si APP_PASSWORD change', async () => {
-  const { encryptSecret, decryptSecret } = await import('../src/secret.mjs');
+  const { encryptSecret, decryptSecret } = await import('../server/secret.mjs');
   const blob = await encryptSecret('valeur-secrète');
   assert.equal(await decryptSecret(blob), 'valeur-secrète');
   const old = rt.env.APP_PASSWORD;
@@ -217,12 +217,12 @@ const put = (path, b) => req(path, { method: 'PUT', headers: { 'content-type': '
 
 test('renouvellement automatique : proposé à la connexion, identifiants gardés chiffrés, notes toujours à activer', async () => {
   await rotate(MOCK_TOKEN);
-  rt.db.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','scodoc_user','scodoc_pass','notes_on','renew_token','renew_error','renew_last','renew_last_try','sso_fail','sync_state')").run();
+  rt.sql.prepare("DELETE FROM meta WHERE key IN ('ecampus_token','scodoc_user','scodoc_pass','notes_on','renew_token','renew_error','renew_last','renew_last_try','sso_fail','sync_state')").run();
   const r = await req('/api/token/login', json({ username: 'etudiant', password: 'mot-de-passe-fictif', keep: true }), cookie);
   assert.equal(r.status, 200);
   const ov = (await (await req('/api/overview', {}, cookie)).json()).setup;
   assert.deepEqual([ov.renew.on, ov.renew.stored, ov.scodoc], [true, true, false], 'renouvellement actif, identifiants gardés, notes non activées');
-  assert.equal(rt.db.prepare('SELECT group_concat(key || value) v FROM meta').get().v.includes('mot-de-passe-fictif'), false);
+  assert.equal(rt.sql.prepare('SELECT group_concat(key || value) v FROM meta').get().v.includes('mot-de-passe-fictif'), false);
   await runSync('après connexion');
 });
 
@@ -250,7 +250,7 @@ test('renouvellement automatique : mot de passe devenu faux, renouvellement dés
 });
 
 test('renouvellement automatique : activer depuis les réglages, puis désactiver efface les identifiants', async () => {
-  rt.db.prepare("DELETE FROM meta WHERE key IN ('renew_error','renew_last_try','sync_error','sync_state')").run();
+  rt.sql.prepare("DELETE FROM meta WHERE key IN ('renew_error','renew_last_try','sync_error','sync_state')").run();
   assert.equal((await put('/api/settings/renew', { enabled: true })).status, 400, 'sans identifiants gardés ni saisis');
   assert.equal((await put('/api/settings/renew', { enabled: true, username: 'etudiant', password: 'faux' })).status, 400);
   const ok = await put('/api/settings/renew', { enabled: true, username: 'etudiant', password: 'mot-de-passe-fictif' });
@@ -381,7 +381,7 @@ test('abonnement vers une adresse illisible : 400, pas 500', async () => {
 
 test('abonnement silencieux : enregistré sans notification', async () => {
   const c = (await req('/api/auth/login', json({ password: 'un-mot-de-passe-test' }))).headers.get('set-cookie').split(';')[0];
-  const { setTransport, subscriptionCount } = await import('../src/notify.mjs');
+  const { setTransport, subscriptionCount } = await import('../server/notify.mjs');
   const sent = [];
   setTransport(async (sub) => { sent.push(sub.endpoint); });
   const before = subscriptionCount();

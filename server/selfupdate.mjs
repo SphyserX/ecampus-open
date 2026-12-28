@@ -145,7 +145,7 @@ export async function setUpdateToken({ token, host, account, script }) {
 
 export function clearUpdateToken() {
   if (source() === 'install') fail('Activée par l\'assistant d\'installation : pour la retirer, lance npx wrangler secret delete CF_UPDATE dans le dossier du projet.');
-  for (const k of ['selfupdate_token', 'selfupdate_account', 'selfupdate_script']) rt.db.prepare('DELETE FROM meta WHERE key = ?').run(k);
+  for (const k of ['selfupdate_token', 'selfupdate_account', 'selfupdate_script']) rt.sql.prepare('DELETE FROM meta WHERE key = ?').run(k);
   return updateStatus();
 }
 

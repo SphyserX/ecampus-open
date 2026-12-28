@@ -147,9 +147,9 @@ export async function syncTimetable() {
 async function readTimetable(url) {
   const events = parseIcs(await download(url));
   if (!events.length) throw new Error('iCal vide : emploi du temps conservé');
-  const ins = rt.db.prepare('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)');
-  rt.db.tx(() => {
-    rt.db.exec('DELETE FROM timetable');
+  const ins = rt.sql.prepare('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)');
+  rt.sql.tx(() => {
+    rt.sql.exec('DELETE FROM timetable');
     for (const e of events) ins.run(e.uid, e.start, e.end, e.code, e.title, e.type, e.location, e.teacher, e.grp);
   });
   setMeta('ical_synced', Math.floor(Date.now() / 1000));
@@ -166,8 +166,8 @@ export function courseCodeOf(code, prefix = rt.env.COURSE_PREFIX || 'RT') {
   return `${prefix}${m[2]}${m[1].toUpperCase() === 'SAE' ? 'SA' : 'R'}${m[3].padStart(2, '0')}`;
 }
 export function upcomingExams(now = Math.floor(Date.now() / 1000)) {
-  const courses = rt.db.prepare('SELECT id, fullname FROM courses').all();
-  return rt.db.prepare(`SELECT * FROM timetable WHERE type IN (${EXAM_TYPES.map(() => '?').join(',')}) AND end > ? ORDER BY start`).all(...EXAM_TYPES, now).map((e) => {
+  const courses = rt.sql.prepare('SELECT id, fullname FROM courses').all();
+  return rt.sql.prepare(`SELECT * FROM timetable WHERE type IN (${EXAM_TYPES.map(() => '?').join(',')}) AND end > ? ORDER BY start`).all(...EXAM_TYPES, now).map((e) => {
     const cc = courseCodeOf(e.code);
     const course = cc ? courses.find((c) => c.fullname.includes(`(${cc})`)) : null;
     return { uid: e.uid, kind: e.type, start: e.start, end: e.end, code: e.code, title: e.title, location: e.location, courseId: course?.id ?? null, courseFull: course?.fullname ?? null };

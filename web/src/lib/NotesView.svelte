@@ -1,5 +1,5 @@
 <script>
-  import { parseNotes } from '../../../src/changelog.mjs';
+  import { parseNotes } from '../../../server/changelog.mjs';
   // Notes de version en texte structuré : rien n'est interprété comme HTML, seuls les liens https sont cliquables.
   let { text = '' } = $props();
   const blocks = $derived(parseNotes(text));

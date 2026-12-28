@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../node/db.mjs';
-import { SCHEMA, MIGRATIONS } from '../src/schema.mjs';
-import { ensureSchema, schemaVersion, SCHEMA_VERSION } from '../src/db.mjs';
+import { SCHEMA, MIGRATIONS } from '../server/schema.mjs';
+import { ensureSchema, schemaVersion, SCHEMA_VERSION } from '../server/db.mjs';
 
 const cols = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 const version = (db) => db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value;

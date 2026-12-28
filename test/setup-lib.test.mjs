@@ -384,7 +384,7 @@ test('parseSecretNames : plus de 30 crochets d\'avertissement avant le JSON', ()
 
 test('Lien du token de l\'assistant identique à celui de l\'appli', async () => {
   const { TOKEN_URL } = await import('../scripts/setup-lib.mjs');
-  const app = await import('../src/tokenlink.mjs');
+  const app = await import('../server/tokenlink.mjs');
   assert.equal(TOKEN_URL, app.TOKEN_URL);
 });
 

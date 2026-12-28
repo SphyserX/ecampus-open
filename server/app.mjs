@@ -47,12 +47,12 @@ function stateOf(a, now) {
 }
 // État d'un devoir listé dans un cours.
 function moduleState(assignmentId, now) {
-  const r = assignmentId ? rt.db.prepare('SELECT a.duedate, s.status FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.id = ?').get(assignmentId) : null;
+  const r = assignmentId ? rt.sql.prepare('SELECT a.duedate, s.status FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.id = ?').get(assignmentId) : null;
   if (!r || r.status == null) return { state: null, duedate: r?.duedate ?? null };
   const late = r.duedate && r.duedate < now;
   return { state: r.status === 'submitted' ? 'rendu' : late ? 'retard' : r.status === 'draft' ? 'brouillon' : 'non_rendu', duedate: r.duedate };
 }
-const assignmentByCmid = (cmid) => rt.db.prepare('SELECT id FROM assignments WHERE cmid = ? AND mine = 1').get(cmid);
+const assignmentByCmid = (cmid) => rt.sql.prepare('SELECT id FROM assignments WHERE cmid = ? AND mine = 1').get(cmid);
 
 const extOk = (name, types) => {
   const exts = (types || '').split(/[\s,;]+/).filter((t) => t.startsWith('.')).map((t) => t.toLowerCase());
@@ -108,7 +108,7 @@ export function createApp() {
     const wait = Math.max(...locks.map(([k, max]) => lockedFor(now, k, max)));
     if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
     // L'essai est compté avant la vérification (asynchrone) : des essais simultanés ne passent pas tous avant le verrou.
-    rt.db.prepare("DELETE FROM meta WHERE key LIKE 'login_fail:ip:%' AND (NOT json_valid(value) OR json_extract(value, '$.at') < ?)").run(now - 3600);
+    rt.sql.prepare("DELETE FROM meta WHERE key LIKE 'login_fail:ip:%' AND (NOT json_valid(value) OR json_extract(value, '$.at') < ?)").run(now - 3600);
     for (const [k] of locks) recordFailure(now, k);
     if (!(await checkPassword(password))) return err(c, 401, 'Mot de passe incorrect.');
     for (const [k] of locks) (k === 'login_fail:unknown' ? releaseFailure(k) : clearFailures(k));
@@ -229,7 +229,7 @@ export function createApp() {
     if (!raw) {
       setMeta('ical_url', ''); setMeta('ical_error', '');
       // Si la configuration (ICAL_URL) fournit encore un lien, l'emploi du temps est relu avec lui ; sinon il est vidé.
-      if (icalUrl()) requestTasks('ical', ['ical']) && rt.kick(); else rt.db.exec('DELETE FROM timetable');
+      if (icalUrl()) requestTasks('ical', ['ical']) && rt.kick(); else rt.sql.exec('DELETE FROM timetable');
       return c.json({ ok: true, configured: !!icalUrl() });
     }
     let u;
@@ -288,18 +288,18 @@ export function createApp() {
   // ---- Données ----
   app.get('/api/overview', (c) => {
     const now = nowSec();
-    const rows = rt.db.prepare(`SELECT a.id, a.name, a.duedate, a.course_id, a.direct, s.status AS sub_status, s.modified, s.files_json
+    const rows = rt.sql.prepare(`SELECT a.id, a.name, a.duedate, a.course_id, a.direct, s.status AS sub_status, s.modified, s.files_json
       FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id
       WHERE a.mine = 1 AND (a.duedate IS NULL OR a.duedate > ? - 30*86400 OR s.status IS NOT NULL AND s.status != 'submitted')
       ORDER BY a.duedate IS NULL, a.duedate`).all(now);
-    const courses = rt.db.prepare('SELECT id, fullname, shortname FROM courses ORDER BY fullname').all().map((x) => ({ ...x, name: courseLabel(x.id, x.fullname) }));
+    const courses = rt.sql.prepare('SELECT id, fullname, shortname FROM courses ORDER BY fullname').all().map((x) => ({ ...x, name: courseLabel(x.id, x.fullname) }));
     return c.json({
       now,
       version: VERSION,
       update: updateInfo(),
       messages: activeMessages(now),
       selfUpdate: updateStatus(),
-      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, notesFrom: notesSource(), renew: { ...renewState(), stored: hasStoredCredentials() }, icalEvents: rt.db.prepare('SELECT COUNT(*) n FROM timetable').get().n },
+      setup: { tokenSet: hasToken(), site: siteUrl(), ical: !!icalUrl(), icalError: getMeta('ical_error') || null, scodoc: scodocStatus().configured, notesFrom: notesSource(), renew: { ...renewState(), stored: hasStoredCredentials() }, icalEvents: rt.sql.prepare('SELECT COUNT(*) n FROM timetable').get().n },
       sync: { ...lastSync(), running: isSyncing(), everyMinutes: syncMinutes() },
       courses,
       assignments: rows.map((r) => ({
@@ -315,7 +315,7 @@ export function createApp() {
 
   app.get('/api/assignments/:id', (c) => {
     const now = nowSec();
-    const a = rt.db.prepare(`SELECT a.*, c.fullname AS course, s.status AS sub_status, s.can_edit, s.modified, s.files_json, s.onlinetext, n.body AS note
+    const a = rt.sql.prepare(`SELECT a.*, c.fullname AS course, s.status AS sub_status, s.can_edit, s.modified, s.files_json, s.onlinetext, n.body AS note
       FROM assignments a JOIN courses c ON c.id = a.course_id LEFT JOIN submissions s ON s.assign_id = a.id LEFT JOIN notes n ON n.assign_id = a.id
       WHERE a.id = ?`).get(Number(c.req.param('id')));
     if (!a) return err(c, 404, 'devoir inconnu');
@@ -332,7 +332,7 @@ export function createApp() {
 
   app.put('/api/assignments/:id/note', async (c) => {
     const text = String((await body(c)).body ?? '').slice(0, 20000);
-    rt.db.prepare(`INSERT INTO notes(assign_id, body, updated_at) VALUES(?,?,?)
+    rt.sql.prepare(`INSERT INTO notes(assign_id, body, updated_at) VALUES(?,?,?)
       ON CONFLICT(assign_id) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at`).run(Number(c.req.param('id')), text, nowSec());
     return c.json({ ok: true });
   });
@@ -349,7 +349,7 @@ export function createApp() {
   // (fichiers conservés + nouveaux), après avoir relu le serveur pour ne rien écraser par accident.
   app.post('/api/assignments/:id/deposit', async (c) => {
     const id = Number(c.req.param('id'));
-    const a = rt.db.prepare('SELECT * FROM assignments WHERE id = ?').get(id);
+    const a = rt.sql.prepare('SELECT * FROM assignments WHERE id = ?').get(id);
     if (!a) return err(c, 404, 'devoir inconnu');
     if (!a.file_enabled) return err(c, 400, "Ce devoir n'accepte pas de fichiers.");
 
@@ -370,7 +370,7 @@ export function createApp() {
     if (uploads.reduce((n, u) => n + u.data.length, 0) > maxBytes) return err(c, 413, tooBig(maxBytes));
 
     try { await syncSubmission(id); } catch (e) { return err(c, 502, `Lecture du dépôt impossible : ${e.message}`); }
-    const sub = rt.db.prepare('SELECT can_edit, files_json FROM submissions WHERE assign_id = ?').get(id);
+    const sub = rt.sql.prepare('SELECT can_edit, files_json FROM submissions WHERE assign_id = ?').get(id);
     const current = JSON.parse(sub?.files_json || '[]');
     if (!sub?.can_edit && !(sub == null)) return err(c, 403, 'Le dépôt est verrouillé sur eCampus.');
     const names = current.map((f) => f.name).sort();
@@ -403,7 +403,7 @@ export function createApp() {
     }
 
     await syncSubmission(id).catch(() => {});
-    const after = rt.db.prepare('SELECT status, files_json FROM submissions WHERE assign_id = ?').get(id);
+    const after = rt.sql.prepare('SELECT status, files_json FROM submissions WHERE assign_id = ?').get(id);
     const actual = JSON.parse(after?.files_json || '[]').map((f) => ({ name: f.name, size: f.size }));
     const match = JSON.stringify(actual.map((f) => f.name).sort()) === JSON.stringify([...finalNames].sort());
     return c.json({ ok: match, status: after?.status, expected: finalNames, actual });
@@ -412,7 +412,7 @@ export function createApp() {
   // Soumission pour évaluation : seulement pour les devoirs en deux temps, jamais déclenchée par un dépôt.
   app.post('/api/assignments/:id/finalize', async (c) => {
     const id = Number(c.req.param('id'));
-    const a = rt.db.prepare('SELECT direct, requires_statement FROM assignments WHERE id = ?').get(id);
+    const a = rt.sql.prepare('SELECT direct, requires_statement FROM assignments WHERE id = ?').get(id);
     if (!a) return err(c, 404, 'devoir inconnu');
     if (a.direct) return err(c, 400, "Ce devoir n'a pas d'étape de soumission.");
     if (a.requires_statement && (await body(c)).acceptStatement !== true) return err(c, 400, 'La déclaration doit être acceptée.');
@@ -421,7 +421,7 @@ export function createApp() {
       if (Array.isArray(w) && w.length) return err(c, 422, w.map((x) => x.message).join(' '));
     } catch (e) { return err(c, 502, `Échec de la soumission : ${e.message}`); }
     await syncSubmission(id).catch(() => {});
-    return c.json({ ok: true, status: rt.db.prepare('SELECT status FROM submissions WHERE assign_id = ?').get(id)?.status });
+    return c.json({ ok: true, status: rt.sql.prepare('SELECT status FROM submissions WHERE assign_id = ?').get(id)?.status });
   });
 
   // ---- Notifications Web Push ----
@@ -475,10 +475,10 @@ export function createApp() {
 }
 
 function registerTabs(app) {
-  const groups = () => myGroups(rt.db);
+  const groups = () => myGroups(rt.sql);
 
   app.get('/api/courses', (c) => {
-    const rows = rt.db.prepare('SELECT c.id, c.fullname, cc.json FROM courses c LEFT JOIN course_contents cc ON cc.course_id = c.id ORDER BY c.fullname').all();
+    const rows = rt.sql.prepare('SELECT c.id, c.fullname, cc.json FROM courses c LEFT JOIN course_contents cc ON cc.course_id = c.id ORDER BY c.fullname').all();
     const g = groups();
     return c.json(rows.map((r) => {
       const mods = JSON.parse(r.json || '[]').flatMap((s) => s.modules).filter((m) => isMine(m.name, g));
@@ -492,15 +492,15 @@ function registerTabs(app) {
   // Renommer une matière (nom vide : retour au nom d'eCampus).
   app.put('/api/courses/:id/alias', async (c) => {
     const id = Number(c.req.param('id'));
-    if (!rt.db.prepare('SELECT 1 FROM courses WHERE id = ?').get(id)) return err(c, 404, 'cours inconnu');
+    if (!rt.sql.prepare('SELECT 1 FROM courses WHERE id = ?').get(id)) return err(c, 404, 'cours inconnu');
     const alias = String((await body(c)).alias ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
-    if (alias) rt.db.prepare('INSERT INTO course_alias(course_id, alias) VALUES(?,?) ON CONFLICT(course_id) DO UPDATE SET alias = excluded.alias').run(id, alias);
-    else rt.db.prepare('DELETE FROM course_alias WHERE course_id = ?').run(id);
-    return c.json({ ok: true, name: courseLabel(id, rt.db.prepare('SELECT fullname FROM courses WHERE id = ?').get(id).fullname) });
+    if (alias) rt.sql.prepare('INSERT INTO course_alias(course_id, alias) VALUES(?,?) ON CONFLICT(course_id) DO UPDATE SET alias = excluded.alias').run(id, alias);
+    else rt.sql.prepare('DELETE FROM course_alias WHERE course_id = ?').run(id);
+    return c.json({ ok: true, name: courseLabel(id, rt.sql.prepare('SELECT fullname FROM courses WHERE id = ?').get(id).fullname) });
   });
 
   app.get('/api/courses/:id', (c) => {
-    const row = rt.db.prepare('SELECT c.id, c.fullname, cc.json FROM courses c LEFT JOIN course_contents cc ON cc.course_id = c.id WHERE c.id = ?').get(Number(c.req.param('id')));
+    const row = rt.sql.prepare('SELECT c.id, c.fullname, cc.json FROM courses c LEFT JOIN course_contents cc ON cc.course_id = c.id WHERE c.id = ?').get(Number(c.req.param('id')));
     if (!row) return err(c, 404, 'cours inconnu');
     const g = groups();
     const now = nowSec();
@@ -520,16 +520,16 @@ function registerTabs(app) {
   });
 
   app.get('/api/calendar', (c) => {
-    const edt = rt.db.prepare('SELECT * FROM timetable ORDER BY start').all().map((e) => ({
+    const edt = rt.sql.prepare('SELECT * FROM timetable ORDER BY start').all().map((e) => ({
       id: `edt-${e.uid}`, kind: 'edt', start: e.start, end: e.end, name: e.title, code: e.code, type: e.type, location: e.location, teacher: e.teacher, group: e.grp,
     }));
-    const rows = rt.db.prepare('SELECT e.*, c.fullname FROM calendar_events e LEFT JOIN courses c ON c.id = e.course_id ORDER BY e.timestart').all();
+    const rows = rt.sql.prepare('SELECT e.*, c.fullname FROM calendar_events e LEFT JOIN courses c ON c.id = e.course_id ORDER BY e.timestart').all();
     const g = groups();
     const now = nowSec();
     const tasks = rows.filter((e) => isMine(e.name, g)).map((e) => {
       const assignmentId = e.module === 'assign' ? (assignmentByCmid(cmidOf(e.url))?.id ?? null) : null;
       // « En retard » = échéance passée ET devoir pas rendu, d'après l'état réel du dépôt (pas le drapeau de Moodle).
-      const done = assignmentId ? rt.db.prepare('SELECT s.status FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.id = ?').get(assignmentId)?.status === 'submitted' : false;
+      const done = assignmentId ? rt.sql.prepare('SELECT s.status FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.id = ?').get(assignmentId)?.status === 'submitted' : false;
       return {
         id: e.id, start: e.timestart, kind: e.kind, overdue: e.kind === 'due' && !done && e.timestart < now, done, module: e.module,
         name: e.kind === 'due' ? e.name.replace(/ doit être rendu$/, '') : e.name,
@@ -544,9 +544,9 @@ function registerTabs(app) {
 
   app.get('/api/news', (c) => {
     const g = groups();
-    const announcements = rt.db.prepare('SELECT a.*, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id ORDER BY a.created DESC LIMIT 40').all()
+    const announcements = rt.sql.prepare('SELECT a.*, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id ORDER BY a.created DESC LIMIT 40').all()
       .filter((a) => isMine(a.subject, g)).map((a) => ({ id: a.id, subject: a.subject, message: cleanHtml(a.message), author: a.author, created: a.created, courseId: a.course_id, course: courseLabel(a.course_id, a.fullname) }));
-    const notifications = rt.db.prepare('SELECT * FROM notifications ORDER BY created DESC').all().filter((n) => isMine(n.subject, g)).map((n) => ({
+    const notifications = rt.sql.prepare('SELECT * FROM notifications ORDER BY created DESC').all().filter((n) => isMine(n.subject, g)).map((n) => ({
       id: n.id, subject: n.subject, created: n.created, read: !!n.is_read,
       assignmentId: /\/mod\/assign\//.test(n.url ?? '') ? (assignmentByCmid(cmidOf(n.url))?.id ?? null) : null, url: webUrl(n.url),
     }));

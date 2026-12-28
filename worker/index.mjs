@@ -1,12 +1,12 @@
 // Worker Cloudflare : tout passe par un seul Durable Object (SQLite intégré), qui joue le rôle du serveur.
 // Le Cron Trigger le réveille toutes les 5 minutes ; une alarme enchaîne les tranches de synchro.
 import { DurableObject } from 'cloudflare:workers';
-import { initRuntime } from '../src/runtime.mjs';
-import { ensureSchema } from '../src/db.mjs';
-import { createApp } from '../src/app.mjs';
-import { tick } from '../src/sync.mjs';
+import { initRuntime } from '../server/runtime.mjs';
+import { ensureSchema } from '../server/db.mjs';
+import { createApp } from '../server/app.mjs';
+import { tick } from '../server/sync.mjs';
 import { wrapStorage } from './sqldb.mjs';
-import { syncEnv, forward } from '../src/envheader.mjs';
+import { syncEnv, forward } from '../server/envheader.mjs';
 
 // Appels sortants par tranche : le plan gratuit en autorise 50 par invocation.
 const BUDGET = 40;
@@ -14,11 +14,11 @@ const BUDGET = 40;
 export class EcampusDO extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.db = wrapStorage(ctx.storage);
-    ensureSchema(this.db);
+    this.sql = wrapStorage(ctx.storage);
+    ensureSchema(this.sql);
     this.env = Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string'));
     initRuntime({
-      env: this.env, db: this.db, requireAuth: true, fetchExtra: null, platform: 'worker',
+      env: this.env, sql: this.sql, requireAuth: true, fetchExtra: null, platform: 'worker',
       // Posé par Cloudflare, qui remplace toute valeur envoyée par le client.
       clientIp: (c) => c.req.header('cf-connecting-ip') || null,
       kick: () => { ctx.storage.setAlarm(Date.now() + 100); },

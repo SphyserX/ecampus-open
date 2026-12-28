@@ -10,7 +10,8 @@ WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data HOST=0.0.0.0 PORT=3000
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY src ./src
+COPY core ./core
+COPY server ./server
 COPY node ./node
 COPY certs ./certs
 COPY --from=build /app/web/dist ./web/dist

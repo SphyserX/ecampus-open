@@ -7,12 +7,12 @@ import { freshRuntime } from './helpers.mjs';
 import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
 
 const rt = freshRuntime();
-const { tokenFromCredentials, SsoError, SsoHostError, formsOf, idpLinks, htmlRedirect } = await import('../src/sso.mjs');
-const { query, syncScodoc, saveCredentials, clearCredentials, storedCredentials, HostChanged } = await import('../src/scodoc.mjs');
-const { renewToken } = await import('../src/renew.mjs');
-const { parseIcs, internalHostError } = await import('../src/ical.mjs');
-const { text } = await import('../src/sync.mjs');
-const { getMeta, setMeta } = await import('../src/db.mjs');
+const { tokenFromCredentials, SsoError, SsoHostError, formsOf, idpLinks, htmlRedirect } = await import('../server/sso.mjs');
+const { query, syncScodoc, saveCredentials, clearCredentials, storedCredentials, HostChanged } = await import('../server/scodoc.mjs');
+const { renewToken } = await import('../server/renew.mjs');
+const { parseIcs, internalHostError } = await import('../server/ical.mjs');
+const { text } = await import('../server/sync.mjs');
+const { getMeta, setMeta } = await import('../server/db.mjs');
 
 const PW = 'mot-de-passe-fictif';
 const typed = { username: 'etudiant', password: PW };
@@ -164,7 +164,7 @@ test('SCODOC_URL changée : ni l’hôte retenu ni le blocage de l’ancienne ad
 });
 
 test('notes désactivées pendant une requête : la réponse en route aboutit, sans erreur ni hôte retenu à tort', async () => {
-  const { disableNotes } = await import('../src/scodoc.mjs');
+  const { disableNotes } = await import('../server/scodoc.mjs');
   world();
   rt.fetchExtra = ((f) => async (url, o) => { if (url.includes('/services/data.php')) disableNotes(); return f(url, o); })(rt.fetchExtra);
   assert.deepEqual(await query('semestresEtudiant', {}, { user: 'etudiant', password: PW }), []);
@@ -172,7 +172,7 @@ test('notes désactivées pendant une requête : la réponse en route aboutit, s
 });
 
 test('refus sans mot de passe d’appli : le blocage déchiffré ne contient pas le mot de passe', async () => {
-  const { decryptSecret } = await import('../src/secret.mjs');
+  const { decryptSecret } = await import('../server/secret.mjs');
   const w = world({ APP_PASSWORD: '', UVSQ_USER: 'etudiant', UVSQ_PASSWORD_B64: Buffer.from(PW).toString('base64') });
   w.refuse = true;
   await assert.rejects(syncScodoc(), /refusé/);

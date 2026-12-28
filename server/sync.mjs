@@ -97,10 +97,10 @@ const TASKS = {
       if (e.errorcode === 'invalidtoken') throw e;
       st.stats.errors++;
       // Échec ponctuel : on garde les groupes déjà connus plutôt que de les vider.
-      groups = JSON.parse(rt.db.prepare('SELECT groups_json FROM courses WHERE id = ?').get(c.id)?.groups_json ?? '[]');
+      groups = JSON.parse(rt.sql.prepare('SELECT groups_json FROM courses WHERE id = ?').get(c.id)?.groups_json ?? '[]');
     }
     st.groups[c.id] = groups;
-    rt.db.prepare(`INSERT INTO courses(id,fullname,shortname,enddate,groups_json) VALUES(?,?,?,?,?)
+    rt.sql.prepare(`INSERT INTO courses(id,fullname,shortname,enddate,groups_json) VALUES(?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET fullname=excluded.fullname, shortname=excluded.shortname, enddate=excluded.enddate, groups_json=excluded.groups_json`)
       .run(c.id, c.fullname, c.shortname, c.enddate, JSON.stringify(groups));
     st.stats.courses++;
@@ -108,16 +108,16 @@ const TASKS = {
 
   async assignments(st) {
     const res = await call('mod_assign_get_assignments', { courseids: st.courses.map((c) => c.id) });
-    const upAssign = rt.db.prepare(`INSERT INTO assignments(id,cmid,course_id,name,intro_html,attachments_json,allowfrom,duedate,cutoff,direct,requires_statement,
+    const upAssign = rt.sql.prepare(`INSERT INTO assignments(id,cmid,course_id,name,intro_html,attachments_json,allowfrom,duedate,cutoff,direct,requires_statement,
         max_files,max_bytes,filetypes,file_enabled,text_enabled,mine,first_seen,synced_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET cmid=excluded.cmid, course_id=excluded.course_id, name=excluded.name, intro_html=excluded.intro_html,
         attachments_json=excluded.attachments_json, allowfrom=excluded.allowfrom, duedate=excluded.duedate, cutoff=excluded.cutoff, direct=excluded.direct,
         requires_statement=excluded.requires_statement, max_files=excluded.max_files, max_bytes=excluded.max_bytes, filetypes=excluded.filetypes,
         file_enabled=excluded.file_enabled, text_enabled=excluded.text_enabled, mine=excluded.mine, synced_at=excluded.synced_at`);
-    const knownStatus = new Map(rt.db.prepare('SELECT assign_id, synced_at FROM submissions').all().map((r) => [r.assign_id, r.synced_at]));
+    const knownStatus = new Map(rt.sql.prepare('SELECT assign_id, synced_at FROM submissions').all().map((r) => [r.assign_id, r.synced_at]));
     const toStatus = [];
-    rt.db.tx(() => {
+    rt.sql.tx(() => {
       for (const c of res.courses) {
         for (const a of c.assignments) {
           const cfg = (plugin, name) => a.configs.find((x) => x.plugin === plugin && x.name === name)?.value;
@@ -161,7 +161,7 @@ const TASKS = {
         })),
       }))
       .filter((s) => s.modules.length || text(s.summary));
-    rt.db.prepare('INSERT INTO course_contents(course_id,json,synced_at) VALUES(?,?,?) ON CONFLICT(course_id) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at')
+    rt.sql.prepare('INSERT INTO course_contents(course_id,json,synced_at) VALUES(?,?,?) ON CONFLICT(course_id) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at')
       .run(Number(id), JSON.stringify(sections), st.t0);
     st.stats.contents++;
   },
@@ -183,9 +183,9 @@ const TASKS = {
   async calendar_commit(st) {
     const events = new Map(st.events.map((e) => [e.id, e]));
     if (!events.size && st.calErrors) return; // lecture en échec : on garde l'ancien calendrier
-    const ins = rt.db.prepare('INSERT INTO calendar_events(id,name,timestart,course_id,kind,module,url,overdue) VALUES(?,?,?,?,?,?,?,?)');
-    rt.db.tx(() => {
-      rt.db.exec('DELETE FROM calendar_events');
+    const ins = rt.sql.prepare('INSERT INTO calendar_events(id,name,timestart,course_id,kind,module,url,overdue) VALUES(?,?,?,?,?,?,?,?)');
+    rt.sql.tx(() => {
+      rt.sql.exec('DELETE FROM calendar_events');
       for (const e of events.values()) ins.run(e.id, e.name, e.timestart, e.course, e.kind, e.module, e.url, e.overdue);
     });
     st.stats.events = events.size;
@@ -200,7 +200,7 @@ const TASKS = {
       name: decode(i.itemname) || 'Total du cours', grade: i.gradeformatted, max: i.grademax, pct: i.percentageformatted,
       weight: i.weightformatted, feedback: text(i.feedback), graded: i.gradedategraded || null, hidden: !!i.gradeishidden,
     });
-    rt.db.prepare('INSERT INTO grades(course_id,json,synced_at) VALUES(?,?,?) ON CONFLICT(course_id) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at')
+    rt.sql.prepare('INSERT INTO grades(course_id,json,synced_at) VALUES(?,?,?) ON CONFLICT(course_id) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at')
       .run(Number(id), JSON.stringify({ items: all.filter((i) => i.itemtype !== 'course').map(row), total: all.filter((i) => i.itemtype === 'course').map(row)[0] ?? null }), st.t0);
     st.stats.grades++;
   },
@@ -212,7 +212,7 @@ const TASKS = {
   },
   async disc(st, forumId, courseId) {
     const r = await call('mod_forum_get_forum_discussions', { forumid: Number(forumId), perpage: 10 });
-    const ins = rt.db.prepare(`INSERT INTO announcements(id,course_id,subject,message,author,created,modified) VALUES(?,?,?,?,?,?,?)
+    const ins = rt.sql.prepare(`INSERT INTO announcements(id,course_id,subject,message,author,created,modified) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET subject=excluded.subject, message=excluded.message, author=excluded.author, modified=excluded.modified`);
     for (const x of r.discussions) ins.run(x.discussion, Number(courseId), decode(x.name || x.subject), x.message || '', x.userfullname || null, x.created, x.timemodified);
     st.stats.announcements += r.discussions.length;
@@ -221,9 +221,9 @@ const TASKS = {
   // Notifications d'eCampus.
   async notifs(st) {
     const r = await call('message_popup_get_popup_notifications', { useridto: st.userid, limit: 30 });
-    const ins = rt.db.prepare('INSERT INTO notifications(id,subject,url,created,is_read) VALUES(?,?,?,?,?)');
-    rt.db.tx(() => {
-      rt.db.exec('DELETE FROM notifications');
+    const ins = rt.sql.prepare('INSERT INTO notifications(id,subject,url,created,is_read) VALUES(?,?,?,?,?)');
+    rt.sql.tx(() => {
+      rt.sql.exec('DELETE FROM notifications');
       for (const n of r.notifications) ins.run(n.id, decode(n.smallmessage || n.subject), n.contexturl || null, n.timecreated, n.read ? 1 : 0);
     });
     st.stats.notifications = r.notifications.length;
@@ -342,7 +342,7 @@ export async function syncSubmission(assignId, now = nowSec()) {
   const plug = (t) => sub?.plugins?.find((p) => p.type === t);
   const files = (plug('file')?.fileareas?.[0]?.files || []).map((f) => ({ name: f.filename, size: f.filesize, url: f.fileurl, time: f.timemodified }));
   const txt = plug('onlinetext')?.editorfields?.[0]?.text ?? null;
-  rt.db.prepare(`INSERT INTO submissions(assign_id,status,can_edit,modified,files_json,onlinetext,synced_at) VALUES(?,?,?,?,?,?,?)
+  rt.sql.prepare(`INSERT INTO submissions(assign_id,status,can_edit,modified,files_json,onlinetext,synced_at) VALUES(?,?,?,?,?,?,?)
     ON CONFLICT(assign_id) DO UPDATE SET status=excluded.status, can_edit=excluded.can_edit, modified=excluded.modified,
       files_json=excluded.files_json, onlinetext=excluded.onlinetext, synced_at=excluded.synced_at`)
     .run(assignId, sub?.status ?? 'new', st.lastattempt?.canedit ? 1 : 0, sub?.timemodified ?? null, JSON.stringify(files), txt, now);

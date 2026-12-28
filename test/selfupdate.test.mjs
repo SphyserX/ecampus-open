@@ -71,10 +71,10 @@ await new Promise((ok) => gh.listen(0, '127.0.0.1', ok));
 const DOWNLOAD = `http://127.0.0.1:${gh.address().port}/download/v{version}/ecampus-worker.json`;
 after(() => { api.closeAllConnections(); api.close(); gh.closeAllConnections(); gh.close(); });
 
-const su = await import('../src/selfupdate.mjs');
-const { setMeta, getMeta } = await import('../src/db.mjs');
-const { VERSION } = await import('../src/version.mjs');
-const { createApp } = await import('../src/app.mjs');
+const su = await import('../server/selfupdate.mjs');
+const { setMeta, getMeta } = await import('../server/db.mjs');
+const { VERSION } = await import('../server/version.mjs');
+const { createApp } = await import('../server/app.mjs');
 
 const b64 = (s) => Buffer.from(s).toString('base64');
 const bundle = (o = {}) => ({

@@ -10,9 +10,9 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assembleBundle } from './release-lib.mjs';
-import { validateBundle } from '../src/selfupdate.mjs';
-import { notesFor } from '../src/changelog.mjs';
-import { VERSION } from '../src/version.mjs';
+import { validateBundle } from '../server/selfupdate.mjs';
+import { notesFor } from '../server/changelog.mjs';
+import { VERSION } from '../server/version.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
@@ -46,7 +46,7 @@ async function buildBundle() {
 }
 
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-if (pkg.version !== VERSION) die(`package.json (${pkg.version}) et src/version.mjs (${VERSION}) diffèrent.`);
+if (pkg.version !== VERSION) die(`package.json (${pkg.version}) et server/version.mjs (${VERSION}) diffèrent.`);
 const notes = notesFor(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'), VERSION);
 if (!notes) die(`CHANGELOG.md n'a pas de section « ## ${VERSION} ».`);
 
@@ -60,7 +60,7 @@ if (only) {
 
 if (run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim() !== 'main') die('il faut être sur main.');
 if (run('git', ['status', '--porcelain', '--untracked-files=all']).trim()) die('des fichiers sont modifiés ou non suivis : commite ou range-les.');
-if (run('git', ['ls-files', '--others', '--ignored', '--exclude-standard', 'web/public', 'src', 'worker']).trim()) die('des fichiers ignorés par git dans web/public, src ou worker partiraient dans le paquet : retire-les.');
+if (run('git', ['ls-files', '--others', '--ignored', '--exclude-standard', 'web/public', 'core', 'ui', 'server', 'worker']).trim()) die('des fichiers ignorés par git dans web/public, core, ui, server ou worker partiraient dans le paquet : retire-les.');
 run('git', ['fetch', '-q', 'origin', 'main']);
 const head = run('git', ['rev-parse', 'HEAD']).trim();
 if (head !== run('git', ['rev-parse', 'origin/main']).trim()) die('main n\'est pas identique à origin/main : pousse ou tire d\'abord.');

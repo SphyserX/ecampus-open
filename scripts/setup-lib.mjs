@@ -300,7 +300,7 @@ export const isYes = (a) => /^(o|oui|y|yes)$/i.test(String(a ?? '').trim());
 export const isNo = (a) => /^(n|non|no)$/i.test(String(a ?? '').trim());
 
 // ---------- Mise à jour en un clic ----------
-// Copie de src/tokenlink.mjs (l'assistant ne charge pas le code de l'appli) ; un test vérifie qu'elles sont égales.
+// Copie de server/tokenlink.mjs (l'assistant ne charge pas le code de l'appli) ; un test vérifie qu'elles sont égales.
 export const TOKEN_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify([{ key: 'workers_scripts', type: 'edit' }]))}&accountId=*&zoneId=all&name=${encodeURIComponent('ecampus mise à jour')}`;
 export const CF_TOKEN_RE = /^[\x21-\x7e]{1,250}$/;
 

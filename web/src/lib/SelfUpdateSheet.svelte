@@ -1,7 +1,7 @@
 <script>
   import Sheet from './Sheet.svelte';
   import { app, ui, loadOverview } from './store.svelte.js';
-  import { TOKEN_URL } from '../../../src/tokenlink.mjs';
+  import { TOKEN_URL } from '../../../server/tokenlink.mjs';
 
   let token = $state('');
   let account = $state('');

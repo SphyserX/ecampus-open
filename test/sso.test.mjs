@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { freshRuntime } from './helpers.mjs';
 import { startMock } from './mock-server.mjs';
 import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
-import { formsOf, idpLinks } from '../src/sso.mjs';
+import { formsOf, idpLinks } from '../server/sso.mjs';
 
 const mock = await startMock();
 after(() => mock.close());
 const rt = freshRuntime({ ECAMPUS_URL: mock.url });
-const { tokenFromCredentials, SsoError } = await import('../src/sso.mjs');
+const { tokenFromCredentials, SsoError } = await import('../server/sso.mjs');
 
 test('connexion automatique : identifiants valides, le token d’eCampus est rendu', async () => {
   assert.equal(await tokenFromCredentials({ username: 'etudiant', password: 'mot-de-passe-fictif' }), MOCK_TOKEN);
@@ -70,7 +70,7 @@ test('page sans suite : message avec les étapes et la structure, sans identifia
 });
 
 test('lecture HTML : guillemets simples, redirections meta et JavaScript', async () => {
-  const { htmlRedirect } = await import('../src/sso.mjs');
+  const { htmlRedirect } = await import('../server/sso.mjs');
   const f = formsOf("<form method='POST' action='/a'><input type='hidden' name='SAMLResponse' value='x&#x2B;y'/><input name=sans_guillemets value=1></form>");
   assert.equal(f[0].action, '/a');
   assert.equal(f[0].fields.SAMLResponse, 'x+y');
@@ -82,7 +82,7 @@ test('lecture HTML : guillemets simples, redirections meta et JavaScript', async
 });
 
 test('consentement Shibboleth : cases par défaut, sans mémoriser, jamais le bouton « Refuser »', async () => {
-  const { consentBody } = await import('../src/sso.mjs');
+  const { consentBody } = await import('../server/sso.mjs');
   const html = `<form action="/idp/x?execution=e1s2" method="post"><input type="hidden" name="csrf_token" value="abc">
     <input type="checkbox" name="_shib_idp_consentIds" value="a" checked><input type="checkbox" name="_shib_idp_consentIds" value="b">
     <input type="radio" name="_shib_idp_consentOptions" value="_shib_idp_doNotRememberConsent" checked>

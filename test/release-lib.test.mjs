@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assembleBundle, contentType } from '../scripts/release-lib.mjs';
-import { validateBundle } from '../src/selfupdate.mjs';
+import { validateBundle } from '../server/selfupdate.mjs';
 
 const config = {
   compatibility_date: '2026-12-01', compatibility_flags: ['nodejs_compat'],

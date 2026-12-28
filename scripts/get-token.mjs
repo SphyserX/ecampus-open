@@ -4,7 +4,7 @@
 // Usage : ECAMPUS_URL=https://ecampus.paris-saclay.fr node scripts/get-token.mjs [--show]
 import { randomBytes, createHash } from 'node:crypto';
 import { readHidden } from './prompt.mjs';
-import { extractToken } from '../src/token.mjs';
+import { extractToken } from '../server/token.mjs';
 
 const base = (process.env.ECAMPUS_URL || 'https://ecampus.paris-saclay.fr').replace(/\/$/, '');
 const passport = randomBytes(8).toString('hex');

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { freshRuntime } from './helpers.mjs';
 
 const rt = freshRuntime();
-const { db } = rt;
-const { getMeta } = await import('../src/db.mjs');
-const n = await import('../src/notify.mjs');
+const { sql: db } = rt;
+const { getMeta } = await import('../server/db.mjs');
+const n = await import('../server/notify.mjs');
 
 const H = 3600, D = 86400;
 const sent = [];
@@ -216,8 +216,8 @@ test('abonnement : hôte interne ou adresse illisible refusés', () => {
 });
 
 test('planificateur : entre deux synchros, chaque passage envoie les rappels et pose le sceau', async () => {
-  const { tick } = await import('../src/sync.mjs');
-  const { setMeta } = await import('../src/db.mjs');
+  const { tick } = await import('../server/sync.mjs');
+  const { setMeta } = await import('../server/db.mjs');
   reset('premier-mot-de-passe');
   rt.env.UPDATE_CHECK = 'off'; rt.env.BROADCAST_CHECK = 'off';
   n.setPrefs({ assign: ['1h'] });
@@ -234,8 +234,8 @@ test('planificateur : entre deux synchros, chaque passage envoie les rappels et 
 });
 
 test('planificateur : avant la première synchro, rien n’est noté comme déjà connu (pas d’alerte par devoir existant ensuite)', async () => {
-  const { tick } = await import('../src/sync.mjs');
-  const { setMeta } = await import('../src/db.mjs');
+  const { tick } = await import('../server/sync.mjs');
+  const { setMeta } = await import('../server/db.mjs');
   reset('premier-mot-de-passe');
   db.exec("DELETE FROM meta WHERE key IN ('notif_baseline', 'notif_baseline_ann', 'sync_finished', 'sync_state')");
   n.addSubscription({ endpoint: 'https://push.example/1', keys });
@@ -247,8 +247,8 @@ test('planificateur : avant la première synchro, rien n’est noté comme déj�
 });
 
 test('planificateur : token expiré, la synchro échoue mais les rappels partent', async () => {
-  const { tick } = await import('../src/sync.mjs');
-  const { setMeta } = await import('../src/db.mjs');
+  const { tick } = await import('../server/sync.mjs');
+  const { setMeta } = await import('../server/db.mjs');
   reset('premier-mot-de-passe');
   const messages = [];
   n.setTransport(async (sub, payload) => { messages.push(JSON.parse(payload).title); });

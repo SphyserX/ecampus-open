@@ -6,7 +6,7 @@ import { upcomingExams, internalHostError } from './ical.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
 import { generateVapid, sendPush } from './webpush.mjs';
 
-const db = () => rt.db;
+const db = () => rt.sql;
 
 // Clés VAPID : générées une fois, gardées en base.
 export async function getVapid() {

@@ -9,10 +9,10 @@ const mock = await startMock({ courses: 1, assignmentsPerCourse: 3 });
 after(() => mock.close());
 const PASS = 'un-mot-de-passe-test';
 const rt = freshRuntime({ ECAMPUS_URL: mock.url, SCODOC_URL: `${mock.url}/scodoc`, APP_PASSWORD: PASS, MAX_UPLOAD_MB: '1' });
-const { createApp } = await import('../src/app.mjs');
-const { getMeta, setMeta } = await import('../src/db.mjs');
-const { saveCredentials } = await import('../src/scodoc.mjs');
-const sync = await import('../src/sync.mjs');
+const { createApp } = await import('../server/app.mjs');
+const { getMeta, setMeta } = await import('../server/db.mjs');
+const { saveCredentials } = await import('../server/scodoc.mjs');
+const sync = await import('../server/sync.mjs');
 const app = createApp();
 
 const send = (method, body, headers = {}) => ({ method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
@@ -20,7 +20,7 @@ const login = await app.request('/api/auth/login', send('POST', { password: PASS
 const cookie = login.headers.getSetCookie().map((s) => s.split(';')[0]).join('; ');
 const req = (path, init = {}) => app.request(path, { ...init, headers: { cookie, ...(init.headers ?? {}) } });
 const fails = (key) => JSON.parse(getMeta(key) || 'null')?.n ?? 0;
-beforeEach(() => rt.db.exec("DELETE FROM meta WHERE key LIKE '%_fail%'"));
+beforeEach(() => rt.sql.exec("DELETE FROM meta WHERE key LIKE '%_fail%'"));
 
 // Corps envoyé par morceaux, sans content-length ; « read » compte les octets réellement demandés.
 function chunked(total) {
@@ -153,7 +153,7 @@ const ROUTES = [
 
 test('essais simultanés : cinq au plus atteignent le serveur de connexion', async () => {
   for (const [key, label, go] of ROUTES) {
-    rt.db.exec("DELETE FROM meta WHERE key LIKE '%_fail%'");
+    rt.sql.exec("DELETE FROM meta WHERE key LIKE '%_fail%'");
     const statuses = (await Promise.all(Array.from({ length: 30 }, go))).map((r) => r.status);
     assert.deepEqual([statuses.filter((s) => s === 400).length, statuses.filter((s) => s === 429).length], [5, 25], label);
     assert.equal(fails(key), 5, label);

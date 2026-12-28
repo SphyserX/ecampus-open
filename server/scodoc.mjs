@@ -44,7 +44,7 @@ export function clearCredentials() {
 // Désactive les notes : efface le bulletin enregistré (les identifiants restent s'ils servent encore au renouvellement du token).
 export function disableNotes() {
   setMeta('notes_on', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', ''); setMeta('scodoc_blocked', '');
-  rt.db.exec('DELETE FROM scodoc');
+  rt.sql.exec('DELETE FROM scodoc');
   session = null;
 }
 
@@ -151,7 +151,7 @@ export async function syncScodoc(now = Math.floor(Date.now() / 1000)) {
     const sems = await query('semestresEtudiant');
     const list = Array.isArray(sems) ? sems : [];
     setMeta('scodoc_blocked', '');
-    const put = rt.db.prepare('INSERT INTO scodoc(semestre,json,synced_at) VALUES(?,?,?) ON CONFLICT(semestre) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at');
+    const put = rt.sql.prepare('INSERT INTO scodoc(semestre,json,synced_at) VALUES(?,?,?) ON CONFLICT(semestre) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at');
     let n = 0;
     for (const s of list) {
       const id = String(s.formsemestre_id ?? '');
@@ -222,14 +222,14 @@ export function normalizeReleve(r) {
 
 // Dernier semestre connu, le plus récent d'abord.
 export function latestBulletin() {
-  const rows = rt.db.prepare('SELECT semestre, json, synced_at FROM scodoc').all();
+  const rows = rt.sql.prepare('SELECT semestre, json, synced_at FROM scodoc').all();
   if (!rows.length) return null;
   const parsed = rows.map((r) => ({ ...JSON.parse(r.json), synced: r.synced_at, id: r.semestre }));
   parsed.sort((a, b) => String(b.semestre?.date_debut ?? b.id).localeCompare(String(a.semestre?.date_debut ?? a.id)) || Number(b.id) - Number(a.id));
   const last = parsed[0];
   const b = normalizeReleve(last.releve);
   // Titres ScoDoc abrégés (« Ini. Rés. ») : on prend le nom du cours eCampus de même code, renommage compris.
-  const courses = rt.db.prepare('SELECT id, fullname FROM courses').all();
+  const courses = rt.sql.prepare('SELECT id, fullname FROM courses').all();
   for (const m of b?.modules ?? []) {
     const c = courses.find((x) => x.fullname.endsWith(`(${m.raw})`));
     if (c) m.titre = courseLabel(c.id, c.fullname);

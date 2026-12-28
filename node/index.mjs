@@ -4,10 +4,10 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { readFileSync, existsSync, mkdirSync, readdirSync, chmodSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initRuntime } from '../src/runtime.mjs';
-import { ensureSchema } from '../src/db.mjs';
-import { createApp } from '../src/app.mjs';
-import { stepSync, tick } from '../src/sync.mjs';
+import { initRuntime } from '../server/runtime.mjs';
+import { ensureSchema } from '../server/db.mjs';
+import { createApp } from '../server/app.mjs';
+import { stepSync, tick } from '../server/sync.mjs';
 import { openDb } from './db.mjs';
 import { fetchWithCa } from './tls.mjs';
 import { lookup } from 'node:dns/promises';
@@ -32,15 +32,15 @@ const dataDir = env.DATA_DIR || join(ROOT, 'data');
 process.umask(0o077);
 mkdirSync(dataDir, { recursive: true });
 for (const f of ['ecampus.db', 'ecampus.db-wal', 'ecampus.db-shm']) try { chmodSync(join(dataDir, f), 0o600); } catch { /* absent, ou Windows */ }
-const db = openDb(join(dataDir, 'ecampus.db'));
-ensureSchema(db);
+const sql = openDb(join(dataDir, 'ecampus.db'));
+ensureSchema(sql);
 
 // Certificats intermédiaires fournis dans certs/ : utilisés pour l'emploi du temps et ScoDoc seulement.
 const certDir = join(ROOT, 'certs');
 const pems = existsSync(certDir) ? readdirSync(certDir).filter((f) => f.endsWith('.pem')).map((f) => readFileSync(join(certDir, f), 'utf8')) : [];
 
 initRuntime({
-  env, db,
+  env, sql,
   kick: () => { stepSync().catch((e) => console.warn(`synchro : ${e.message}`)); },
   fetchExtra: pems.length ? fetchWithCa(pems) : null,
   resolveHost: async (host) => (await lookup(host, { all: true })).map((a) => a.address),

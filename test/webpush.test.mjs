@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createECDH, createPublicKey, createVerify, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { encryptPayload, generateVapid, sendPush, b64u, unb64u } from '../src/webpush.mjs';
+import { encryptPayload, generateVapid, sendPush, b64u, unb64u } from '../server/webpush.mjs';
 
 // Déchiffrement par http_ece (bibliothèque indépendante, celle de web-push) : le chiffrement maison doit être lisible.
 const ece = createRequire(import.meta.url)('http_ece');

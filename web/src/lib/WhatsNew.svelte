@@ -2,7 +2,7 @@
   import Sheet from './Sheet.svelte';
   import NotesView from './NotesView.svelte';
   import { app, ui } from './store.svelte.js';
-  import { notesFor } from '../../../src/changelog.mjs';
+  import { notesFor } from '../../../server/changelog.mjs';
   import changelog from '../../../CHANGELOG.md?raw';
 
   // Après une mise à jour, les notes de la version installée s'affichent une fois. Sans version déjà vue (première

@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshRuntime } from './helpers.mjs';
 
-const { db } = freshRuntime();
-const { createApp } = await import('../src/app.mjs');
+const { sql: db } = freshRuntime();
+const { createApp } = await import('../server/app.mjs');
 
 const now = Math.floor(Date.now() / 1000);
 db.prepare("INSERT INTO courses(id,fullname,groups_json) VALUES(1,'2026_Réseaux_(RT1R03)','[\"B1\"]')").run();

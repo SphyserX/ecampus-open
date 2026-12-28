@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupTokens, isMine } from '../src/groups.mjs';
+import { groupTokens, isMine } from '../server/groups.mjs';
 
 const mine = new Set(['B1']);
 test('jetons de groupe dans les intitulés réels', () => {

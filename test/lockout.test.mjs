@@ -6,7 +6,7 @@ import { freshRuntime } from './helpers.mjs';
 const rt = freshRuntime({ APP_PASSWORD: 'un-mot-de-passe-test' });
 // Adresse du client donnée par l'en-tête x-ip (dans l'appli : cf-connecting-ip sur Workers, la socket sous Node).
 rt.clientIp = (c) => c.req.header('x-ip') || null;
-const { createApp } = await import('../src/app.mjs');
+const { createApp } = await import('../server/app.mjs');
 const app = createApp();
 
 const GOOD = 'un-mot-de-passe-test';
@@ -15,7 +15,7 @@ const login = (password, { ip = '203.0.113.1', cookie } = {}) => app.request('/a
   method: 'POST', headers: { 'content-type': 'application/json', 'x-ip': ip, ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ password }),
 });
 const fail = async (n, ip) => { for (let i = 0; i < n; i++) assert.equal((await login('faux' + i, { ip })).status, 401); };
-beforeEach(() => rt.db.exec("DELETE FROM meta WHERE key LIKE 'login_fail%'"));
+beforeEach(() => rt.sql.exec("DELETE FROM meta WHERE key LIKE 'login_fail%'"));
 
 async function trustedDevice() {
   const r = await login(GOOD, { ip: '198.51.100.7' });
@@ -85,7 +85,7 @@ test('une session déjà ouverte reçoit le cookie d’appareil, et la déconnex
 });
 
 test('essai rendu : ni compté, ni prolongé ; les refus déjà anciens expirent à leur date', async () => {
-  const { recordFailure, releaseFailure, lockedFor } = await import('../src/auth.mjs');
+  const { recordFailure, releaseFailure, lockedFor } = await import('../server/auth.mjs');
   const t = 1_800_000_000;
   for (let i = 0; i < 4; i++) recordFailure(t, 'essai');
   recordFailure(t + 500, 'essai'); releaseFailure('essai'); // panne du réseau, pas un refus

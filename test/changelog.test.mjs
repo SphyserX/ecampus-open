@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { notesFor, parseNotes } from '../src/changelog.mjs';
+import { notesFor, parseNotes } from '../server/changelog.mjs';
 
 const MD = `# Journal des versions
 

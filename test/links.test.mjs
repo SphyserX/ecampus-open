@@ -4,19 +4,19 @@ import assert from 'node:assert/strict';
 import { freshRuntime } from './helpers.mjs';
 
 const rt = freshRuntime({});
-const { createApp } = await import('../src/app.mjs');
+const { createApp } = await import('../server/app.mjs');
 const app = createApp();
 const get = async (p) => { const r = await app.request(p); assert.equal(r.status, 200); return r.json(); };
 
 const BAD = ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'vbscript:x', 'intent://x#Intent;end', '//evil.example/x', 'pas une adresse'];
 const GOOD = 'https://moodle.test/mod/page/view.php?id=1';
 
-rt.db.prepare('INSERT INTO courses(id, fullname) VALUES(101, ?)').run('Cours (RT1R01)');
+rt.sql.prepare('INSERT INTO courses(id, fullname) VALUES(101, ?)').run('Cours (RT1R01)');
 const modules = [...BAD, GOOD].map((u, i) => ({ id: 8000 + i, name: `m${i}`, modname: i % 2 ? 'url' : 'page', url: u, href: i % 2 ? u : null, desc: '', files: [] }));
-rt.db.prepare('INSERT INTO course_contents(course_id, json, synced_at) VALUES(101, ?, 0)').run(JSON.stringify([{ id: 1, name: 'S', summary: '', modules }]));
-const ins = rt.db.prepare('INSERT INTO calendar_events(id, name, timestart, course_id, kind, module, url) VALUES(?,?,?,101,?,?,?)');
+rt.sql.prepare('INSERT INTO course_contents(course_id, json, synced_at) VALUES(101, ?, 0)').run(JSON.stringify([{ id: 1, name: 'S', summary: '', modules }]));
+const ins = rt.sql.prepare('INSERT INTO calendar_events(id, name, timestart, course_id, kind, module, url) VALUES(?,?,?,101,?,?,?)');
 [...BAD, GOOD].forEach((u, i) => ins.run(700 + i, `e${i}`, 2000000000 + i, 'course', 'page', u));
-const insN = rt.db.prepare('INSERT INTO notifications(id, subject, url, created) VALUES(?,?,?,0)');
+const insN = rt.sql.prepare('INSERT INTO notifications(id, subject, url, created) VALUES(?,?,?,0)');
 [...BAD, GOOD].forEach((u, i) => insN.run(1 + i, `n${i}`, u));
 
 const urls = (list, ...keys) => list.flatMap((x) => keys.map((k) => x[k])).filter((u) => u != null);

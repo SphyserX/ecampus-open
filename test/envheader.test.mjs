@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncEnv, forward } from '../src/envheader.mjs';
+import { syncEnv, forward } from '../server/envheader.mjs';
 
 test('mise à jour en place : valeurs changées, clés supprimées, références conservées', () => {
   const env = { APP_PASSWORD: 'ancien', ICAL_URL: 'https://a.test/x.ics', ECAMPUS_URL: 'https://e.test' };
