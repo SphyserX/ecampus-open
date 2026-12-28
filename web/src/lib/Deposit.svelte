@@ -4,7 +4,7 @@
   import FileIcon from './FileIcon.svelte';
   import { bytes } from './format.js';
 
-  let { d, onsaved } = $props();
+  let { d, onsaved, bar = $bindable(false) } = $props();
 
   let removed = $state({});
   let added = $state([]);
@@ -24,6 +24,7 @@
   const gone = $derived(current.filter((f) => removed[f.name]));
   const final = $derived([...kept.map((f) => f.name), ...added.map((f) => f.name)]);
   const changed = $derived(added.length > 0 || gone.length > 0);
+  $effect(() => { bar = changed && !problems.length; });
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
   // « Type : .tgz · 20 fichiers max · 100 Mo chacun »
   const limits = $derived.by(() => {

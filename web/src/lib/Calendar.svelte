@@ -5,7 +5,7 @@
   import { app, ui } from './store.svelte.js';
   import { link } from './nav.svelte.js';
   import { ecampusLink } from './ecampus.js';
-  import { dayLabel, dayKeyOf, time, courseColor, monthLabel } from './format.js';
+  import { dayLabel, dayKeyOf, time, monthLabel } from './format.js';
 
   let events = $state(null);
   let error = $state('');
@@ -56,7 +56,8 @@
   $effect(() => { if (ui.calDay) { ref = ui.calDay; picked = ui.calDay; ui.calDay = null; } });
   const offWeek = $derived(expanded ? ref.slice(0, 7) !== today.slice(0, 7) : monday(ref) !== monday(today));
   const isExam = (e) => e.kind === 'edt' && (e.type === 'DS' || e.type === 'Soutenance');
-  const colorOf = (e) => (e.overdue ? 'var(--late)' : isExam(e) ? 'var(--exam)' : e.kind === 'edt' ? hue(e.code) : courseColor(e.courseId ?? 0));
+  // Une seule couleur par sens : retard, épreuve, devoir ; les cours restent neutres.
+  const colorOf = (e) => (e.overdue ? 'var(--late)' : isExam(e) ? 'var(--tx)' : e.kind === 'edt' ? 'var(--mu2)' : 'var(--ac)');
 
   const limit = $derived(dayKeyOf(app.now + horizon * 86400));
   // Journée de cours terminée : la liste commence demain.
@@ -68,7 +69,6 @@
   const upcoming = $derived(picked ? allUpcoming : allUpcoming.filter(([k]) => k < limit));
   const hidden = $derived(picked ? 0 : allUpcoming.length - upcoming.length);
   const overdue = $derived(picked ? [] : (events ?? []).filter((e) => e.overdue && e.kind !== 'edt' && dayKeyOf(e.start) < today));
-  const hue = (code) => courseColor([...(code ?? 'x')].reduce((n, c) => n + c.charCodeAt(0), 0));
   const target = (e) => (e.assignmentId ? { href: `#/a/${e.assignmentId}`, newTab: false } : ecampusLink(e.url));
   const KIND = { due: 'À rendre', open: 'Ouverture', close: 'Fermeture', course: 'Cours', user: 'Perso', site: 'Site' };
   const inMonth = (k) => k.slice(0, 7) === ref.slice(0, 7);
@@ -100,28 +100,28 @@
 
   {#if overdue.length}
     <h2 class="grp late plain">En retard <span class="n">{overdue.length}</span></h2>
-    {#each overdue as e (e.id)}
-      <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener"><i class="dot" style="--c:var(--late)"></i><div class="grow"><b>{e.name}</b><p>{e.course} · {dayLabel(e.start, app.now)} {time(e.start)}</p></div><StateChip state={e.state} /></a>
-    {/each}
+    <div class="group">{#each overdue as e (e.id)}
+      <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener"><div class="grow"><b>{e.name}</b><p>{e.course} · {dayLabel(e.start, app.now)} {time(e.start)}</p></div><StateChip state={e.state} /></a>
+    {/each}</div>
   {/if}
 
   {#each upcoming as [k, list] (k)}
     <h2 class="grp plain">{dayLabel(list[0].start, app.now)} <span class="n">{list.length}</span></h2>
-    {#each list as e (e.id)}
+    <div class="group">{#each list as e (e.id)}
       {#if e.kind === 'edt'}
         <div class="evrow edt" class:exam={isExam(e)}>
           <span class="slot">{time(e.start)}<small>{time(e.end)}</small></span>
-          <div class="grow" style="--c:{colorOf(e)}"><b><i class="dot"></i>{e.name}</b><p>{[isExam(e) ? '' : e.type, e.location].filter(Boolean).join(' · ')}</p>{#if e.teacher}<p>{e.teacher}</p>{/if}</div>
+          <div class="grow"><b>{e.name}</b><p>{[isExam(e) ? '' : e.type, e.location].filter(Boolean).join(' · ')}</p>{#if e.teacher}<p>{e.teacher}</p>{/if}</div>
           {#if isExam(e)}<span class="chipx sm exam">{e.type}</span>{/if}
         </div>
       {:else}
         <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener">
           <span class="slot">{time(e.start)}</span>
-          <div class="grow" style="--c:{colorOf(e)}"><b><i class="dot"></i>{e.name}</b><p>{e.course} · {KIND[e.kind] ?? e.kind}</p></div>
+          <div class="grow"><b>{e.name}</b><p>{e.course} · {KIND[e.kind] ?? e.kind}</p></div>
           {#if e.assignmentId}<StateChip state={e.state} />{/if}
         </a>
       {/if}
-    {/each}
+    {/each}</div>
   {/each}
   {#if hidden > 0}<p class="more"><button class="btn block" onclick={() => (horizon += 14)}>Afficher 14 jours de plus</button></p>{/if}
   {#if events && !upcoming.length && !overdue.length}<div class="empty"><Icon name="cal" /><b>{picked ? 'Rien ce jour-là' : 'Rien à venir'}</b></div>{/if}

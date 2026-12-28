@@ -7,7 +7,7 @@
   import { ui } from './store.svelte.js';
 
   let { open = false, onclose } = $props();
-  const MODES = [['dark', 'Sombre'], ['light', 'Clair'], ['auto', 'Auto']];
+  const MODES = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']];
   const build = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(__BUILD__)).replace(':', 'h');
 
   // Réglages des rappels : fréquence pour les devoirs et pour les DS, nouveaux devoirs, annonces.
@@ -26,6 +26,7 @@
   const toggle = (key, tok) => save({ [key]: prefs[key].includes(tok) ? prefs[key].filter((x) => x !== tok) : [...prefs[key], tok] });
   const chip = (t) => t.replace(/d$/, ' j').replace(/h$/, ' h').replace(/m$/, ' min');
 
+  const refused = $derived(/token/i.test(app.data?.sync?.error ?? ''));
   const last = $derived.by(() => {
     const s = app.data?.sync;
     if (!s) return '';
@@ -37,78 +38,100 @@
   });
 </script>
 
-<Sheet {open} {onclose} title="Réglages">
-  <div class="setrow">
-    <span class="lb">Thème</span>
-    <div class="seg" role="group" aria-label="Thème">
-      {#each MODES as [k, label]}<button aria-pressed={theme.pref === k} onclick={() => setTheme(k)}>{label}</button>{/each}
+<Sheet {open} {onclose} title="Réglages" wide>
+  <h3 class="setlabel">Rappels</h3>
+  <div class="group set">
+    <div class="setrow">
+      <span class="lb">Notifications<span class="hint" class:on={push.subscribed}>{push.supported ? (push.subscribed ? 'Activées sur cet appareil' : push.denied ? 'Bloquées : à autoriser dans les réglages Android' : 'Désactivées : touche pour activer') : push.reason}</span></span>
+      <button class="switch" role="switch" aria-checked={push.subscribed} aria-label="Notifications" disabled={!push.supported || push.busy} onclick={togglePush}></button>
+    </div>
+    {#if push.message}<p class="banner info flush" role="status">{push.message}</p>{/if}
+    {#if prefs}
+      <div class="setgroup">
+        <span class="lb">Rappels des devoirs<span class="hint">Avant l'échéance, tant que le devoir n'est pas rendu</span></span>
+        <div class="chips" role="group" aria-label="Rappels des devoirs">
+          {#each prefs.presets.assign as t}<button aria-pressed={prefs.assign.includes(t)} onclick={() => toggle('assign', t)}>{chip(t)}</button>{/each}
+        </div>
+      </div>
+      <div class="setgroup">
+        <span class="lb">Rappels des DS et soutenances<span class="hint">Avant le début de l'épreuve</span></span>
+        <div class="chips" role="group" aria-label="Rappels des DS et soutenances">
+          {#each prefs.presets.exam as t}<button aria-pressed={prefs.exam.includes(t)} onclick={() => toggle('exam', t)}>{chip(t)}</button>{/each}
+        </div>
+      </div>
+      <div class="setrow">
+        <span class="lb">Nouveaux devoirs</span>
+        <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs" onclick={() => save({ news: !prefs.news })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Annonces des professeurs</span>
+        <button class="switch" role="switch" aria-checked={prefs.ann} aria-label="Annonces des professeurs" onclick={() => save({ ann: !prefs.ann })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Messages de l'appli<span class="hint">Nouveautés et questions de l'auteur du projet</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.msg} aria-label="Messages de l'appli" onclick={() => save({ msg: !prefs.msg })}></button>
+      </div>
+    {/if}
+  </div>
+
+  <h3 class="setlabel">Synchronisation</h3>
+  <div class="group set">
+    <div class="setrow">
+      <span class="lb">Synchronisation<span class="hint">{last}</span></span>
+      <button class="tbtn" disabled={app.data?.sync.running} onclick={startSync}>Actualiser</button>
     </div>
   </div>
-  <div class="setrow">
-    <span class="lb">Notifications<span class="hint" class:on={push.subscribed}>{push.supported ? (push.subscribed ? 'Activées sur cet appareil' : push.denied ? 'Bloquées : à autoriser dans les réglages Android' : 'Désactivées : touche pour activer') : push.reason}</span></span>
-    <button class="switch" role="switch" aria-checked={push.subscribed} aria-label="Notifications" disabled={!push.supported || push.busy} onclick={togglePush}></button>
+
+  <h3 class="setlabel">Compte</h3>
+  <div class="group set">
+    <div class="setrow">
+      <span class="lb">Token eCampus<span class="hint" class:on={app.data?.setup?.tokenSet && !refused} class:bad={refused}>{app.data?.setup?.tokenSet ? (refused ? 'Expiré ou refusé' : 'Enregistré sur le serveur') : 'Pas encore saisi'}</span></span>
+      <button class="tbtn" onclick={() => { onclose?.(); ui.token = true; }}>{app.data?.setup?.tokenSet ? 'Remplacer' : 'Saisir'}</button>
+    </div>
+    <div class="setrow">
+      <span class="lb">Renouvellement du token<span class="hint" class:on={app.data?.setup?.renew?.on}>{app.data?.setup?.renew?.on ? (app.data.setup.renew.error ? `Actif · dernier échec : ${app.data.setup.renew.error}` : 'Actif · identifiants gardés chiffrés') : app.data?.setup?.renew?.error ? `Désactivé : ${app.data.setup.renew.error}` : 'Désactivé (facultatif)'}</span></span>
+      <button class="tbtn" onclick={() => { onclose?.(); ui.renew = true; }}>{app.data?.setup?.renew?.on ? 'Gérer' : 'Activer'}</button>
+    </div>
+    <div class="setrow">
+      <span class="lb">Emploi du temps<span class="hint" class:on={app.data?.setup?.ical && !app.data?.setup?.icalError} class:bad={!!app.data?.setup?.icalError}>{app.data?.setup?.icalError ? `Erreur : ${app.data.setup.icalError}` : app.data?.setup?.ical ? `Lien enregistré · ${app.data.setup.icalEvents} séances` : 'Pas de lien : agenda sans cours'}</span></span>
+      <button class="tbtn" onclick={() => { onclose?.(); ui.ical = true; }}>{app.data?.setup?.ical ? 'Modifier' : 'Ajouter'}</button>
+    </div>
+    <div class="setrow">
+      <span class="lb">Notes<span class="hint" class:on={app.data?.setup?.scodoc}>{app.data?.setup?.scodoc ? 'Bulletin activé' : 'Désactivées (facultatif)'}</span></span>
+      <button class="tbtn" onclick={() => { onclose?.(); ui.notes = true; }}>{app.data?.setup?.scodoc ? 'Gérer' : 'Activer'}</button>
+    </div>
   </div>
-  {#if push.message}<p class="banner info flush" role="status">{push.message}</p>{/if}
-  {#if prefs}
-    <div class="setgroup">
-      <span class="lb">Rappels des devoirs<span class="hint">Avant l'échéance, tant que le devoir n'est pas rendu</span></span>
-      <div class="chips" role="group" aria-label="Rappels des devoirs">
-        {#each prefs.presets.assign as t}<button aria-pressed={prefs.assign.includes(t)} onclick={() => toggle('assign', t)}>{chip(t)}</button>{/each}
+
+  <h3 class="setlabel">Affichage</h3>
+  <div class="group set">
+    <div class="setrow">
+      <span class="lb">Thème</span>
+      <div class="seg" role="group" aria-label="Thème" style="--n:{MODES.length}; --i:{Math.max(0, MODES.findIndex(([k]) => k === theme.pref))}">
+        {#each MODES as [k, label]}<button aria-pressed={theme.pref === k} onclick={() => setTheme(k)}>{label}</button>{/each}
       </div>
     </div>
-    <div class="setgroup">
-      <span class="lb">Rappels des DS et soutenances<span class="hint">Avant le début de l'épreuve</span></span>
-      <div class="chips" role="group" aria-label="Rappels des DS et soutenances">
-        {#each prefs.presets.exam as t}<button aria-pressed={prefs.exam.includes(t)} onclick={() => toggle('exam', t)}>{chip(t)}</button>{/each}
+  </div>
+
+  <h3 class="setlabel">Appli</h3>
+  <div class="group set">
+    {#if app.data?.selfUpdate?.available}
+      <div class="setrow">
+        <span class="lb">Mise à jour en un clic<span class="hint" class:on={app.data.selfUpdate.configured}>{app.data.selfUpdate.configured ? `Activée · Worker ${app.data.selfUpdate.script}` : 'Désactivée : token Cloudflare à donner une fois'}</span></span>
+        <button class="tbtn" onclick={() => { onclose?.(); ui.selfupdate = true; }}>{app.data.selfUpdate.configured ? 'Gérer' : 'Activer'}</button>
       </div>
-    </div>
+    {/if}
     <div class="setrow">
-      <span class="lb">Nouveaux devoirs</span>
-      <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs" onclick={() => save({ news: !prefs.news })}></button>
+      <span class="lb">Notes de version<span class="hint">Nouveautés de la version installée</span></span>
+      <button class="tbtn" onclick={() => { onclose?.(); ui.whatsnew = true; }}>Voir</button>
     </div>
-    <div class="setrow">
-      <span class="lb">Annonces des professeurs</span>
-      <button class="switch" role="switch" aria-checked={prefs.ann} aria-label="Annonces des professeurs" onclick={() => save({ ann: !prefs.ann })}></button>
-    </div>
-    <div class="setrow">
-      <span class="lb">Messages de l'appli<span class="hint">Nouveautés et questions de l'auteur du projet</span></span>
-      <button class="switch" role="switch" aria-checked={prefs.msg} aria-label="Messages de l'appli" onclick={() => save({ msg: !prefs.msg })}></button>
-    </div>
-  {/if}
-  <div class="setrow">
-    <span class="lb">Synchronisation<span class="hint">{last}</span></span>
-    <button class="btn" disabled={app.data?.sync.running} onclick={startSync}>Actualiser</button>
   </div>
-  <div class="setrow">
-    <span class="lb">Token eCampus<span class="hint" class:on={app.data?.setup?.tokenSet}>{app.data?.setup?.tokenSet ? (/token/i.test(app.data?.sync?.error ?? '') ? 'Expiré ou refusé' : 'Enregistré sur le serveur') : 'Pas encore saisi'}</span></span>
-    <button class="btn" onclick={() => { onclose?.(); ui.token = true; }}>{app.data?.setup?.tokenSet ? 'Remplacer' : 'Saisir'}</button>
-  </div>
-  <div class="setrow">
-    <span class="lb">Renouvellement du token<span class="hint" class:on={app.data?.setup?.renew?.on}>{app.data?.setup?.renew?.on ? (app.data.setup.renew.error ? `Actif · dernier échec : ${app.data.setup.renew.error}` : 'Actif · identifiants gardés chiffrés') : app.data?.setup?.renew?.error ? `Désactivé : ${app.data.setup.renew.error}` : 'Désactivé (facultatif)'}</span></span>
-    <button class="btn" onclick={() => { onclose?.(); ui.renew = true; }}>{app.data?.setup?.renew?.on ? 'Gérer' : 'Activer'}</button>
-  </div>
-  <div class="setrow">
-    <span class="lb">Emploi du temps<span class="hint" class:on={app.data?.setup?.ical && !app.data?.setup?.icalError}>{app.data?.setup?.icalError ? `Erreur : ${app.data.setup.icalError}` : app.data?.setup?.ical ? `Lien enregistré · ${app.data.setup.icalEvents} séances` : 'Pas de lien : agenda sans cours'}</span></span>
-    <button class="btn" onclick={() => { onclose?.(); ui.ical = true; }}>{app.data?.setup?.ical ? 'Modifier' : 'Ajouter'}</button>
-  </div>
-  <div class="setrow">
-    <span class="lb">Notes<span class="hint" class:on={app.data?.setup?.scodoc}>{app.data?.setup?.scodoc ? 'Bulletin activé' : 'Désactivées (facultatif)'}</span></span>
-    <button class="btn" onclick={() => { onclose?.(); ui.notes = true; }}>{app.data?.setup?.scodoc ? 'Gérer' : 'Activer'}</button>
-  </div>
-  {#if app.data?.selfUpdate?.available}
-    <div class="setrow">
-      <span class="lb">Mise à jour en un clic<span class="hint" class:on={app.data.selfUpdate.configured}>{app.data.selfUpdate.configured ? `Activée · Worker ${app.data.selfUpdate.script}` : 'Désactivée : token Cloudflare à donner une fois'}</span></span>
-      <button class="btn" onclick={() => { onclose?.(); ui.selfupdate = true; }}>{app.data.selfUpdate.configured ? 'Gérer' : 'Activer'}</button>
-    </div>
-  {/if}
-  <div class="setrow">
-    <span class="lb">Notes de version<span class="hint">Nouveautés de la version installée</span></span>
-    <button class="btn" onclick={() => { onclose?.(); ui.whatsnew = true; }}>Voir</button>
-  </div>
+
   {#if auth.required}
-    <div class="setrow">
-      <span class="lb">Session<span class="hint">Efface aussi les copies locales</span></span>
-      <button class="btn" onclick={logout}>Se déconnecter</button>
+    <div class="group set out">
+      <div class="setrow">
+        <span class="lb">Session<span class="hint">Efface aussi les copies locales</span></span>
+        <button class="tbtn danger" onclick={logout}>Se déconnecter</button>
+      </div>
     </div>
   {/if}
   <p class="version">{app.data?.version ? `Version ${app.data.version} · construite` : 'Construite'} le {build}{app.data?.update ? ` · la ${app.data.update.latest} est disponible` : ''}</p>

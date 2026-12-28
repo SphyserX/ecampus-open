@@ -20,8 +20,8 @@ const depth = (h) => (/^#\/(a|courses)\/\d+/.test(h) ? 1 : 0);
 
 function transition(next, update) {
   const dir = depth(next) > depth(route.hash) ? 'forward' : depth(next) < depth(route.hash) ? 'back' : 'tab';
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!document.startViewTransition || reduce || (dir === 'tab' && flags.pager)) return update();
+  // Mouvement réduit : la transition reste, en simple fondu (voir style.css).
+  if (!document.startViewTransition || (dir === 'tab' && flags.pager)) return update();
   document.documentElement.dataset.dir = dir;
   const t = document.startViewTransition(async () => { update(); await tick(); });
   t.finished.finally(() => delete document.documentElement.dataset.dir);
@@ -41,11 +41,14 @@ export function back(fallback = '#/') {
   else go(fallback, { replace: true });
 }
 
+// popstate arrive avant hashchange : la route ne change que dans la transition, sinon l'image de départ serait déjà la nouvelle page.
+let popping = null;
 addEventListener('popstate', () => {
   const next = location.hash || '#/';
-  transition(next, () => { route.hash = next; });
+  popping = next;
+  transition(next, () => { route.hash = next; popping = null; });
 });
-addEventListener('hashchange', () => { if ((location.hash || '#/') !== route.hash) route.hash = location.hash || '#/'; });
+addEventListener('hashchange', () => { const h = location.hash || '#/'; if (h !== route.hash && h !== popping) route.hash = h; });
 
 // Action pour les liens internes : un clic passe par go() au lieu d'ajouter une entrée d'historique brute.
 export function link(node) {

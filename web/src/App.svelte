@@ -57,7 +57,7 @@
     <div class="brand">eCampus</div>
     {#each NAV as n}
       <button class="nav" aria-current={view === n.key ? 'page' : undefined} onclick={() => go(n.href, { replace: true })}>
-        <Icon name={n.icon} /><span>{n.label}</span>{#if n.key === 'todo' && late}<b>{late}</b>{/if}
+        <Icon name={view === n.key ? `${n.icon}-f` : n.icon} /><span>{n.label}</span>{#if n.key === 'todo' && late}<b>{late}</b>{/if}
       </button>
     {/each}
     <div class="spacer"></div>
