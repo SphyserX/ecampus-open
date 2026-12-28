@@ -725,8 +725,9 @@ const CASES = {
     console.log('== Rappels reprogrammés à l\'ouverture après un arrêt forcé, sans réseau');
     tryAdb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS');
     let p = await launch(); await settled(p);
-    for (let i = 0; i < 10 && !alarms(); i++) await sleep(1000);
-    const n0 = alarms();
+    // Les alarmes se posent une à une : on attend que leur nombre ne bouge plus.
+    let n0 = -1;
+    for (let i = 0; i < 20 && (n0 !== alarms() || n0 === 0); i++) { n0 = alarms(); await sleep(2000); }
     p.close();
     adb('shell', 'am', 'force-stop', PKG);
     check(`arrêt forcé : alarmes effacées par Android (${n0} -> ${alarms()})`, n0 > 0 && alarms() === 0, `${n0} -> ${alarms()}`);
