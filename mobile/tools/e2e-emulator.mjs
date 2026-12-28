@@ -1233,6 +1233,7 @@ const CASES = {
     p = await launch(6000, { keepNotice: true });
     check('pas remontré à la réouverture', !(await p.js(noticeOpen)), 'revenu');
     p.close();
+    await CASES.connexion(); // les cas suivants supposent une session ouverte
   },
   // Message de l'auteur : notification appli fermée (une seule), bandeau à l'accueil, masqué pour de bon ; puis nouveautés.
   async messages() {
