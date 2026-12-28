@@ -2,6 +2,21 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.6.0
+
+### Nouveautés
+- **Un seul projet pour le web et Android.** La version web et l'appli Android ont maintenant le même fonctionnement et les mêmes écrans : une correction faite pour l'une profite à l'autre. Tes données, tes réglages et ton installation sont gardés.
+- **Écran des notes** revu : choix du semestre, notes « Nouveau », date du bulletin. Le rouge ne sert plus qu'aux notes sous 10.
+- Titres de section plus lisibles, et barre « À rendre » qui reste en haut quand on descend dans la liste.
+
+### Corrections
+- **Dépôts.** Un devoir rendu en équipe par un camarade n'est plus affiché en retard. Les noms de fichiers sont nettoyés comme le fait eCampus, donc un nom avec une apostrophe ne fait plus croire à un dépôt raté. Le texte déjà rendu en ligne est conservé quand tu déposes un fichier. Les types de fichiers acceptés suivent ceux de Moodle.
+- **Agenda.** Une échéance d'un cours terminé n'est plus marquée en retard. Une coupure passagère de l'emploi du temps est réessayée, et les heures sont justes autour des changements d'heure.
+- Sur ordinateur, la carte du devoir déjà ouvert à droite ne propose plus de l'ouvrir.
+
+### À savoir
+- Installation à la main : le dossier `src/` s'appelle maintenant `server/`, avec le code commun dans `core/` et `ui/`. Les commandes ne changent pas.
+
 ## 1.5.0
 
 ### Nouveautés

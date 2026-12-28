@@ -27,8 +27,8 @@ android {
         applicationId "io.github.sphyserx.ecampus"
         minSdkVersion rootProject.ext.minSdkVersion
         // ecampusVersionCode : seulement pour l'essai de mise à jour sur émulateur (APK « plus récent » sans changer le code).
-        versionCode Integer.parseInt((project.findProperty('ecampusVersionCode') ?: '15').toString())
-        versionName "0.9.0"
+        versionCode Integer.parseInt((project.findProperty('ecampusVersionCode') ?: '16').toString())
+        versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

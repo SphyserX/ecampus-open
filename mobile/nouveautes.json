@@ -1,4 +1,8 @@
 {
+  "1.0.0": [
+    "L'appli Android et la version web forment maintenant un seul projet : même fonctionnement, mêmes écrans, et les corrections profitent aux deux.",
+    "Les mises à jour arrivent d'une nouvelle adresse. Tu n'as rien à faire, tes données sont gardées."
+  ],
   "0.9.0": [
     "En cas de panne connue ou d'information importante, un message s'affiche à l'accueil, avec une notification que tu peux couper dans les Réglages.",
     "Les nouveautés s'affichent une fois après chaque mise à jour.",
