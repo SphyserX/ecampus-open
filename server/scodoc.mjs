@@ -45,6 +45,7 @@ export function clearCredentials() {
 export function disableNotes() {
   setMeta('notes_on', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', ''); setMeta('scodoc_blocked', '');
   rt.sql.exec('DELETE FROM scodoc');
+  rt.sql.prepare("DELETE FROM meta WHERE key = 'grades_seen'").run();
   session = null;
 }
 

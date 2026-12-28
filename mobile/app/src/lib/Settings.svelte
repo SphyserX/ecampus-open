@@ -1,9 +1,9 @@
 <script>
-  import Sheet from './Sheet.svelte';
+  import Sheet from '../../../../ui/Sheet.svelte';
   import { app, startSync, loadOverview } from './store.svelte.js';
-  import { theme, setTheme } from './theme.svelte.js';
+  import { theme, setTheme } from '../../../../ui/theme.svelte.js';
   import { ui } from './store.svelte.js';
-  import { syncAgo, bytes } from './format.js';
+  import { syncAgo, bytes } from '../../../../ui/format.js';
   import { toast } from './toast.js';
   import { saveDocument, openDocument } from '../../../platform/capacitor.mjs';
   import { notifyState, askNotify, askExact, backgroundHours, setBackgroundHours } from '../../../platform/notify.mjs';

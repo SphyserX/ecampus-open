@@ -6,6 +6,7 @@ const pw = process.env.PLAYWRIGHT_CORE || 'playwright-core';
 const exe = process.env.CHROMIUM;
 const { chromium, devices } = await import(pw.startsWith('/') ? pathToFileURL(pw).href : pw);
 const [out = '.', base = 'http://localhost:8787'] = process.argv.slice(2);
+const MOCK = process.env.MOCK_URL || 'http://127.0.0.1:8788'; // faux eCampus (scripts/mock-moodle.mjs)
 const PASSWORD = process.env.UI_PASSWORD || 'mdp-de-test-local';
 const TOKEN = '0123456789abcdef0123456789abcdef';
 let failed = 0;
@@ -135,7 +136,7 @@ await step('emploi du temps : lien refusé s’il n’est pas un calendrier, web
     await page.click('dialog[open]:not(.closing) button:has-text("Enregistrer")');
     await page.waitForSelector('dialog[open]:not(.closing) .banner.err[role=alert]');
   }
-  await page.fill('dialog[open]:not(.closing) input[inputmode=url]', 'http://127.0.0.1:8788/cal/ical/G1-FICTIF/schedule.ics');
+  await page.fill('dialog[open]:not(.closing) input[inputmode=url]', `${MOCK}/cal/ical/G1-FICTIF/schedule.ics`);
   await page.click('dialog[open]:not(.closing) button:has-text("Enregistrer")');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   await openSettings();

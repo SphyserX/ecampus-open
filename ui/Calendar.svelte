@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
   import StateChip from './StateChip.svelte';
-  import { app, ui } from './store.svelte.js';
+  import { app, ui, agendaDeplie } from '$plateforme';
   import { link } from './nav.svelte.js';
   import { ecampusLink } from './ecampus.js';
   import { dayLabel, dayKeyOf, time, monthLabel } from './format.js';
@@ -10,13 +10,13 @@
   let events = $state(null);
   let error = $state('');
   $effect(() => {
-    ui.rev;
+    ui.rev; ui.sync;
     fetch('/api/calendar').then((r) => r.json()).then((j) => (events = j)).catch(() => (error = 'Impossible de charger le calendrier.'));
   });
 
   const today = $derived(dayKeyOf(app.now));
   let ref = $state(dayKeyOf(app.now)); // jour de référence de la bande de semaine
-  let expanded = $state(matchMedia('(min-width: 861px)').matches);
+  let expanded = $state(agendaDeplie());
   let picked = $state(null);
   let horizon = $state(14);
 
@@ -55,7 +55,7 @@
   // Ouverture depuis « À rendre » : la bande se place sur le jour de l'épreuve.
   $effect(() => { if (ui.calDay) { ref = ui.calDay; picked = ui.calDay; ui.calDay = null; } });
   const offWeek = $derived(expanded ? ref.slice(0, 7) !== today.slice(0, 7) : monday(ref) !== monday(today));
-  const isExam = (e) => e.kind === 'edt' && (e.type === 'DS' || e.type === 'Soutenance');
+  const isExam = (e) => e.kind === 'edt' && e.exam;
   // Une seule couleur par sens : retard, épreuve, devoir ; les cours restent neutres.
   const colorOf = (e) => (e.overdue ? 'var(--late)' : isExam(e) ? 'var(--tx)' : e.kind === 'edt' ? 'var(--mu2)' : 'var(--ac)');
 
@@ -101,7 +101,7 @@
   {#if overdue.length}
     <h2 class="grp late plain">En retard <span class="n">{overdue.length}</span></h2>
     <div class="group">{#each overdue as e (e.id)}
-      <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener"><div class="grow"><b>{e.name}</b><p>{e.course} · {dayLabel(e.start, app.now)} {time(e.start)}</p></div><StateChip state={e.state} /></a>
+      <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener"><div class="grow"><b>{e.name}</b><p>{[e.course, `${dayLabel(e.start, app.now)} ${time(e.start)}`].filter(Boolean).join(' · ')}</p></div><StateChip state={e.state} /></a>
     {/each}</div>
   {/if}
 

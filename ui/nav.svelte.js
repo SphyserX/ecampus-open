@@ -2,6 +2,7 @@
 // d'écran passe par une transition de vue (glissement vers l'avant, retour, fondu entre onglets).
 import { tick } from 'svelte';
 
+// Onglets communs ; chaque version peut en ajouter dans la liste qu'elle donne à TabBar et Pager.
 export const NAV = [
   { key: 'todo', href: '#/', icon: 'list', label: 'À rendre' },
   { key: 'courses', href: '#/courses', icon: 'book', label: 'Cours' },
@@ -9,8 +10,6 @@ export const NAV = [
   { key: 'grades', href: '#/grades', icon: 'grade', label: 'Notes' },
   { key: 'news', href: '#/news', icon: 'bell', label: 'Annonces' },
 ];
-// Onglets affichés ; `grades` faux retire l'onglet Notes.
-export const tabsFor = (grades) => NAV.filter((n) => n.key !== 'grades' || grades);
 
 export const route = $state({ hash: location.hash || '#/' });
 // Quand le pager horizontal est actif, c'est lui qui anime le changement d'onglet.
@@ -50,10 +49,10 @@ export function onBack(fn) {
   return () => { const i = inner.lastIndexOf(fn); if (i >= 0) inner.splice(i, 1); };
 }
 
-// Bouton Retour d'Android (appelé par MainActivity), un niveau à la fois : la feuille ouverte la plus récente, puis le
+// Retour d'un niveau à la fois (bouton Retour d'Android) : la feuille ouverte la plus récente, puis le
 // niveau intérieur de l'écran, puis l'historique de l'appli, puis l'onglet « À rendre ». Renvoie false quand il ne reste
-// rien à faire : le natif quitte alors l'appli.
-window.ecampusBack = () => {
+// rien à faire.
+export function backLevel() {
   const open = [...document.querySelectorAll('dialog[open]')].pop();
   if (open) {
     const ev = new Event('cancel', { cancelable: true });
@@ -65,7 +64,7 @@ window.ecampusBack = () => {
   if (depth(route.hash) > 0) { go(route.hash.startsWith('#/courses/') ? '#/courses' : '#/', { replace: true }); return true; }
   if (route.hash !== '#/') { go('#/', { replace: true }); return true; }
   return false;
-};
+}
 
 // popstate arrive avant hashchange : la route ne change que dans la transition, sinon l'image de départ serait déjà la nouvelle page.
 let popping = null;

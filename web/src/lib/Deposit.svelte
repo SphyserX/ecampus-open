@@ -1,8 +1,10 @@
 <script>
-  import Icon from './Icon.svelte';
-  import Sheet from './Sheet.svelte';
-  import FileIcon from './FileIcon.svelte';
-  import { bytes } from './format.js';
+  import Icon from '../../../ui/Icon.svelte';
+  import Sheet from '../../../ui/Sheet.svelte';
+  import FileIcon from '../../../ui/FileIcon.svelte';
+  import { bytes } from '../../../ui/format.js';
+
+  import { allowedExtensions, typeAllowed, uploadName } from '../../../core/moodlefile.mjs';
 
   let { d, onsaved, bar = $bindable(false) } = $props();
 
@@ -19,10 +21,12 @@
   let fileInput = $state();
 
   const current = $derived(d.submission.files);
-  const locked = $derived(!d.submission.canEdit);
+  // Fermé seulement si eCampus l'a dit ; état encore inconnu : on prépare, eCampus est relu avant l'envoi.
+  const locked = $derived(d.submission.canEdit === false);
   const kept = $derived(current.filter((f) => !removed[f.name]));
   const gone = $derived(current.filter((f) => removed[f.name]));
-  const final = $derived([...kept.map((f) => f.name), ...added.map((f) => f.name)]);
+  // Noms tels qu'eCampus les enregistrera (il retire apostrophes, deux-points…).
+  const final = $derived([...kept.map((f) => f.name), ...added.map((f) => uploadName(f.name))]);
   const changed = $derived(added.length > 0 || gone.length > 0);
   $effect(() => { bar = changed && !problems.length; });
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
@@ -31,7 +35,6 @@
     const types = (d.rules.fileTypes ?? '').split(/[\s,;]+/).filter(Boolean);
     return [types.length ? `${types.length > 1 ? 'Types' : 'Type'} : ${types.join(', ')}` : '', d.rules.maxFiles ? `${plural(d.rules.maxFiles, 'fichier')} max` : '', d.rules.maxBytes ? `${bytes(d.rules.maxBytes)} chacun` : ''].filter(Boolean).join(' · ');
   });
-  const exts = $derived((d.rules.fileTypes ?? '').split(/[\s,;]+/).filter((t) => t.startsWith('.')).map((t) => t.toLowerCase()));
 
   const problems = $derived.by(() => {
     const p = [];
@@ -40,7 +43,7 @@
     if (d.rules.maxFiles && final.length > d.rules.maxFiles) p.push(`${d.rules.maxFiles} fichier(s) maximum, il y en aurait ${final.length}.`);
     for (const f of added) {
       if (d.rules.maxBytes && f.size > d.rules.maxBytes) p.push(`« ${f.name} » dépasse ${bytes(d.rules.maxBytes)}.`);
-      if (exts.length && !exts.some((e) => f.name.toLowerCase().endsWith(e))) p.push(`« ${f.name} » : type refusé, attendu ${exts.join(', ')}.`);
+      if (!typeAllowed(uploadName(f.name), d.rules.fileTypes)) p.push(`« ${f.name} » : type refusé, attendu ${d.rules.fileTypes}.`);
     }
     if (changed && final.length === 0) p.push('Le dépôt ne peut pas être vide : retire-le depuis eCampus si besoin.');
     return p;
@@ -120,7 +123,7 @@
       <Icon name="plus" />
       <span class="touch">Ajouter des fichiers</span><span class="mouse">Glisse tes fichiers ici ou clique pour choisir</span>
     </button>
-    <input bind:this={fileInput} type="file" multiple hidden onchange={onpick} accept={exts.join(',')} />
+    <input bind:this={fileInput} type="file" multiple hidden onchange={onpick} accept={allowedExtensions(d.rules.fileTypes)?.join(',') || undefined} />
     <p class="rules">
       {d.direct ? "Dépôt direct : enregistré, il compte comme rendu et reste modifiable jusqu'à l'échéance." : 'Dépôt en deux temps : brouillon, puis soumission.'}
       {#if limits}<br />{limits}{/if}

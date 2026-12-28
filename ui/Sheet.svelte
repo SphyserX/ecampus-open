@@ -8,7 +8,7 @@
   $effect(() => {
     if (!el) return;
     if (open && el.classList.contains('closing')) reopen();
-    else if (open && !el.open) { el.classList.remove('closing'); el.showModal(); body?.style.removeProperty('transform'); }
+    else if (open && !el.open) { el.classList.remove('closing'); el.showModal(); body?.style.removeProperty('transform'); body?.focus({ preventScroll: true }); }
     else if (!open && el.open) dismiss();
   });
 
@@ -45,6 +45,17 @@
   // Filet sous le titre dès que le contenu passe dessous.
   let scrolled = $state(false);
 
+  // touchmove non passif : sans lui, Chrome lance un défilement au lâcher d'un tirage rapide, et l'appui suivant
+  // (pendant ~2 s) sert seulement à arrêter ce lancer au lieu de cliquer.
+  let head = $state();
+  $effect(() => {
+    const h = head;
+    if (!h) return;
+    const stop = (e) => e.cancelable && e.preventDefault();
+    h.addEventListener('touchmove', stop, { passive: false });
+    return () => h.removeEventListener('touchmove', stop);
+  });
+
   let drag = null;
   function down(e) {
     if (e.button) return;
@@ -74,8 +85,8 @@
 </script>
 
 <dialog bind:this={el} class="sheet" class:wide aria-label={title || undefined} onclose={() => onclose?.()} oncancel={(e) => { e.preventDefault(); onclose?.(); }} onclick={(e) => e.target === el && onclose?.()}>
-  <div class="sheet-body" bind:this={body} onscroll={() => (scrolled = body.scrollTop > 0)}>
-    <div class="sheet-head" role="presentation" class:scrolled onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+  <div class="sheet-body" tabindex="-1" bind:this={body} onscroll={() => (scrolled = body.scrollTop > 0)}>
+    <div class="sheet-head" role="presentation" bind:this={head} class:scrolled onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
       <div class="grab" aria-hidden="true"></div>
       {#if title}<div class="sheet-title"><h2>{title}</h2><button class="tbtn" onclick={() => onclose?.()} onpointerdown={(e) => e.stopPropagation()}>Fermer</button></div>{/if}
     </div>

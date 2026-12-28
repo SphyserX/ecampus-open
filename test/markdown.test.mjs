@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdown } from '../web/src/lib/markdown.js';
+import { markdown } from '../ui/markdown.js';
 
 const a = (url, label = url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 // Chaque balise produite doit avoir une forme connue : un guillemet de trop ajouterait un attribut.

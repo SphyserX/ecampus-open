@@ -1,6 +1,6 @@
 <script>
   import Sheet from './Sheet.svelte';
-  import { app, ui, loadOverview } from './store.svelte.js';
+  import { app, ui, loadOverview } from '$plateforme';
 
   let url = $state('');
   let busy = $state(false);

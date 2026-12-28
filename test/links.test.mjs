@@ -35,7 +35,7 @@ test('annonces : url des notifications filtrée', async () => {
 });
 
 test('ecampusLink (interface) : rien d’autre que http(s)', async () => {
-  const { ecampusLink } = await import('../web/src/lib/ecampus.js');
+  const { ecampusLink } = await import('../ui/ecampus.js');
   for (const u of BAD) assert.equal(ecampusLink(u).href, '#', u);
   assert.equal(ecampusLink(GOOD).href, GOOD);
 });

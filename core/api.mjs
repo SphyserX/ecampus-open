@@ -1,6 +1,6 @@
 // Routes communes au web et au mobile : écrans lus dans la base, réglages, synchro demandée. Le serveur les monte derrière son mot de
 // passe (server/app.mjs) ; l'appli Android les sert elle-même (mobile/local/routes.mjs). Aucune ne lit le réseau pour répondre, sauf
-// la vérification d'un lien d'emploi du temps. Une route propre à une plateforme se déclare dans sa couche, pas ici.
+// la vérification d'un lien d'emploi du temps et la relecture du bulletin. Une route propre à une plateforme se déclare dans sa couche, pas ici.
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { siteUrl, hasToken } from './moodle.mjs';
@@ -12,7 +12,7 @@ import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXA
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
 import { finalize, depositRoute } from './deposit.mjs';
 import { activeMessages, dismissMessage } from './messages.mjs';
-import { semesters, bulletin } from './scodoc.mjs';
+import { syncScodoc, semesters, bulletin, newCount, markSeen } from './scodoc.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 export const err = (c, status, error) => c.json({ error }, status);
@@ -54,6 +54,14 @@ export function mountCore(app) {
   // Notes : bulletin ScoDoc rangé en base ; ?sem= choisit un autre semestre que le plus récent.
   app.get('/api/grades', async (c) => c.json({ status: await rt.bulletin.status(), semesters: await semesters(), bulletin: await bulletin(c.req.query('sem')) }));
 
+  // Relecture du bulletin tout de suite (tirer pour actualiser) ; l'erreur éventuelle est rendue en français.
+  app.post('/api/grades/sync', async (c) => {
+    try { await syncScodoc(); return c.json({ ok: true }); } catch (e) { return err(c, 502, e.message); }
+  });
+
+  // Notes affichées à l'écran : plus rien de « nouveau » (pastille de l'onglet retirée).
+  app.post('/api/grades/seen', async (c) => { await markSeen(); return c.json({ ok: true }); });
+
   app.get('/api/overview', async (c) => {
     const now = nowSec();
     const rows = await rt.db.all(`SELECT a.id, a.name, a.duedate, a.course_id, a.direct, s.status AS sub_status, s.modified, s.files_json
@@ -71,6 +79,7 @@ export function mountCore(app) {
       setup: {
         tokenSet: await hasToken(), site: siteUrl(), ical: !!(await icalUrl()), icalError: (await getMeta('ical_error')) || null,
         icalEvents: (await rt.db.get('SELECT COUNT(*) n FROM timetable')).n,
+        notesNew: await newCount(),
         ...extra.setup,
       },
       sync: { ...(await lastSync()), running: await isSyncing(), ...extra.sync },

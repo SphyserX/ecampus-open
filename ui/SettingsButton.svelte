@@ -1,6 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
-  import { app, ui } from './store.svelte.js';
+  import { app, ui } from '$plateforme';
 </script>
 
 <button class="iconbtn round" aria-label="Réglages" onclick={() => (ui.settings = true)}>

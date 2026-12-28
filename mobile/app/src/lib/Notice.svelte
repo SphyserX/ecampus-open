@@ -1,6 +1,6 @@
 <script>
   // Avertissement montré une seule fois, avant la connexion : appli non affiliée, qui dépend de sites qu'elle ne contrôle pas.
-  import Sheet from './Sheet.svelte';
+  import Sheet from '../../../../ui/Sheet.svelte';
   import { ui, noticeRead } from './store.svelte.js';
 </script>
 

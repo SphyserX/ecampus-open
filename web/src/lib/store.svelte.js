@@ -12,6 +12,8 @@ export const app = $state({
   now: Math.floor(Date.now() / 1000),
 });
 
+export const syncShown = () => !!app.data?.sync.running;
+
 export async function loadOverview() {
   // Hors session (déconnexion, écran de connexion), rien n'est relu ni recopié sur l'appareil.
   if (auth.phase !== 'ready') return;
@@ -20,6 +22,8 @@ export async function loadOverview() {
     if (!r.ok) throw new Error(String(r.status));
     const data = await r.json();
     if (auth.phase !== 'ready') return;
+    // Synchro terminée depuis la dernière lecture : Cours, Agenda, Notes et Annonces se relisent (ui.sync).
+    if (app.data && data.sync.finished !== app.data.sync.finished) ui.sync++;
     app.data = data;
     app.offline = false;
     localStorage.setItem(KEY, JSON.stringify(app.data));
@@ -49,6 +53,6 @@ export async function followSync() {
 setInterval(() => { app.now = Math.floor(Date.now() / 1000); }, 30000);
 setInterval(loadOverview, 60000);
 
-// État d'interface partagé : la feuille de réglages s'ouvre depuis n'importe quel écran.
+// État d'interface partagé (sync : augmente à la fin de chaque synchro) : la feuille de réglages s'ouvre depuis n'importe quel écran.
 // calDay : jour à ouvrir dans l'agenda (depuis un DS de la liste « À rendre »).
-export const ui = $state({ settings: false, token: false, ical: false, notes: false, renew: false, selfupdate: false, whatsnew: false, rev: 0, calDay: null });
+export const ui = $state({ settings: false, token: false, ical: false, notes: false, renew: false, selfupdate: false, whatsnew: false, rev: 0, sync: 0, calDay: null });

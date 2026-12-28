@@ -8,7 +8,7 @@ import { parseFragment } from 'parse5';
 import { initRuntime } from '../local/runtime.mjs';
 import { cleanHtml } from '../../core/html.mjs';
 import { parseIcs, matchCourse, examKind } from '../../core/ical.mjs';
-import { markdown } from '../app/src/lib/markdown.js';
+import { markdown } from '../../ui/markdown.js';
 import { uploadName, uniqueName, typeAllowed, allowedExtensions, paramFile, phpBasename } from '../../core/moodlefile.mjs';
 import { extractToken } from '../../core/token.mjs';
 import { flatten } from '../../core/moodle.mjs';

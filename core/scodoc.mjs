@@ -1,7 +1,7 @@
 // Bulletin de notes ScoDoc : rangement, mise en forme et notes nouvelles. La connexion au CAS et la lecture du bulletin sont
 // faites par la plateforme (rt.bulletin : serveur sur le web, code natif sur Android), qui retire l'état civil du relevé.
 import { rt } from './runtime.mjs';
-import { SET_META } from './db.mjs';
+import { getMeta, setMeta, SET_META } from './db.mjs';
 import { courseLabels } from './names.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -34,7 +34,8 @@ async function readBulletin(now) {
     yield t.run(SET_META, 'scodoc_synced', String(now));
     yield t.run(SET_META, 'scodoc_error', '');
   });
-  await rt.bulletin.stored?.();
+  // La toute première lecture ne compte rien comme « nouveau » : seules les notes publiées ensuite le seront.
+  if ((await seenKeys()) == null) await markSeen();
   return { semestres: list.length };
 }
 
@@ -47,13 +48,13 @@ const num = (v) => {
 };
 // Note non chiffrée (« ABS », « EXC »…) ; « ~ » et « - » veulent dire pas encore de note.
 const markOf = (e) => { const raw = typeof e.note === 'object' ? e.note?.value : e.note; return num(e.note) == null && raw && raw !== '~' && raw !== '-' ? String(raw) : null; };
-export const isGraded = (e) => num(e.note) != null || !!markOf(e);
+const isGraded = (e) => num(e.note) != null || !!markOf(e);
 const stats = (o) => (o && typeof o === 'object' ? { min: num(o.min), max: num(o.max), moy: num(o.moy) } : null);
 
 // « RT1R04 » devient « R1.04 » et « RT1SA01 » « SAÉ 1.01 », comme dans l'emploi du temps.
 export const displayCode = (c) => String(c).replace(/^RT(\d)R(\d+)$/, 'R$1.$2').replace(/^RT(\d)SA(\d+)$/, 'SAÉ $1.$2');
 
-// `extra(code, évaluation)` : champs ajoutés par la plateforme à une évaluation.
+// `extra(code, évaluation)` : champs ajoutés à une évaluation (voir evaluationExtra).
 export function normalizeReleve(r, extra = null) {
   if (!r || typeof r !== 'object') return null;
   const modules = (kind, src) => Object.entries(src ?? {}).map(([code, m]) => {
@@ -91,7 +92,7 @@ const parseRow = (r) => { try { return { ...JSON.parse(r.json), synced: r.synced
 const newestFirst = (a, b) => String(b.semestre?.date_debut ?? b.id).localeCompare(String(a.semestre?.date_debut ?? a.id)) || Number(b.id) - Number(a.id);
 
 // Semestres rangés, le plus récent d'abord : [{ id, semestre, releve, synced }].
-export const storedSemesters = async () => (await rt.db.all('SELECT semestre, json, synced_at FROM scodoc')).map(parseRow).filter(Boolean).sort(newestFirst);
+const storedSemesters = async () => (await rt.db.all('SELECT semestre, json, synced_at FROM scodoc')).map(parseRow).filter(Boolean).sort(newestFirst);
 export const semesters = async () => (await storedSemesters()).map((r) => ({ id: r.id, titre: r.semestre?.titre_num ?? r.semestre?.titre ?? `Semestre ${r.releve?.semestre?.numero ?? r.id}` }));
 
 // Bulletin d'un semestre (le plus récent par défaut).
@@ -99,7 +100,7 @@ export async function bulletin(id = null) {
   const list = await storedSemesters();
   if (!list.length) return null;
   const pick = (id && list.find((r) => r.id === String(id))) || list[0];
-  const b = normalizeReleve(pick.releve, await rt.bulletin.extra?.(pick.id));
+  const b = normalizeReleve(pick.releve, await evaluationExtra(pick.id));
   if (!b) return null;
   // Titres ScoDoc abrégés (« Ini. Rés. ») : on prend le nom du cours eCampus de même code, renommage compris.
   const label = await courseLabels();
@@ -109,4 +110,46 @@ export async function bulletin(id = null) {
     if (c) m.titre = label(c.id, c.fullname);
   }
   return { id: pick.id, titre: pick.semestre?.titre_num ?? pick.semestre?.titre ?? null, synced: pick.synced, ...b };
+}
+
+// ---- Notes nouvelles ----
+// Notes vues sur l'écran Notes (meta grades_seen) : clés « semestre/module/évaluation » des évaluations notées.
+async function gradedKeys() {
+  const keys = [];
+  for (const r of await storedSemesters()) {
+    for (const group of ['ressources', 'saes']) {
+      for (const [code, m] of Object.entries(r.releve?.[group] ?? {})) {
+        for (const e of m.evaluations ?? []) if (isGraded(e)) keys.push(`${r.id}/${code}/${e.id}`);
+      }
+    }
+  }
+  return keys;
+}
+// null : aucune lecture encore faite.
+async function seenKeys() {
+  const raw = await getMeta('grades_seen');
+  if (raw == null) return null;
+  try { return new Set(JSON.parse(raw)); } catch { return new Set(); }
+}
+export const markSeen = async () => setMeta('grades_seen', JSON.stringify(await gradedKeys()));
+export async function newCount() {
+  const seen = await seenKeys();
+  return seen ? (await gradedKeys()).filter((k) => !seen.has(k)).length : 0;
+}
+// Évaluation notée pas encore vue, et mention en toutes lettres (« ABS » devient « Absent »).
+const MARKS = { ABS: 'Absent', EXC: 'Excusé', ATT: 'En attente', DEM: 'Démission', DEF: 'Défaillant', NA: 'Non acquis' };
+async function evaluationExtra(semester) {
+  const seen = await seenKeys();
+  return (code, e) => {
+    const raw = typeof e.note === 'object' ? e.note?.value : e.note;
+    return { fresh: !!seen && isGraded(e) && !seen.has(`${semester}/${code}/${e.id}`), ...(MARKS[String(raw).toUpperCase()] ? { mark: MARKS[String(raw).toUpperCase()] } : {}) };
+  };
+}
+
+// Oublie le bulletin rangé (identifiants effacés).
+export async function clearScodoc() {
+  await rt.db.exec('DELETE FROM scodoc');
+  await setMeta('scodoc_synced', '');
+  await setMeta('scodoc_error', '');
+  await rt.db.run("DELETE FROM meta WHERE key = 'grades_seen'");
 }

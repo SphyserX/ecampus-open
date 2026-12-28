@@ -1,8 +1,9 @@
 import { mount } from 'svelte';
 import '@fontsource-variable/figtree';
-import './style.css';
-import './lib/theme.svelte.js';
+import '../../../ui/style.css';
 import App from './App.svelte';
+import { onTheme } from '../../../ui/theme.svelte.js';
+import { backLevel } from '../../../ui/nav.svelte.js';
 import { initRuntime } from '../../local/runtime.mjs';
 import { createApi } from '../../local/routes.mjs';
 import { ensureSchema } from '../../local/schema.mjs';
@@ -10,13 +11,17 @@ import { createDb, getMeta } from '../../../core/db.mjs';
 import { checkMessages } from '../../../core/messages.mjs';
 import { runSync } from '../../../core/sync.mjs';
 import { checkUpdateDaily } from './lib/update.svelte.js';
-import { capacitorDriver, capacitorNet, openExternal, openFile, initFiles } from '../../platform/capacitor.mjs';
+import { Native, capacitorDriver, capacitorNet, openExternal, openFile, initFiles } from '../../platform/capacitor.mjs';
 import { toast } from './lib/toast.js';
 import { capacitorNotify, initNotify } from '../../platform/notify.mjs';
 
 // Les écrans appellent /api/* comme sur la version web ; ici ces appels sont servis par la couche locale (local/routes.mjs),
 // qui ne lit que la base. Tout autre fetch est refusé : le réseau passe par le code natif.
 async function boot() {
+  // Heure et batterie lisibles sur le fond de l'appli, pas sur celui que donnerait le thème du téléphone.
+  onTheme((t) => Native.setBars({ dark: t === 'dark' }).catch(() => {}));
+  // Bouton Retour (appelé par MainActivity) : false quand il ne reste rien à refermer, le natif quitte alors l'appli.
+  window.ecampusBack = backLevel;
   const db = createDb(await capacitorDriver());
   await ensureSchema(db);
   initRuntime({

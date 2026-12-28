@@ -15,7 +15,7 @@ import { md5 } from '../../core/md5.mjs';
 import { planReminders, refreshReminders, notifId } from '../local/reminders.mjs';
 import { cleanHtml } from '../../core/html.mjs';
 import { parseIcs, matchCourse, examKind, syncTimetable } from '../../core/ical.mjs';
-import { markdown } from '../app/src/lib/markdown.js';
+import { markdown } from '../../ui/markdown.js';
 import { typeAllowed } from '../../core/moodlefile.mjs';
 import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

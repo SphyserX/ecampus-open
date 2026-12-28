@@ -1,5 +1,5 @@
 <script>
-  import Icon from './Icon.svelte';
+  import Icon from '../../../ui/Icon.svelte';
   import NotesView from './NotesView.svelte';
   import { app, ui } from './store.svelte.js';
 

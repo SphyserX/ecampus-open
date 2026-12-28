@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
-  import { app, ui } from './store.svelte.js';
+  import { app, ui } from '$plateforme';
   import { dayLabel, time } from './format.js';
   import { link } from './nav.svelte.js';
   import { ecampusLink } from './ecampus.js';
@@ -48,7 +48,7 @@
           {@const l = n.assignmentId ? { href: `#/a/${n.assignmentId}`, newTab: false } : ecampusLink(n.url)}
           <a class="evrow" class:unread={!n.read} href={l.href} use:link target={l.newTab ? '_blank' : undefined} rel="noopener">
             <div class="grow"><b>{n.subject}</b><p>{when(n.created)}</p></div>
-            {#if !n.read}<i class="unreaddot" aria-label="Non lue"></i>{/if}
+            {#if !n.read}<i class="unreaddot" role="img" aria-label="Non lue"></i>{/if}
           </a>
         {/each}
       </div>

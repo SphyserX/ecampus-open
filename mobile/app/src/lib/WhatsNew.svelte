@@ -1,6 +1,6 @@
 <script>
   // Nouveautés, montrées une fois après une mise à jour (nouveautes.json, embarqué : lisible hors ligne). Réglages les rouvre.
-  import Sheet from './Sheet.svelte';
+  import Sheet from '../../../../ui/Sheet.svelte';
   import NEWS from '../../../nouveautes.json';
   import { app, ui } from './store.svelte.js';
 

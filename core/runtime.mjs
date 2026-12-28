@@ -25,7 +25,7 @@ export function ports() {
       // Lien d'emploi du temps en http accepté (essais locaux seulement).
       allowHttp: () => false,
       // D'où part le réseau, pour les messages d'erreur : « injoignable depuis … ».
-      here: 'le serveur',
+      here: 'ton installation',
     },
     // Accès réseau. Le token est ajouté par la plateforme et n'apparaît ni dans le cœur ni dans un message d'erreur.
     // ws(site, fonction, paramètres, { timeoutMs }) -> { status, body } ; get(url, { timeoutMs }) -> { status, body }, sans token ;
@@ -39,8 +39,7 @@ export function ports() {
     auth: { canStart: async () => rt.net.hasToken(), canRenew: async () => false, renew: async () => ({ ok: false }) },
     // Suites d'une synchro : token accepté, token refusé (une alerte par épisode), données fraîches (rappels).
     hooks: { tokenOk: async () => {}, tokenExpired: async () => {}, synced: async () => {} },
-    // Bulletin ScoDoc : read() -> [{ id, semestre, releve }] sans état civil, ou null (rien à lire). Facultatifs : stored(), après
-    // chaque lecture rangée ; extra(semestre) -> (code, évaluation) -> champs ajoutés à l'écran.
+    // Bulletin ScoDoc : read() -> [{ id, semestre, releve }] sans état civil, ou null (rien à lire).
     bulletin: { enabled: async () => false, read: async () => null, status: async () => ({ configured: false, synced: null, error: null }) },
     // Messages de l'auteur : read() -> { status, body } du fichier publié. retryS : nouvel essai après un échec (null : à la
     // prochaine occasion). onScreen : les messages lus sont déjà à l'écran, aucune notification ne suivra ; sinon notify(message).

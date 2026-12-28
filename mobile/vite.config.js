@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import legacy from '@vitejs/plugin-legacy';
@@ -12,6 +13,8 @@ const MIN_CHROME = 114;
 // L'adresse d'eCampus est fixée à la construction : VITE_ECAMPUS_URL (faux eCampus pour les APK de test).
 export default defineConfig({
   root: 'app',
+  // Écrans partagés avec la version web (../ui) ; ce qui diffère leur vient de « $plateforme ».
+  resolve: { alias: { $plateforme: fileURLToPath(new URL('./app/src/plateforme.js', import.meta.url)) } },
   plugins: [svelte(), legacy({ modernTargets: [`chrome >= ${MIN_CHROME}`], modernPolyfills: true, renderLegacyChunks: false })],
   build: { outDir: '../dist', emptyOutDir: true },
   define: { __BUILD__: JSON.stringify(new Date().toISOString()) },

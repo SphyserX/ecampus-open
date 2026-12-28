@@ -459,10 +459,11 @@ Le dépôt contient la version web et l'appli Android :
 | Dossier | Contenu |
 |---|---|
 | `core/` | fonctionnement commun aux deux : synchro, dépôts, emploi du temps, bulletin, rappels, messages, routes `/api/*` communes |
-| `server/`, `node/`, `worker/`, `web/` | version web : mot de passe, connexion automatique, Web Push, mise à jour en un clic ; entrées Node et Cloudflare ; interface |
-| `mobile/` | appli Android : ce qui n'existe que sur le téléphone, son interface et son code natif ([README](mobile/README.md)) |
+| `ui/` | écrans et styles communs. Ce qui diffère (bandeaux, choix des fichiers d'un dépôt, textes) leur vient du module `$plateforme` de chaque version |
+| `server/`, `node/`, `worker/`, `web/` | version web : mot de passe, connexion automatique, Web Push, mise à jour en un clic ; entrées Node et Cloudflare ; connexion, réglages et styles propres |
+| `mobile/` | appli Android : ce qui n'existe que sur le téléphone, ses réglages et son code natif ([README](mobile/README.md)) |
 
-Le cœur ne connaît ni le web ni Android : ce qui diffère lui est fourni par la plateforme (`core/runtime.mjs`, branché par `server/runtime.mjs` et `mobile/local/runtime.mjs`). Une route propre à une plateforme se déclare dans sa couche. Il accède à la base par une interface asynchrone (`core/db.mjs`) dont les transactions sont des générateurs : `db.tx(function* (t) { yield t.run(…) })`, exécutées d'un bloc dans un Durable Object, sans rien pouvoir attendre d'autre que la base.
+Le cœur ne connaît ni le web ni Android : ce qui diffère lui est fourni par la plateforme (`core/runtime.mjs`, branché par `server/runtime.mjs` et `mobile/local/runtime.mjs`). Une route propre à une plateforme se déclare dans sa couche, un écran ou un onglet propre dans son `App.svelte`. Il accède à la base par une interface asynchrone (`core/db.mjs`) dont les transactions sont des générateurs : `db.tx(function* (t) { yield t.run(…) })`, exécutées d'un bloc dans un Durable Object, sans rien pouvoir attendre d'autre que la base.
 
 **Faire évoluer la base.** `SCHEMA` (`core/schema.mjs`) est la version 1, commune, et ne change plus. Le web et Android numérotent leurs évolutions à part : `server/schema.mjs` et `mobile/local/schema.mjs`. La base porte sa famille (`meta.schema_family`), et le code de l'autre la refuse. Toute colonne, table ou index s'ajoute à `MIGRATIONS` (une instruction ne contient pas de `;` suivi d'un retour à la ligne ni de ligne commençant par `--` : le Worker la découperait ; `ensureSchema` les refuse) : `{ version: 2, up: ['ALTER TABLE …'] }`, puis 3, 4… sans trou. La version appliquée est dans `meta.schema_version` ; `test/migrations.test.mjs` montre les cas couverts (base ancienne, échec annulé, base plus récente refusée), et `test/anciennes-bases.test.mjs` ouvre des bases créées par les versions publiées (`test/bases/`).
 

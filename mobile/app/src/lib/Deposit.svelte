@@ -2,14 +2,14 @@
   // Dépôt d'un devoir. Tout se prépare sur le téléphone (possible hors ligne) : fichiers d'eCampus à garder, fichiers à
   // ajouter (copiés dans l'appli). Rien ne part sans « Envoyer » puis confirmation ; l'appli relit eCampus juste avant,
   // et redemande si le dépôt y a changé. Après l'envoi, elle vérifie ce qu'eCampus contient vraiment.
-  import Icon from './Icon.svelte';
-  import Sheet from './Sheet.svelte';
-  import FileIcon from './FileIcon.svelte';
-  import { bytes, offLabel } from './format.js';
+  import Icon from '../../../../ui/Icon.svelte';
+  import Sheet from '../../../../ui/Sheet.svelte';
+  import FileIcon from '../../../../ui/FileIcon.svelte';
+  import { bytes, offLabel } from '../../../../ui/format.js';
   import { toast } from './toast.js';
   import { pickFiles } from '../../../platform/capacitor.mjs';
 
-  let { d, onsaved } = $props();
+  let { d, onsaved, bar = $bindable(false) } = $props();
 
   let dep = $state(null);
   let busy = $state(false);

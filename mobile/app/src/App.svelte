@@ -1,20 +1,20 @@
 <script>
-  import Icon from './lib/Icon.svelte';
-  import Todo from './lib/Todo.svelte';
-  import Detail from './lib/Detail.svelte';
-  import Courses from './lib/Courses.svelte';
-  import Calendar from './lib/Calendar.svelte';
-  import News from './lib/News.svelte';
-  import Grades from './lib/Grades.svelte';
-  import TabBar from './lib/TabBar.svelte';
-  import Pager from './lib/Pager.svelte';
+  import Icon from '../../../ui/Icon.svelte';
+  import Todo from '../../../ui/Todo.svelte';
+  import Detail from '../../../ui/Detail.svelte';
+  import Courses from '../../../ui/Courses.svelte';
+  import Calendar from '../../../ui/Calendar.svelte';
+  import News from '../../../ui/News.svelte';
+  import Grades from '../../../ui/Grades.svelte';
+  import TabBar from '../../../ui/TabBar.svelte';
+  import Pager from '../../../ui/Pager.svelte';
   import Settings from './lib/Settings.svelte';
   import TokenSetup from './lib/TokenSetup.svelte';
   import WhatsNew from './lib/WhatsNew.svelte';
   import Notice from './lib/Notice.svelte';
-  import IcalSheet from './lib/IcalSheet.svelte';
+  import IcalSheet from '../../../ui/IcalSheet.svelte';
   import { app, loadOverview, startSync, syncShown, ui } from './lib/store.svelte.js';
-  import { tabsFor, route, go, flags } from './lib/nav.svelte.js';
+  import { NAV as tabs, route, go, flags } from '../../../ui/nav.svelte.js';
 
   loadOverview();
 
@@ -24,7 +24,6 @@
   $effect(() => { flags.pager = !wide; });
   let progress = $state(0);
 
-  const tabs = $derived(tabsFor(true));
   const view = $derived(tabs.find((n) => n.key !== 'todo' && route.hash.startsWith(n.href))?.key ?? 'todo');
   const tabIndex = $derived(Math.max(0, tabs.findIndex((n) => n.key === view)));
   const routeId = $derived(Number(route.hash.match(/^#\/a\/(\d+)/)?.[1]) || null);

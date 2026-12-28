@@ -1,5 +1,5 @@
 <script>
-  import Sheet from './Sheet.svelte';
+  import Sheet from '../../../ui/Sheet.svelte';
   import { app, ui, loadOverview } from './store.svelte.js';
   import { TOKEN_URL } from '../../../server/tokenlink.mjs';
 

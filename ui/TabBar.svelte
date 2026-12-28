@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { go } from './nav.svelte.js';
-  import { app } from './store.svelte.js';
+  import { app } from '$plateforme';
   let { tabs, view, late = 0, progress = 0 } = $props();
   const current = $derived(Math.round(progress));
 </script>

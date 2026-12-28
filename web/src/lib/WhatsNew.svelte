@@ -1,5 +1,5 @@
 <script>
-  import Sheet from './Sheet.svelte';
+  import Sheet from '../../../ui/Sheet.svelte';
   import NotesView from './NotesView.svelte';
   import { app, ui } from './store.svelte.js';
   import { notesFor } from '../../../server/changelog.mjs';

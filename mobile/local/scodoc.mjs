@@ -3,7 +3,6 @@
 // fermée ; rangement et mise en forme : core/scodoc.mjs.
 import { rt } from '../../core/runtime.mjs';
 import { getMeta, setMeta } from '../../core/db.mjs';
-import { storedSemesters, isGraded } from '../../core/scodoc.mjs';
 
 // Messages des codes d'échec du natif (Scodoc.java). Aucun ne contient d'adresse.
 const MESSAGES = {
@@ -54,49 +53,4 @@ export async function notesAvailable() {
   if (!(await credentialsState()).stored) return false;
   if ((await rt.db.get('SELECT COUNT(*) n FROM scodoc')).n > 0) return true;
   return !(await getMeta('scodoc_error'));
-}
-
-// ---- Notes nouvelles ----
-// Notes vues sur l'écran Notes (meta grades_seen) : clés « semestre/module/évaluation » des évaluations notées.
-async function gradedKeys() {
-  const keys = [];
-  for (const r of await storedSemesters()) {
-    for (const group of ['ressources', 'saes']) {
-      for (const [code, m] of Object.entries(r.releve?.[group] ?? {})) {
-        for (const e of m.evaluations ?? []) if (isGraded(e)) keys.push(`${r.id}/${code}/${e.id}`);
-      }
-    }
-  }
-  return keys;
-}
-// null : aucune lecture encore faite.
-async function seenKeys() {
-  const raw = await getMeta('grades_seen');
-  if (raw == null) return null;
-  try { return new Set(JSON.parse(raw)); } catch { return new Set(); }
-}
-export const markSeen = async () => setMeta('grades_seen', JSON.stringify(await gradedKeys()));
-export async function newCount() {
-  const seen = await seenKeys();
-  return seen ? (await gradedKeys()).filter((k) => !seen.has(k)).length : 0;
-}
-// Port rt.bulletin.stored, après chaque lecture. La toute première ne compte rien comme « nouveau » (seules les notes publiées
-// ensuite le seront).
-export async function bulletinStored() { if ((await seenKeys()) == null) await markSeen(); }
-// Port rt.bulletin.extra : évaluation notée pas encore vue, et mention en toutes lettres (« ABS » devient « Absent »).
-const MARKS = { ABS: 'Absent', EXC: 'Excusé', ATT: 'En attente', DEM: 'Démission', DEF: 'Défaillant', NA: 'Non acquis' };
-export async function evaluationExtra(semester) {
-  const seen = await seenKeys();
-  return (code, e) => {
-    const raw = typeof e.note === 'object' ? e.note?.value : e.note;
-    return { fresh: !!seen && isGraded(e) && !seen.has(`${semester}/${code}/${e.id}`), ...(MARKS[String(raw).toUpperCase()] ? { mark: MARKS[String(raw).toUpperCase()] } : {}) };
-  };
-}
-
-// Oublie le bulletin rangé (identifiants effacés).
-export async function clearScodoc() {
-  await rt.db.exec('DELETE FROM scodoc');
-  await setMeta('scodoc_synced', '');
-  await setMeta('scodoc_error', '');
-  await rt.db.run("DELETE FROM meta WHERE key = 'grades_seen'");
 }

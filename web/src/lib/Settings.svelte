@@ -1,8 +1,8 @@
 <script>
-  import Sheet from './Sheet.svelte';
+  import Sheet from '../../../ui/Sheet.svelte';
   import { app, startSync } from './store.svelte.js';
   import { push, togglePush } from './push.svelte.js';
-  import { theme, setTheme } from './theme.svelte.js';
+  import { theme, setTheme } from '../../../ui/theme.svelte.js';
   import { auth, logout } from './auth.svelte.js';
   import { ui } from './store.svelte.js';
 

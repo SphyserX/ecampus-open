@@ -1,8 +1,8 @@
 <script>
-  // Notes : bulletin ScoDoc rangé sur le téléphone (moyenne générale, compétences, ressources et SAÉ, détail des évaluations).
+  // Notes : bulletin ScoDoc (moyenne générale, compétences, ressources et SAÉ, détail des évaluations).
   import Icon from './Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
-  import { app, ui, loadOverview } from './store.svelte.js';
+  import { app, ui, loadOverview, activerNotes, textes } from '$plateforme';
   import { route } from './nav.svelte.js';
   import { pull } from './pull.js';
   import { dayLabel, time } from './format.js';
@@ -43,7 +43,8 @@
   const groups = $derived(b ? [['ressource', 'Ressources'], ['sae', 'SAÉ']].map(([k, label]) => ({ k, label, rows: b.modules.filter((m) => m.kind === k) })).filter((g) => g.rows.length) : []);
   const sub = $derived(b ? [b.titre, b.semestre?.annee].filter(Boolean).join(' · ') : '');
   const synced = $derived(data?.status.synced ? `Mis à jour ${dayLabel(data.status.synced, app.now).toLowerCase()}, ${time(data.status.synced)}` : '');
-  const reconnect = () => { ui.keep = true; ui.token = true; };
+  // Tirer pour relire : au doigt seulement.
+  const touch = navigator.maxTouchPoints > 0;
 
   // Écran Notes affiché avec des notes nouvelles : elles restent marquées pendant cette visite, puis comptent comme vues
   // (pastille de l'onglet retirée).
@@ -62,12 +63,12 @@
     <div class="empty">
       <Icon name="grade" />
       <b>Notes non activées</b>
-      <span>Le site des notes (IUT de Vélizy) demande de se reconnecter à chaque fois : l'appli doit donc garder tes identifiants. Elle lit alors ton bulletin, le garde hors ligne et te prévient à chaque nouvelle note.</span>
-      <button class="btn pri gact" onclick={reconnect}>Activer les notes</button>
+      <span>{textes.notesInactives}</span>
+      <button class="btn pri gact" onclick={activerNotes}>Activer les notes</button>
     </div>
   {:else if data}
     {#if data.status.blocked}
-      <div class="banner err" role="status">Ton mot de passe universitaire a changé ? L'appli ne l'envoie plus, pour ne pas bloquer ton compte. Reconnecte-toi pour le mettre à jour. <button class="linkbtn" onclick={reconnect}>Se reconnecter</button></div>
+      <div class="banner err" role="status">Ton mot de passe universitaire a changé ? L'appli ne l'envoie plus, pour ne pas bloquer ton compte. Reconnecte-toi pour le mettre à jour. <button class="linkbtn" onclick={activerNotes}>Se reconnecter</button></div>
     {:else if refreshError || data.status.error}
       <p class="banner err" role="status">Bulletin non mis à jour : {refreshError || data.status.error}</p>
     {/if}
@@ -133,9 +134,9 @@
           {/each}
         </div>
       {/each}
-      <p class="glegend">« promo » : moyenne de ta promotion. « moyenne indicative » : calculée par l'appli avec les coefficients, ScoDoc n'en donne pas pour les ressources. Tire vers le bas pour relire le bulletin.</p>
+      <p class="glegend">« promo » : moyenne de ta promotion. « moyenne indicative » : calculée par l'appli avec les coefficients, ScoDoc n'en donne pas pour les ressources.{touch ? ' Tire vers le bas pour relire le bulletin.' : ''}</p>
     {:else if !data.status.error}
-      <div class="empty"><Icon name="grade" /><b>Pas encore de bulletin</b><span>Il apparaît ici après la prochaine synchronisation. Tire vers le bas pour le lire tout de suite.</span></div>
+      <div class="empty"><Icon name="grade" /><b>Pas encore de bulletin</b><span>Il apparaît ici après la prochaine synchronisation.{touch ? ' Tire vers le bas pour le lire tout de suite.' : ''}</span></div>
     {/if}
   {/if}
 </main>

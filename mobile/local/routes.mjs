@@ -7,12 +7,12 @@ import { getMeta } from '../../core/db.mjs';
 import { mountCore, err, body } from '../../core/api.mjs';
 import { runSync } from '../../core/sync.mjs';
 import { depositRoute } from '../../core/deposit.mjs';
-import { syncScodoc } from '../../core/scodoc.mjs';
+import { clearScodoc } from '../../core/scodoc.mjs';
 import { fetchFile, courseState, startCourse, deleteFiles, usage, setWifiOnly, OfflineError } from './offline.mjs';
 import { planReminders } from './reminders.mjs';
 import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds } from './deposit.mjs';
 import { connect } from './auth.mjs';
-import { credentialsState, notesAvailable, clearScodoc, markSeen, newCount } from './scodoc.mjs';
+import { credentialsState, notesAvailable } from './scodoc.mjs';
 import { exportNotes, importNotes } from './notes.mjs';
 import { VERSION } from './version.mjs';
 
@@ -26,7 +26,6 @@ export async function overview() {
       // Identifiants gardés, et un bulletin déjà lu ou aucune lecture ratée (le site des bulletins est celui de l'IUT de Vélizy :
       // pour un étudiant d'ailleurs, la première lecture échoue).
       notes: await notesAvailable(),
-      notesNew: await newCount(),
     },
     sync: { background: Number(await getMeta('bg_sync_finished')) || null },
     assignment: (id) => ({ pending: pending.has(id) }),
@@ -67,15 +66,6 @@ export function createApi() {
   });
 
   mountCore(app);
-
-  // ---- Bulletin ----
-  // Relecture du bulletin tout de suite (tirer pour actualiser) ; l'erreur éventuelle est rendue en français.
-  app.post('/api/grades/sync', async (c) => {
-    try { await syncScodoc(); return c.json({ ok: true }); } catch (e) { return err(c, 502, e.message); }
-  });
-
-  // Notes affichées à l'écran : plus rien de « nouveau » (pastille de l'onglet retirée).
-  app.post('/api/grades/seen', async (c) => { await markSeen(); return c.json({ ok: true }); });
 
   // ---- Fichiers hors ligne ----
   // Rend le chemin local d'un fichier, après l'avoir téléchargé si besoin (l'écran l'ouvre ensuite avec l'appli adaptée).

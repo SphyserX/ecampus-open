@@ -5,7 +5,7 @@ import { runSync } from '../../core/sync.mjs';
 import { hasToken } from '../../core/moodle.mjs';
 import { annotate, offlineRows, knownFiles } from './offline.mjs';
 import { refreshReminders, tokenExpiredNotice, clearTokenNotice } from './reminders.mjs';
-import { credentialsState, readBulletin, scodocStatus, bulletinStored, evaluationExtra } from './scodoc.mjs';
+import { credentialsState, readBulletin, scodocStatus } from './scodoc.mjs';
 import { renewToken } from './auth.mjs';
 import { overview } from './routes.mjs';
 
@@ -21,7 +21,7 @@ export function initRuntime(opts) {
     kick: () => { runSync('demandée').catch(() => {}); },
     auth: { canStart: hasToken, canRenew: async () => (await credentialsState()).stored, renew: renewToken },
     hooks: { tokenOk: clearTokenNotice, tokenExpired: tokenExpiredNotice, synced: refreshReminders, prefsChanged: refreshReminders },
-    bulletin: { enabled: async () => (await credentialsState()).stored, read: readBulletin, status: scodocStatus, stored: bulletinStored, extra: evaluationExtra },
+    bulletin: { enabled: async () => (await credentialsState()).stored, read: readBulletin, status: scodocStatus },
     messages: {
       ...base.messages, onScreen: true, retryS: null, // un échec : nouvel essai à la prochaine ouverture
       get everyS() { return Number(rt.env.BROADCAST_EVERY_S ?? base.messages.everyS); },

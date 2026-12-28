@@ -81,11 +81,11 @@ Autre chose ? [Ouvre un ticket](https://github.com/SphyserX/ecampus-mobile/issue
 
 ## Développement
 
-L'interface est en Svelte 5, dans une coque Android Capacitor 9. Les écrans ne lisent qu'une base SQLite locale, que la synchro met à jour à côté. Le fonctionnement (synchro, dépôts, rappels, emploi du temps, bulletin) est dans `../core`, partagé avec la version web.
+L'interface est en Svelte 5, dans une coque Android Capacitor 9. Les écrans ne lisent qu'une base SQLite locale, que la synchro met à jour à côté. Le fonctionnement (synchro, dépôts, rappels, emploi du temps, bulletin) est dans `../core` et les écrans communs dans `../ui`, partagés avec la version web.
 
 | Dossier | Contenu |
 |---|---|
-| `app/` | interface |
+| `app/` | ce que l'interface a de propre au téléphone : connexion, réglages, dépôt préparé, mises à jour |
 | `local/` | ce qui n'existe que sur le téléphone : connexion, dépôt préparé hors ligne, fichiers gardés, alarmes, migrations de la base |
 | `platform/` | accès au natif (Android) ou à Node (tests) |
 | `android/` | code natif : connexion, chiffrement, téléchargements, synchro appli fermée, mises à jour |

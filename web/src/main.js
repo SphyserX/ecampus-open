@@ -1,7 +1,8 @@
 import { mount } from 'svelte';
 import '@fontsource-variable/figtree';
-import './style.css';
-import './lib/theme.svelte.js';
+import '../../ui/style.css';
+import './web.css';
+import '../../ui/theme.svelte.js';
 import App from './App.svelte';
 import { auth, forget } from './lib/auth.svelte.js';
 

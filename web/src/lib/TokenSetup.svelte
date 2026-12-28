@@ -1,5 +1,5 @@
 <script>
-  import Sheet from './Sheet.svelte';
+  import Sheet from '../../../ui/Sheet.svelte';
   import { app, ui, startSync } from './store.svelte.js';
 
   let username = $state('');
