@@ -1,0 +1,124 @@
+# eCampus mobile
+
+[![Tests](https://github.com/SphyserX/ecampus-mobile/actions/workflows/tests.yml/badge.svg)](https://github.com/SphyserX/ecampus-mobile/actions/workflows/tests.yml)
+
+**Tes devoirs, tes cours, ton agenda et tes notes eCampus sur ton téléphone Android, même sans réseau.**
+
+L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis ton téléphone. Pas de serveur à installer, pas de compte à créer : tu te connectes avec tes identifiants de l'université, et tes données restent chez toi.
+
+<p align="center">
+  <img src="docs/ecran-devoirs.png" width="200" alt="Accueil : prochain devoir, prochain cours et liste des devoirs par échéance">
+  <img src="docs/ecran-agenda.png" width="200" alt="Agenda : cours, devoirs, DS et soutenances">
+  <img src="docs/ecran-notes.png" width="200" alt="Notes : moyenne générale, rang, compétences et ressources">
+  <img src="docs/ecran-depot.png" width="200" alt="Fiche d'un devoir : échéance, consignes et dépôt de fichiers">
+</p>
+
+*(Captures avec des données inventées.)*
+
+**[Télécharger la dernière version (.apk)](https://github.com/SphyserX/ecampus-mobile/releases/latest)**
+
+> **Appli non officielle, non affiliée** à l'UVSQ, à l'université Paris-Saclay ni à Moodle. Tu l'utilises sous ta responsabilité, dans le respect du règlement de ton établissement.
+>
+> **Elle peut cesser de marcher à tout moment**, en partie ou complètement, si eCampus, la page de connexion ou le site des notes change. Pour un rendu important, vérifie toujours sur eCampus.
+
+## Ce que fait l'appli
+
+- **À rendre** : tes devoirs classés par urgence, avec leur état (rendu, brouillon, en retard). Les DS et soutenances de l'emploi du temps y figurent aussi.
+- **Dépôt de fichiers** : tu prépares ton dépôt même hors ligne. Rien ne part sans que tu touches « Envoyer » et que tu confirmes ; l'appli vérifie ensuite que tout est bien arrivé.
+- **Cours** : contenu de tes matières, fichiers à garder hors ligne.
+- **Agenda** : tes échéances et ton emploi du temps, à partir d'un lien iCal (Celcat, ADE, Hyperplanning).
+- **Notes** : ton bulletin ScoDoc, avec une alerte à chaque nouvelle note. *IUT de Vélizy seulement pour l'instant.*
+- **Rappels** réglables, de 7 jours à 1 heure avant une échéance ou un DS.
+- **Annonces** des profs, et **notes perso** sur chaque devoir.
+
+Tout ce qui a été synchronisé se lit sans réseau.
+
+## Installer
+
+Il te faut un téléphone ou une tablette sous **Android 8 ou plus récent**. Il n'y a pas de version iPhone ; sur iPhone, regarde plutôt [ecampus-open](https://github.com/SphyserX/ecampus-open), la version web à héberger soi-même.
+
+1. Ouvre la [page de la dernière version](https://github.com/SphyserX/ecampus-mobile/releases/latest) sur ton téléphone et télécharge le fichier `ecampus-….apk`.
+2. Ouvre le fichier. Android te demande d'autoriser l'installation depuis ton navigateur : accepte, puis installe.
+3. Ouvre l'appli et connecte-toi. La page de ton université s'affiche : choisis ton établissement et entre tes identifiants.
+4. Pour l'emploi du temps : **Réglages → Compte → Emploi du temps**, puis colle ton lien iCal.
+
+**Mises à jour :** l'appli te prévient quand une nouvelle version sort. Tu peux aussi chercher toi-même dans **Réglages → Mise à jour**. Android te demande toujours confirmation avant d'installer. Les nouveautés s'affichent une fois à l'ouverture suivante.
+
+**Messages :** en cas de panne connue ou d'information importante, l'appli peut afficher un message et envoyer une notification, une seule fois. Tu peux couper ces notifications dans **Réglages → Messages sur l'appli**.
+
+## Pourquoi garder mes identifiants ?
+
+Le site des notes demande de se reconnecter à chaque fois. Pour afficher ton bulletin et te prévenir d'une nouvelle note, l'appli doit donc garder ton identifiant et ton mot de passe. Elle s'en sert aussi pour te reconnecter à eCampus quand ta session expire.
+
+C'est facultatif et désactivé par défaut : sans ça, tout marche sauf les notes, et tu te reconnectes toi-même de temps en temps.
+
+Ils sont chiffrés sur ton téléphone. Ce mot de passe ouvre tout ton compte universitaire : n'active l'option que sur ton propre téléphone, avec un verrouillage d'écran. Pour l'effacer : **Réglages → Compte → Identifiants → Oublier**.
+
+## Où vont tes données
+
+Elles restent sur ton téléphone. L'appli ne contient ni publicité ni mesure d'audience, et rien n'est envoyé à l'auteur. Elle ne contacte que :
+
+| Service | Pourquoi |
+|---|---|
+| eCampus et la page de connexion de ton établissement | connexion, devoirs, cours, dépôts |
+| Le site de ton emploi du temps | si tu as ajouté un lien |
+| Le site des bulletins de l'IUT de Vélizy | si tu as gardé tes identifiants |
+| GitHub | recherche de mise à jour (une fois par jour au plus) et lecture des messages sur l'appli (toutes les 6 heures au plus) |
+
+- Le jeton d'accès à eCampus et, si tu l'as choisi, ton mot de passe sont chiffrés avec une clé de l'Android Keystore.
+- Ton mot de passe n'est envoyé qu'à la page de connexion où tu l'as tapé et à celle du site des bulletins. S'il est refusé une fois, l'appli cesse de l'envoyer pour ne pas bloquer ton compte.
+- Le reste (devoirs, cours, bulletin, fichiers téléchargés) est dans l'espace privé de l'appli, protégé par Android mais **pas chiffré séparément**. Un téléphone rooté peut le lire.
+- « Se déconnecter » efface tout du téléphone. Tes dépôts sur eCampus ne bougent pas.
+
+Détail des vérifications et des risques qui restent : [AUDIT.md](AUDIT.md).
+
+## En cas de problème
+
+- **« Ta session eCampus a expiré »** : touche « Me reconnecter ». Rien n'est effacé.
+- **L'emploi du temps ou les notes ne se mettent pas à jour** : la raison est écrite dans **Réglages → Compte** ou sur l'écran Notes. Les dernières données reçues restent lisibles.
+- **Une page demande de mettre à jour « Android System WebView »** : fais-le depuis le Play Store, puis rouvre l'appli.
+- **Les rappels n'arrivent pas** : vérifie que les notifications sont autorisées, et que ton téléphone ne met pas l'appli en veille pour économiser la batterie.
+
+Autre chose ? [Ouvre un ticket](https://github.com/SphyserX/ecampus-mobile/issues), avec ta version d'Android et une capture. **Ne publie jamais ton mot de passe, ton jeton ni ton lien d'emploi du temps.**
+
+## Développement
+
+L'interface est en Svelte 5, dans une coque Android Capacitor 9. Les écrans ne lisent qu'une base SQLite locale, que la synchro met à jour à côté.
+
+| Dossier | Contenu |
+|---|---|
+| `app/` | interface |
+| `core/` | logique : synchro, dépôts, rappels, emploi du temps, bulletin |
+| `platform/` | accès au natif (Android) ou à Node (tests) |
+| `android/` | code natif : connexion, chiffrement, téléchargements, synchro appli fermée, mises à jour |
+| `mock/` | faux eCampus, avec sa page de connexion et son ScoDoc |
+| `tools/` | construction, émulateur, publication |
+
+**Tests du cœur** (Node 24 ou plus, aucun compte nécessaire) :
+
+```bash
+git clone https://github.com/SphyserX/ecampus-mobile.git
+cd ecampus-mobile
+npm ci
+npm test
+```
+
+**Construire l'APK de test** (Linux x64). `setup-toolchain.sh` installe Node, le JDK et le SDK Android dans `~/build/android-toolchain`. Il faut aussi une clé de signature à toi, décrite dans `~/.android-keys/ecampus-mobile/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
+
+```bash
+bash tools/setup-toolchain.sh
+bash tools/build-apk.sh test    # relié au faux eCampus
+bash tools/mock.sh              # lance le faux eCampus (identifiants : etudiant / mot-de-passe-fictif)
+```
+
+L'APK de test s'installe à côté de la vraie appli. Il cherche le faux eCampus à l'adresse `10.0.2.2:8788`, celle de ton ordinateur vu depuis un émulateur Android.
+
+**Publier un message** à tous les utilisateurs : `node tools/annonce.mjs "Titre" "Texte"` montre le résultat, `--publier` l'envoie. Options : `--lien`, `--bouton`, `--jusqu AAAA-MM-JJ`, `--sans-notif`, `--liste`, `--retirer <id>`. Le script modifie `annonces.json` sur `main`, que chaque appli relit d'elle-même ; il n'y a pas de serveur d'envoi.
+
+**Publier une version** : monter les numéros de version, décrire les changements dans `nouveautes.json`, puis `bash tools/release.sh`.
+
+Une correction ou une idée ? Ouvre d'abord un ticket. Une demande de fusion doit passer les tests, lancés automatiquement par GitHub, et ne contenir aucune donnée personnelle.
+
+## Licence
+
+[MIT](LICENSE)

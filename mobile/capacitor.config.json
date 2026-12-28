@@ -1,0 +1,25 @@
+{
+  "appId": "io.github.sphyserx.ecampus",
+  "appName": "eCampus",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false,
+    "minWebViewVersion": 114
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false,
+    "errorPath": "webview-ancienne.html"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    },
+    "CapacitorSQLite": {
+      "androidIsEncryption": false
+    }
+  },
+  "loggingBehavior": "none"
+}

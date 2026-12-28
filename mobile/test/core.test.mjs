@@ -1,0 +1,874 @@
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { mockMoodle, MOCK_TOKEN } from '../mock/mock-moodle.mjs';
+import { initRuntime, rt } from '../core/runtime.mjs';
+import { createDb, ensureSchema, getMeta, setMeta } from '../core/db.mjs';
+import { SCHEMA, MIGRATIONS } from '../core/schema.mjs';
+import { nodeDriver, nodeNet } from '../platform/node.mjs';
+import { startSync } from '../core/sync.mjs';
+import { createApi, connect, VERSION } from '../core/api.mjs';
+import { checkMessages, cleanMessage } from '../core/messages.mjs';
+import { extractToken, checkSignature } from '../core/token.mjs';
+import { md5 } from '../core/md5.mjs';
+import { planReminders, refreshReminders, notifId } from '../core/reminders.mjs';
+import { cleanHtml } from '../core/html.mjs';
+import { parseIcs, matchCourse, examKind, syncTimetable } from '../core/ical.mjs';
+import { markdown } from '../app/src/lib/markdown.js';
+import { typeAllowed } from '../core/moodlefile.mjs';
+import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const SITE = 'http://ecampus.test';
+let mock, api, root;
+// Le faux eCampus répond en mémoire ; la « WebView » de connexion suit les redirections comme le ferait l'utilisateur
+// (identifiant et mot de passe fictifs du faux CAS) et s'arrête sur moodlemobile://.
+// Comme un vrai fetch, la requête s'arrête quand son signal d'annulation se déclenche (délai dépassé).
+const mockFetch = (url, init = {}) => new Promise((resolve, reject) => {
+  init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+  mock.handle(new Request(url, { ...init, signal: undefined })).then(resolve, reject);
+});
+// `capture` reçoit les identifiants tapés (case « Garder mes identifiants ») ; `creds` rejoue des identifiants gardés.
+// Un formulaire du CAS qui revient après l'envoi est un refus : la connexion s'arrête là.
+async function fakeWebView(launch, { capture = null, creds = null } = {}) {
+  let url = launch, cookie = '', sent = false;
+  for (let i = 0; i < 20; i++) {
+    let res = await mockFetch(url, { headers: { cookie }, redirect: 'manual' });
+    const set = res.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
+    if (new URL(url).pathname === '/cas/login' && res.status === 200) {
+      if (sent) return null;
+      sent = true;
+      const user = creds?.user ?? 'etudiant', password = creds?.password ?? 'mot-de-passe-fictif';
+      capture?.({ user, password, host: new URL(url).host });
+      res = await mockFetch(url, { method: 'POST', body: new URLSearchParams({ username: user, password, execution: 'e1s1', _eventId: 'submit' }), headers: { 'content-type': 'application/x-www-form-urlencoded', cookie }, redirect: 'manual' });
+      if (res.status === 200) return null;
+    }
+    const loc = res.headers.get('location');
+    if (loc?.startsWith('moodlemobile://')) return loc;
+    if (loc) { url = new URL(loc, url).href; continue; }
+    const html = await res.text();
+    // Page de connexion d'eCampus : l'utilisateur choisit son établissement.
+    const idp = [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].find((m) => /Versailles/.test(m[2]));
+    if (idp) { url = new URL(idp[1].replace(/&amp;/g, '&'), url).href; continue; }
+    const form = html.match(/<form[^>]*action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/);
+    if (!form) return null;
+    const fields = Object.fromEntries([...form[2].matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1], m[2].replace(/&#x2B;/g, '+').replace(/&#x3D;/g, '=')]));
+    res = await mockFetch(form[1], { method: 'POST', body: new URLSearchParams(fields), headers: { 'content-type': 'application/x-www-form-urlencoded', cookie }, redirect: 'manual' });
+    const set2 = res.headers.get('set-cookie'); if (set2) cookie = set2.split(';')[0];
+    url = new URL(res.headers.get('location'), form[1]).href;
+  }
+  return null;
+}
+
+beforeEach(async () => {
+  mock = mockMoodle();
+  root = await mkdtemp(join(tmpdir(), 'ecampus-files-'));
+  initRuntime({ env: { ECAMPUS_URL: SITE, PAUSE_MS: 0, ALLOW_HTTP_ICAL: '1' }, db: createDb(nodeDriver()), net: nodeNet({ fetchImpl: mockFetch, login: fakeWebView, root, scodocBase: `${SITE}/scodoc` }), calls: 0 });
+  await ensureSchema(rt.db);
+  api = createApi();
+});
+const get = async (path) => (await api.fetch(new Request(`http://app${path}`))).json();
+
+test('migration 4 : tables web retirées, données gardées', async () => {
+  const db = createDb(nodeDriver());
+  for (const q of SCHEMA) await db.exec(q);
+  for (const m of MIGRATIONS.filter((x) => x.version <= 3)) for (const q of m.up) await db.exec(q);
+  await db.run("INSERT INTO meta (key, value) VALUES ('schema_version', '3')");
+  await db.run("INSERT INTO course_alias (course_id, alias) VALUES (7, 'Réseaux')");
+  await ensureSchema(db, MIGRATIONS.filter((x) => x.version <= 4));
+  const tables = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name);
+  for (const t of ['push_subs', 'scodoc', 'grades']) assert.ok(!tables.includes(t), t);
+  assert.equal((await db.get('SELECT alias FROM course_alias WHERE course_id = 7')).alias, 'Réseaux');
+  assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, '4');
+});
+
+test('emploi du temps : formats Celcat, ADE et Hyperplanning, épreuves reconnues', () => {
+  const ev = (uid, summary, desc = '') => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:20270111T080000Z\r\nDTEND:20270111T100000Z\r\nSUMMARY:${summary}\r\nLOCATION:Amphi H\r\nDESCRIPTION:${desc}\r\nEND:VEVENT\r\n`;
+  const ics = `BEGIN:VCALENDAR\r\n${[
+    ev('c1', 'R2.05 - Signaux; Contrôle continu', 'MARTIN Léa\\;GEII-1A'),
+    ev('c2', 'SAE 2.01 - Projet; TD', 'B1'),
+    ev('a1', 'Analyse 2 - Examen', '\\n\\nL1 MATH G2\\nMARTIN Léa\\n(Exporté le:01/12/2026 11:10)'),
+    ev('a2', 'Partiel de rattrapage Algèbre'),
+    ev('h1', 'Algorithmique - DUPONT Alex - DS - B1'),
+    ev('h2', 'Soutenance de stage'),
+    ev('h3', 'CC2 Anglais'),
+    ev('n1', 'Réseaux - CM'),
+    ev('n3', 'Mathématiques discrètes - CM'),
+    ev('n2', 'Préparation aux études (ds et ct en minuscules)'),
+  ].join('')}END:VCALENDAR\r\n`;
+  const byUid = Object.fromEntries(parseIcs(ics).map((e) => [e.uid, e]));
+  assert.deepEqual([byUid.c1.code, byUid.c1.title, byUid.c1.type, byUid.c1.teacher, byUid.c1.grp], ['R2.05', 'Signaux', 'Examen', 'MARTIN Léa', 'GEII-1A']);
+  assert.equal(byUid.c2.type, 'TD');
+  assert.deepEqual([byUid.a1.code, byUid.a1.title, byUid.a1.type, byUid.a1.teacher], [null, 'Analyse 2 - Examen', 'Examen', null]);
+  assert.equal(byUid.a2.type, 'Examen');
+  assert.equal(byUid.h1.type, 'DS');
+  assert.equal(byUid.h2.type, 'Soutenance');
+  assert.equal(byUid.h3.type, 'Examen');
+  assert.equal(byUid.n1.type, null);
+  assert.equal(byUid.n2.type, null);
+  const courses = [
+    { id: 1, fullname: '2026_Signaux_(GEII2R05)' }, { id: 2, fullname: '2026_Analyse 2_(MA1R02)' },
+    { id: 3, fullname: '2026_Algorithmique avancée_(INF2R01)' }, { id: 4, fullname: '2026_Algorithmique_(INF1R01)' },
+    { id: 5, fullname: '2026_Anglais_(LV1R01)' }, { id: 6, fullname: '2026_Math_(MA1R09)' },
+  ];
+  assert.equal(matchCourse(byUid.c1, courses)?.id, 1, 'code Celcat, préfixe GEII lu dans les noms des cours');
+  assert.equal(matchCourse(byUid.a1, courses)?.id, 2, 'nom du cours dans l\'intitulé (ADE)');
+  assert.equal(matchCourse(byUid.h1, courses)?.id, 4, 'mots entiers : « Algorithmique » et non « Algorithmique avancée »');
+  assert.equal(matchCourse(byUid.h3, courses)?.id, 5);
+  assert.equal(matchCourse(byUid.h2, courses), null);
+  assert.equal(matchCourse(byUid.n3, courses), null, '« Math » ne correspond pas à « Mathématiques »');
+  assert.equal(examKind('Devoir surveillé n°2'), 'DS');
+});
+
+test('emploi du temps : serveur en panne (502) signalé comme panne, pas comme mauvais lien', async () => {
+  const r = await api.fetch(new Request('http://app/api/settings/ical', { method: 'PUT', body: JSON.stringify({ url: `${SITE}/cal/panne.ics` }) }));
+  const j = await r.json();
+  assert.equal(r.status, 400, JSON.stringify(j));
+  assert.match(j.error, /en panne \(erreur 502\).*lien n'est pas en cause/);
+  assert.doesNotMatch(j.error, /Vérifie le lien/);
+});
+
+test('md5 : valeurs de référence', () => {
+  assert.equal(md5(''), 'd41d8cd98f00b204e9800998ecf8427e');
+  assert.equal(md5('The quick brown fox jumps over the lazy dog'), '9e107d9d372bb6826bd81d3542a419d6');
+});
+
+test('signature : liée au site et au passport', () => {
+  const sig = md5(`${SITE}abcd1234`);
+  const parsed = extractToken(`moodlemobile://token=${btoa(`${sig}:::${MOCK_TOKEN}`)}`);
+  assert.equal(parsed.token, MOCK_TOKEN);
+  assert.ok(checkSignature(parsed, SITE, 'abcd1234'));
+  assert.ok(checkSignature(parsed, `${SITE}/`, 'abcd1234'));
+  assert.ok(!checkSignature(parsed, SITE, 'autre'));
+  assert.ok(!checkSignature({ token: MOCK_TOKEN, signature: null }, SITE, 'abcd1234'));
+});
+
+test('connexion complète puis synchro : devoirs lisibles depuis la base', async () => {
+  assert.deepEqual(await connect(), { ok: true });
+  assert.ok(await rt.net.hasToken());
+  const r = await startSync('test');
+  assert.equal(r.fatal, undefined);
+  const o = await get('/api/overview');
+  assert.ok(o.assignments.length > 0);
+  assert.ok(o.sync.finished);
+  assert.equal(o.sync.running, false);
+  const d = await get(`/api/assignments/${o.assignments[0].id}`);
+  assert.match(d.intro, /Consigne/);
+});
+
+test('signature fausse : token refusé et non gardé', async () => {
+  await mockFetch(`${SITE}/__badsig?on=1`);
+  await assert.rejects(connect(), /signature/);
+  assert.equal(await rt.net.hasToken(), false);
+});
+
+test('mode avion : la lecture marche, la synchro échoue sans rien effacer', async () => {
+  await connect(); await startSync('test');
+  const before = await get('/api/overview');
+  rt.net = { ...rt.net, ws: async () => { throw Object.assign(new Error('x'), { code: 'network' }); } };
+  const r = await startSync('test');
+  assert.ok(r.fatal);
+  const after = await get('/api/overview');
+  assert.equal(after.assignments.length, before.assignments.length);
+  assert.ok(after.sync.error);
+  assert.ok(after.sync.finished, 'heure de la dernière synchro réussie gardée');
+});
+
+test('token expiré : données gardées, erreur invalidtoken signalée', async () => {
+  await connect(); await startSync('test');
+  await mockFetch(`${SITE}/__rotate`);
+  const r = await startSync('test');
+  assert.equal(r.fatal, 'invalidtoken');
+  const o = await get('/api/overview');
+  assert.equal(o.sync.error, 'invalidtoken');
+  assert.ok(o.assignments.length > 0);
+});
+
+test('réseau lent : un appel trop long échoue au délai, sans bloquer', async () => {
+  await connect();
+  const net = rt.net;
+  rt.net = { ...net, ws: (s, f, p) => net.ws(s, f, p, { timeoutMs: 200 }) };
+  await mockFetch(`${SITE}/__slow?ms=1000`);
+  const t = Date.now();
+  const r = await startSync('test');
+  assert.ok(r.fatal);
+  assert.ok(Date.now() - t < 3000);
+});
+
+test('appli tuée pendant la synchro : la file reprend où elle en était', async () => {
+  await connect();
+  // Après 4 appels, le réseau ne répond plus jamais : la synchro reste figée, comme une appli tuée à cet instant.
+  const net = rt.net; let n = 0; let kill;
+  rt.net = { ...net, ws: (...a) => (++n > 4 ? new Promise((_, reject) => { kill = reject; }) : net.ws(...a)) };
+  const first = startSync('test');
+  await new Promise((r) => setTimeout(r, 100));
+  const saved = JSON.parse(await getMeta('sync_state') || 'null');
+  assert.ok(saved?.queue.length, 'file enregistrée en base');
+  // Nouveau processus : module de synchro rechargé, même base.
+  rt.net = net;
+  const fresh = await import(`../core/sync.mjs?redemarrage=${Date.now()}`);
+  const r = await fresh.startSync('reprise');
+  assert.equal(r.fatal, undefined);
+  assert.equal(JSON.parse(await getMeta('sync_last')).reason, 'test', 'la synchro reprise est celle qui avait été interrompue');
+  const o = await get('/api/overview');
+  assert.ok(o.assignments.length > 0);
+  // Fin du processus « tué », pour que le test suivant parte d'un état propre.
+  kill(Object.assign(new Error('tué'), { code: 'notoken' }));
+  await first;
+});
+
+test('notes perso : enregistrées tout de suite en local', async () => {
+  await connect(); await startSync('test');
+  const id = (await get('/api/overview')).assignments[0].id;
+  await api.fetch(new Request(`http://app/api/assignments/${id}/note`, { method: 'PUT', body: JSON.stringify({ body: 'à relire' }) }));
+  assert.equal((await get(`/api/assignments/${id}`)).note, 'à relire');
+});
+
+test('déconnexion : jeton et données effacés', async () => {
+  await connect(); await startSync('test');
+  await api.fetch(new Request('http://app/api/auth/logout', { method: 'POST' }));
+  assert.equal(await rt.net.hasToken(), false);
+  const o = await get('/api/overview');
+  assert.equal(o.assignments.length, 0);
+  assert.equal(o.sync.finished, null);
+});
+
+test('étape 2 : synchro complète, tout lisible depuis la base', async () => {
+  await connect();
+  const put = (path, b) => api.fetch(new Request(`http://app${path}`, { method: 'PUT', body: JSON.stringify(b) }));
+  const r = await put('/api/settings/ical', { url: `${SITE}/cal/ical/G1-FICTIF/schedule.ics` });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const s = await startSync('test');
+  assert.equal(s.fatal, undefined);
+  const last = JSON.parse(await getMeta('sync_last'));
+  assert.equal(last.errors, 0, JSON.stringify(last));
+  const courses = await get('/api/courses');
+  assert.ok(courses.length > 0);
+  const course = await get(`/api/courses/${courses[0].id}`);
+  assert.ok(course.sections.length > 0);
+  const cal = await get('/api/calendar');
+  assert.ok(cal.some((e) => e.kind === 'edt'), 'emploi du temps présent');
+  const news = await get('/api/news');
+  assert.ok(news.announcements.length > 0);
+  const o = await get('/api/overview');
+  assert.ok(o.exams.some((e) => e.kind === 'DS'), 'DS remonté avec les devoirs');
+  assert.ok(o.setup.ical);
+  // Hors ligne : tout reste lisible, rien n'est vidé.
+  rt.net = { ...rt.net, ws: async () => { throw Object.assign(new Error('x'), { code: 'network' }); }, get: async () => { throw Object.assign(new Error('x'), { code: 'network' }); } };
+  await startSync('avion');
+  assert.equal((await get('/api/courses')).length, courses.length);
+  assert.equal((await get('/api/calendar')).length, cal.length);
+  assert.equal((await get('/api/news')).announcements.length, news.announcements.length);
+});
+
+test('étape 2 : renommer une matière', async () => {
+  await connect(); await startSync('test');
+  const [c0] = await get('/api/courses');
+  const r = await (await api.fetch(new Request(`http://app/api/courses/${c0.id}/alias`, { method: 'PUT', body: JSON.stringify({ alias: 'Réseaux' }) }))).json();
+  assert.equal(r.name, 'Réseaux');
+  assert.equal((await get('/api/courses')).find((c) => c.id === c0.id).name, 'Réseaux');
+});
+
+const post = async (path, b) => (await api.fetch(new Request(`http://app${path}`, { method: 'POST', body: JSON.stringify(b ?? {}) }))).json();
+const fileOf = async () => {
+  const [c0] = await get('/api/courses');
+  const course = await get(`/api/courses/${c0.id}`);
+  const f = course.sections.flatMap((s) => s.modules).flatMap((m) => m.files)[0];
+  return { course: c0.id, u: new URL(f.url, 'http://app').searchParams.get('u'), f };
+};
+
+test('étape 3 : fichier téléchargé, lisible hors ligne, détection d\'une nouvelle version', async () => {
+  await connect(); await startSync('test');
+  const { u, f } = await fileOf();
+  assert.equal(f.offline, null);
+  const r = await post('/api/files/fetch', { u });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(await readFile(join(root, r.path), 'utf8'), 'contenu fictif');
+  assert.equal((await fileOf()).f.offline, 'ok');
+  // Hors ligne : le fichier s'ouvre depuis le téléphone.
+  rt.net.net.connected = false;
+  const off = await post('/api/files/fetch', { u });
+  assert.ok(off.ok && off.cached, JSON.stringify(off));
+  rt.net.net.connected = true;
+  // Nouvelle version sur eCampus : signalée après la synchro, puis retéléchargée.
+  await mockFetch(`${SITE}/__touch`); await startSync('test');
+  assert.equal((await fileOf()).f.offline, 'modified');
+  const again = await post('/api/files/fetch', { u });
+  assert.equal(again.cached, false);
+  assert.equal(await readFile(join(root, again.path), 'utf8'), 'contenu fictif (v2)');
+  assert.equal((await fileOf()).f.offline, 'ok');
+  await rm(root, { recursive: true, force: true });
+});
+
+test('étape 3 : Wi-Fi seulement, cours entier, espace utilisé, suppression', async () => {
+  await connect(); await startSync('test');
+  const { course, u } = await fileOf();
+  rt.net.net.metered = true;
+  const refused = await (await api.fetch(new Request('http://app/api/files/fetch', { method: 'POST', body: JSON.stringify({ u }) }))).json();
+  assert.match(refused.error, /Wi-Fi/);
+  assert.ok((await post('/api/files/fetch', { u, force: true })).ok, 'forcé malgré les données mobiles');
+  rt.net.net.metered = false;
+  await post(`/api/files/course/${course}`);
+  for (let i = 0; i < 50 && (await get(`/api/files/course/${course}`)).running; i++) await new Promise((r) => setTimeout(r, 20));
+  const st = await get(`/api/files/course/${course}`);
+  assert.equal(st.downloaded, st.total);
+  const use = await get('/api/files/usage');
+  assert.ok(use.count >= 1 && use.bytes > 0, JSON.stringify(use));
+  await api.fetch(new Request('http://app/api/files', { method: 'DELETE' }));
+  assert.equal((await get('/api/files/usage')).count, 0);
+  assert.equal(await rt.net.fileExists((await post('/api/files/fetch', { u })).path), true, 'retéléchargé après suppression');
+  await rm(root, { recursive: true, force: true });
+});
+
+test('étape 3 : notes perso exportées puis importées (la plus récente gagne)', async () => {
+  await connect(); await startSync('test');
+  const id = (await get('/api/overview')).assignments[0].id;
+  await api.fetch(new Request(`http://app/api/assignments/${id}/note`, { method: 'PUT', body: JSON.stringify({ body: 'version A' }) }));
+  const exp = await get('/api/notes/export');
+  assert.equal(exp.notes.length, 1);
+  assert.equal(exp.notes[0].devoir, (await get(`/api/assignments/${id}`)).name);
+  await api.fetch(new Request(`http://app/api/assignments/${id}/note`, { method: 'PUT', body: JSON.stringify({ body: '' }) }));
+  const old = { ...exp, notes: [{ ...exp.notes[0], updated_at: 1 }] };
+  const r = await post('/api/notes/import', old);
+  assert.deepEqual(r, { added: 0, replaced: 0, kept: 1 }, 'une note locale plus récente (vide) est gardée');
+  const newer = { ...exp, notes: [{ ...exp.notes[0], body: 'version B', updated_at: Math.floor(Date.now() / 1000) + 10 }] };
+  assert.deepEqual(await post('/api/notes/import', newer), { added: 0, replaced: 1, kept: 0 });
+  assert.equal((await get(`/api/assignments/${id}`)).note, 'version B');
+  const bad = await api.fetch(new Request('http://app/api/notes/import', { method: 'POST', body: '{"pas":"ça"}' }));
+  assert.equal(bad.status, 400);
+});
+
+test('étape 4 : rappels programmés d\'après la base, refaits à chaque synchro', async () => {
+  const calls = [];
+  await connect();
+  rt.notify = { cancel: async (ids) => calls.push(['cancel', ids.length]), schedule: async (l) => calls.push(['schedule', l.length]), show: async (l) => calls.push(['show', l.length]) };
+  await api.fetch(new Request('http://app/api/settings/ical', { method: 'PUT', body: JSON.stringify({ url: `${SITE}/cal/ical/G1-FICTIF/schedule.ics` }) }));
+  await startSync('test');
+  const now = Math.floor(Date.now() / 1000);
+  const plan = await planReminders(now);
+  assert.ok(plan.length > 0 && plan.length <= 64);
+  assert.ok(plan.every((r) => r.at > now), 'aucun rappel dans le passé');
+  assert.ok(plan.some((r) => /^À rendre demain/.test(r.title)), 'seuil 1 jour présent');
+  assert.equal(new Set(plan.map((r) => r.id)).size, plan.length, 'identifiants uniques');
+  assert.ok(calls.some(([k, n]) => k === 'schedule' && n === plan.length), JSON.stringify(calls));
+  assert.ok(!calls.some(([k, n]) => k === 'show' && n > 0), 'première synchro : pas d\'alerte « nouveau »');
+  // Réglage : seulement 3 h avant, DS désactivés.
+  await api.fetch(new Request('http://app/api/notif-prefs', { method: 'PUT', body: JSON.stringify({ assign: ['3h'], exam: [] }) }));
+  const p2 = await planReminders(now);
+  assert.ok(p2.length > 0 && p2.every((r) => /dans 3 heures/.test(r.title)), JSON.stringify(p2.map((r) => r.title)));
+  // Devoir rendu : plus de rappel pour lui.
+  const target = p2[0].route.split('/').pop();
+  await rt.db.run("UPDATE submissions SET status = 'submitted' WHERE assign_id = ?", Number(target));
+  assert.ok(!(await planReminders(now)).some((r) => r.route === `#/a/${target}`));
+  assert.equal(notifId('x'), notifId('x'));
+  rt.notify = null;
+});
+
+test('étape 4 : nouveau devoir signalé une seule fois', async () => {
+  await connect(); await startSync('test');
+  await rt.db.run("DELETE FROM notif_log WHERE key = 'new:1010'");
+  const r1 = await refreshReminders();
+  assert.equal(r1.shown.filter((n) => n.title === 'Nouveau devoir').length, 1);
+  const r2 = await refreshReminders();
+  assert.equal(r2.shown.length, 0);
+});
+
+// Fichier « choisi » par l'utilisateur : copié dans le dossier de l'appli, comme le ferait le sélecteur natif.
+// Le chemin ne reprend pas le nom choisi (comme le sélecteur natif) : un nom long ou piégé reste un nom, pas un chemin.
+let picked = 0;
+async function pick(id, name, text = 'mon travail') {
+  const path = `depots/${id}/${Date.now()}-${picked++}.bin`;
+  await mkdir(join(root, `depots/${id}`), { recursive: true });
+  await writeFile(join(root, path), text);
+  return { path, name, size: Buffer.byteLength(text) };
+}
+const req = async (method, path, b) => { const r = await api.fetch(new Request(`http://app${path}`, { method, body: b === undefined ? undefined : JSON.stringify(b) })); return { status: r.status, ...(await r.json()) }; };
+
+test('étape 5 : dépôt préparé hors ligne, envoyé sur demande, vérifié', async () => {
+  await connect(); await startSync('test');
+  const id = 1010;
+  // Préparation sans réseau.
+  const net0 = rt.net;
+  net0.net.connected = false;
+  rt.net = { ...net0, ws: async () => { throw Object.assign(new Error('x'), { code: 'network' }); } };
+  const prepared = await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'rapport.pdf')] });
+  assert.equal(prepared.pending.files.length, 1);
+  assert.ok((await get('/api/overview')).assignments.find((a) => a.id === id).pending, 'marqué « pas encore rendu »');
+  assert.ok((await planReminders()).some((r) => /^PAS ENCORE RENDU/.test(r.title)), 'rappel avant échéance');
+  const offline = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.equal(offline.status, 502, 'hors ligne : rien ne part');
+  // Retour du réseau : rien n'est envoyé tout seul.
+  rt.net = net0; net0.net.connected = true;
+  await startSync('retour');
+  assert.equal(mock.state.saved.length, 0, 'aucun envoi automatique');
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.equal(check.conflict, false);
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.deepEqual(sent.actual.map((f) => f.name), ['rapport.pdf']);
+  assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending, null, 'dépôt préparé effacé après vérification');
+  assert.equal(await rt.net.fileExists(prepared.pending.files[0].path ?? 'x'), false);
+});
+
+test('étape 5 : fichiers gardés renvoyés (Moodle remplace toute la zone)', async () => {
+  await connect(); await startSync('test');
+  const id = 1020;
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=ancien.pdf`);
+  await startSync('test');
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'nouveau.pdf')] });
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.deepEqual(check.final.sort(), ['ancien.pdf', 'nouveau.pdf']);
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: ['ancien.pdf'] });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.deepEqual(mock.state.saved.at(-1).files.map((f) => f.name).sort(), ['ancien.pdf', 'nouveau.pdf']);
+});
+
+test('devoir d\'équipe rendu par un camarade : rendu, fichiers du groupe, pas en retard', async () => {
+  const id = 1010;
+  await mockFetch(`${SITE}/__assignopts?assign=${id}&team=1`);
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=compte-rendu.pdf`);
+  await connect(); await startSync('test');
+  const a = await req('GET', `/api/assignments/${id}`);
+  assert.equal(a.state, 'rendu', JSON.stringify(a.submission));
+  assert.deepEqual(a.submission.files.map((f) => f.name), ['compte-rendu.pdf']);
+  const ev = (await (await api.fetch(new Request('http://app/api/calendar'))).json()).find((e) => e.assignmentId === id);
+  assert.equal(ev?.done, true, JSON.stringify(ev));
+  assert.equal(ev.overdue, false);
+});
+
+test('devoir d\'équipe : dépôt envoyé puis vérifié sur la remise du groupe', async () => {
+  const id = 1011;
+  await mockFetch(`${SITE}/__assignopts?assign=${id}&team=1`);
+  await connect(); await startSync('test');
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'equipe.pdf')] });
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: [] });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.deepEqual(sent.actual.map((f) => f.name), ['equipe.pdf']);
+});
+
+test('texte en ligne activé : dépôt de fichiers accepté, texte déjà rendu conservé', async () => {
+  const id = 1021;
+  await mockFetch(`${SITE}/__assignopts?assign=${id}&text=1`);
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=ancien.pdf&text=${encodeURIComponent('<p>Ma réponse</p>')}`);
+  await connect(); await startSync('test');
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'nouveau.pdf')] });
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: ['ancien.pdf'] });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.equal(mock.state.saved.at(-1).text, '<p>Ma réponse</p>');
+});
+
+test('étape 5 : conflit (dépôt modifié ailleurs) signalé, confirmation demandée', async () => {
+  await connect(); await startSync('test');
+  const id = 1030;
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'v1.pdf')] });
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=fait-sur-le-site.pdf`);
+  await startSync('test');
+  assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending.changed, true, 'changement vu à la synchro');
+  const before = mock.state.saved.length;
+  const refused = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: [] });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.conflict, true);
+  assert.equal(mock.state.saved.length, before, 'rien envoyé');
+  // L'utilisateur a revu : il garde le fichier du site et ajoute le sien.
+  await req('PUT', `/api/assignments/${id}/deposit`, { keep: ['fait-sur-le-site.pdf'] });
+  const ok = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: ['fait-sur-le-site.pdf'] });
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+});
+
+test('étape 5 : appli tuée pendant l\'envoi, reprise vérifiée contre eCampus', async () => {
+  await connect(); await startSync('test');
+  const id = 1040;
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'tp.pdf')] });
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  // L'envoi « meurt » au premier fichier (processus tué).
+  const net = rt.net;
+  rt.net = { ...net, upload: () => new Promise(() => {}) };
+  const sendP = sendDepositViaApi(id, check);
+  await new Promise((r) => setTimeout(r, 50));
+  // Nouveau processus : module de dépôt rechargé, même base.
+  rt.net = net;
+  const fresh = await import(`../core/deposit.mjs?redemarrage=${Date.now()}`);
+  assert.equal((await fresh.getDeposit(id)).pending.state, 'interrompu');
+  const r = await fresh.resumeInterrupted(id);
+  assert.equal(r.ok, false, 'rien sur eCampus : pas marqué rendu');
+  const after = await fresh.getDeposit(id);
+  assert.equal(after.pending.state, 'pret');
+  assert.match(after.pending.error, /interrompu/);
+  sendP.catch(() => {});
+});
+async function sendDepositViaApi(id, check) { return api.fetch(new Request(`http://app/api/assignments/${id}/deposit/send`, { method: 'POST', body: JSON.stringify({ seen: check.server.map((f) => f.name) }) })); }
+
+test('étape 5 : règles du devoir (types, taille, nombre)', async () => {
+  await connect(); await startSync('test');
+  const id = 1050;
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'photo.jpg')] });
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.ok(check.problems.some((p) => /type refusé/.test(p)), JSON.stringify(check.problems));
+  const r = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) });
+  assert.equal(r.status, 400);
+});
+
+test('étape 5 : un fichier apparu sur eCampus après la préparation est gardé par défaut', async () => {
+  await connect(); await startSync('test');
+  const id = 1060;
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'mien.pdf')] });
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=depuis-le-site.pdf`);
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.equal(check.conflict, true);
+  assert.deepEqual(check.added, ['depuis-le-site.pdf']);
+  assert.deepEqual(check.removed, []);
+  assert.deepEqual(check.final.sort(), ['depuis-le-site.pdf', 'mien.pdf']);
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: ['depuis-le-site.pdf'] });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.deepEqual(mock.state.saved.at(-1).files.map((f) => f.name).sort(), ['depuis-le-site.pdf', 'mien.pdf'], 'rien de retiré sans le vouloir');
+});
+
+test('chasse : noms de fichiers nettoyés comme Moodle dès la préparation, dépôt vérifié sans écart', async () => {
+  await connect(); await startSync('test');
+  const id = 1011;
+  const names = ["Capture d'écran.pdf", 'Capture d’écran 2.pdf', 'rapport "final".pdf'];
+  const prepared = await req('POST', `/api/assignments/${id}/deposit/files`, { files: await Promise.all(names.map((n) => pick(id, n))) });
+  assert.deepEqual(prepared.pending.files.map((f) => f.name), ['Capture décran.pdf', 'Capture d’écran 2.pdf', 'rapport final.pdf'], 'nom final affiché');
+  assert.deepEqual(prepared.renamed, [{ from: "Capture d'écran.pdf", to: 'Capture décran.pdf' }, { from: 'rapport "final".pdf', to: 'rapport final.pdf' }]);
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending, null, 'rendu, pas « écart »');
+});
+
+test('chasse : noms piégés (vide, deux-points, très long, emoji, doublons après nettoyage)', async () => {
+  await connect(); await startSync('test');
+  const id = 1012;
+  const long = `${'é'.repeat(300)}.pdf`;
+  const prepared = await req('POST', `/api/assignments/${id}/deposit/files`, { files: await Promise.all([':::.pdf', '"<>|', 'TP:1.pdf', 'TP1.pdf', long, 'cours 📚 été.pdf', 'dossier/sous.pdf'].map((n) => pick(id, n).then((f) => ({ ...f, name: n })))) });
+  const got = prepared.pending.files.map((f) => f.name);
+  assert.equal(got[0], '.pdf');
+  assert.equal(got[1], 'fichier', 'nom vide remplacé');
+  assert.equal(got[2], 'TP1.pdf');
+  assert.equal(got[3], 'TP1 (2).pdf', 'doublon après nettoyage renommé');
+  assert.ok([...got[4]].length <= 255 && got[4].endsWith('.pdf') && !/[\uD800-\uDFFF]/.test(got[4].replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')), `nom long tronqué en gardant l'extension : ${got[4].length}`);
+  assert.equal(got[5], 'cours 📚 été.pdf', 'emoji et accents gardés');
+  assert.equal(got[6], 'sous.pdf', 'chemin retiré comme le fait PHP');
+});
+
+test('chasse : un fichier ajouté qui porte le nom d\'un fichier déjà sur eCampus le remplace', async () => {
+  await connect(); await startSync('test');
+  const id = 1021;
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=rapport.pdf,annexe.pdf`);
+  await startSync('test');
+  const prepared = await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'rapport.pdf', 'version 2')] });
+  assert.deepEqual(prepared.pending.keep, ['annexe.pdf'], 'ancienne version retirée de la liste à garder');
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.deepEqual(check.problems, []);
+  assert.deepEqual(check.removed, ['rapport.pdf']);
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  const saved = mock.state.saved.at(-1).files;
+  assert.deepEqual(saved.map((f) => f.name).sort(), ['annexe.pdf', 'rapport.pdf']);
+  assert.equal(new TextDecoder().decode(saved.find((f) => f.name === 'rapport.pdf').bytes), 'version 2');
+});
+
+test('chasse : types autorisés comme Moodle (groupes, types MIME, extensions sans point)', () => {
+  const ok = [['Capture.png', 'image'], ['photo.JPG', 'image'], ['a.jpeg', 'web_image'], ['cours.pdf', 'document'], ['x.pdf', '.pdf .zip'],
+    ['x.zip', '.pdf,.zip'], ['x.pdf', 'pdf'], ['x.pdf', '*.pdf'], ['x.pdf', 'application/pdf'], ['x.tar.gz', '.gz'], ['x.odt', 'document;image'],
+    ['tout.bin', ''], ['tout.bin', '*'], ['x.png ', 'image'], ['x.docx', 'document, .png']];
+  const no = [['photo.heic', 'image'], ['notes.txt', 'document'], ['x.pdf', 'image'], ['pdf', '.pdf'], ['x.pdf.exe', '.pdf'], ['x.png', 'web_video']];
+  for (const [n, t] of ok) assert.equal(typeAllowed(n, t), true, `${n} / ${t}`);
+  for (const [n, t] of no) assert.equal(typeAllowed(n, t), false, `${n} / ${t}`);
+});
+
+test('chasse : devoir « images seulement » : capture .png et .jpg acceptées, PDF refusé avant l\'envoi', async () => {
+  await connect(); await startSync('test');
+  const id = 1031;
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'Capture.png'), await pick(id, 'photo.jpg')] });
+  let check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.deepEqual(check.problems, [], JSON.stringify(check.problems));
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'rapport.pdf')] });
+  check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.ok(check.problems.some((p) => /rapport\.pdf.*type refusé/.test(p)), JSON.stringify(check.problems));
+});
+
+test('chasse : un fichier gardé au nom long (accepté par Moodle) ne bloque pas les envois suivants', async () => {
+  await connect(); await startSync('test');
+  const id = 1022;
+  const long = `${'rapport-tres-detaille-'.repeat(11).slice(0, 240)}.pdf`;
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=${encodeURIComponent(long)}`);
+  await startSync('test');
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'ajout.pdf')] });
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) });
+  assert.equal(sent.ok, true, JSON.stringify(sent).slice(0, 300));
+  assert.deepEqual(mock.state.saved.at(-1).files.map((f) => f.name).sort(), ['ajout.pdf', long]);
+});
+
+test('chasse : heures de l\'emploi du temps justes autour des changements d\'heure (Europe/Paris)', () => {
+  const at = (local) => parseIcs(`BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART:${local}\r\nDTEND:${local}\r\nSUMMARY:x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`)[0].start;
+  const iso = (t) => new Date(t * 1000).toISOString().slice(0, 16);
+  // Passage à l'heure d'hiver le 25/10/2026 à 03:00 (UTC+2) -> 02:00 (UTC+1) ; à l'heure d'été le 29/03/2026 à 02:00 -> 03:00.
+  assert.equal(iso(at('20261025T013000')), '2026-10-24T23:30');
+  assert.equal(iso(at('20261025T033000')), '2026-10-25T02:30');
+  assert.equal(iso(at('20261025T120000')), '2026-10-25T11:00');
+  assert.equal(iso(at('20260329T013000')), '2026-03-29T00:30');
+  assert.equal(iso(at('20260329T033000')), '2026-03-29T01:30');
+  assert.equal(iso(at('20260329T100000')), '2026-03-29T08:00');
+  // Toutes les demi-heures de l'année (sauf l'heure qui n'existe pas en mars) : relues en heure de Paris, identiques.
+  const paris = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 1800e3) {
+    const local = paris.format(new Date(t));
+    const stamp = local.replace(/[-: ]/g, '').replace(/^(\d{8})(\d{4})$/, '$1T$200');
+    assert.equal(paris.format(new Date(at(stamp) * 1000)), local, `${local}`);
+  }
+});
+
+test('chasse : un envoi raté s\'explique en français (session expirée, réseau, délai), sans code technique', async () => {
+  await connect(); await startSync('test');
+  const id = 1032;
+  const net = rt.net;
+  for (const [code, attendu] of [['notoken', /session eCampus a expiré.*reconnecte-toi/i], ['network', /réseau/], ['timeout', /trop de temps|délai/], ['http', /refusé par eCampus/]]) {
+    await req('DELETE', `/api/assignments/${id}/deposit`);
+    await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'tp.pdf')] });
+    const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+    rt.net = { ...net, upload: async () => { throw Object.assign(new Error('x'), { code }); } };
+    const r = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) });
+    rt.net = net;
+    assert.match(r.error, attendu, `${code} : ${r.error}`);
+    assert.doesNotMatch(r.error, /\b(notoken|network|timeout|http)\b/, `${code} : ${r.error}`);
+    assert.match(r.error, /dépôt préparé est conservé/);
+  }
+});
+
+test('chasse : état de dépôt inconnu (pas encore relu) : ni « fermé » à l\'écran, ni préparation bloquée', async () => {
+  await connect(); await startSync('test');
+  const id = 1010;
+  await rt.db.run('DELETE FROM submissions WHERE assign_id = ?', id);
+  const d = await get(`/api/assignments/${id}`);
+  assert.equal(d.submission.canEdit, null, 'inconnu, pas fermé');
+  const prepared = await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'hors-ligne.pdf')] });
+  assert.equal(prepared.pending.files.length, 1);
+  await rt.db.run("INSERT INTO submissions(assign_id, status, can_edit, files_json, synced_at) VALUES(?, 'submitted', 0, '[]', 0)", id);
+  assert.equal((await get(`/api/assignments/${id}`)).submission.canEdit, false, 'fermé quand eCampus le dit');
+});
+
+test('chasse : session expirée à la relecture avant l\'envoi : quoi faire, dit en français', async () => {
+  await connect(); await startSync('test');
+  const id = 1030;
+  await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'tp.pdf')] });
+  await mockFetch(`${SITE}/__rotate`);
+  const r = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.equal(r.status, 502);
+  assert.match(r.error, /session eCampus a expiré.*reconnecte-toi/i, r.error);
+  assert.match(r.error, /dépôt préparé est conservé/, r.error);
+});
+
+// ---- Audit : charges hostiles venues d'eCampus ou d'un fichier de notes ----
+const PAYLOADS = [
+  '<script>window.__pwned=1</script>', '<img src=x onerror="window.__pwned=1">', '<svg onload="window.__pwned=1"><circle/></svg>',
+  '<a href="javascript:window.__pwned=1">clic</a>', '<a href="JaVaScRiPt:alert(1)">x</a>', '<a href="intent://evil#Intent;scheme=http;end">x</a>',
+  '<iframe src="https://evil.example" srcdoc="<script>1</script>"></iframe>', '<p style="background:url(javascript:alert(1))">x</p>',
+  '<a href="data:text/html,<script>1</script>">x</a>', '<img src="data:image/svg+xml,<svg onload=alert(1)>">', '<object data="x"></object>',
+  '<form action="https://evil.example"><input name=a></form>', '<meta http-equiv="refresh" content="0;url=https://evil.example">',
+  '<base href="https://evil.example/">', '<link rel=stylesheet href="https://evil.example/x.css">', '<math><mi xlink:href="javascript:1">x</mi></math>',
+  '<a href="https://ok.example" onclick="window.__pwned=1">ok</a>', '<img src="https://tracker.example/pixel.gif">',
+  '<p>&lt;img src=x onerror=1&gt;</p>', '<details open ontoggle="window.__pwned=1">x</details>', '<a href=" javascript:alert(1)">x</a>',
+];
+// Seules les vraies balises comptent : du texte échappé (« &lt;img onerror&gt; ») s'affiche tel quel et ne s'exécute pas.
+const tagsOf = (html) => (html.match(/<[^>]*>/g) ?? []).join(' ');
+test('audit : le nettoyage du HTML d\'eCampus retire tout ce qui peut s\'exécuter ou sortir', async () => {
+  for (const p of PAYLOADS) {
+    const out = tagsOf(cleanHtml(p));
+    assert.doesNotMatch(out, /<script|<iframe|<object|<form|<meta|<base|<link|<svg|<math|srcdoc|\son\w+=/i, `${p} -> ${out}`);
+    assert.doesNotMatch(out, /(href|src)="\s*(javascript|data|intent|vbscript):/i, `${p} -> ${out}`);
+    assert.doesNotMatch(out, /style=/i, `${p} -> ${out}`);
+    assert.doesNotMatch(out, /src="https?:/i, `image externe chargée : ${p} -> ${out}`);
+  }
+  assert.match(cleanHtml('<a href="https://ok.example">ok</a>'), /rel="noopener noreferrer"/);
+});
+test('audit : le Markdown des notes perso (fichier importé compris) ne produit aucun HTML actif', () => {
+  for (const p of [...PAYLOADS, '[clic](javascript:alert(1))', '[x](https://a.example" onmouseover="alert(1))', '**<b>gras</b>**', '`<script>`', '- <img src=x onerror=1>']) {
+    const out = tagsOf(markdown(p));
+    assert.doesNotMatch(out, /<(script|img|svg|iframe|object|form|meta|base|link|math|details|b)\b/i, `${p} -> ${out}`);
+    assert.doesNotMatch(out, /\son\w+=|href="(?!https?:\/\/)/i, `${p} -> ${out}`);
+  }
+});
+
+// ---- Notes ScoDoc et identifiants gardés ----
+const send = (path, payload, method = 'POST') => api.fetch(new Request(`http://app${path}`, { method, headers: { 'content-type': 'application/json' }, body: payload == null ? undefined : JSON.stringify(payload) }));
+
+test('agenda : une échéance passée dont le devoir est inconnu (cours terminé, autre activité) n\'est pas en retard', async () => {
+  await send('/api/token/login', {});
+  await startSync('test');
+  const past = Math.floor(Date.now() / 1000) - 86400 * 10;
+  await rt.db.run('INSERT INTO calendar_events(id, name, timestart, course_id, kind, module, url) VALUES(?,?,?,?,?,?,?)',
+    990001, 'A la fin du TP doit être rendu', past, 999, 'due', 'assign', `${SITE}/mod/assign/view.php?id=777001`);
+  await rt.db.run('INSERT INTO calendar_events(id, name, timestart, course_id, kind, module, url) VALUES(?,?,?,?,?,?,?)',
+    990002, 'Test fermé', past, 999, 'due', 'quiz', `${SITE}/mod/quiz/view.php?id=777002`);
+  const cal = await get('/api/calendar');
+  for (const id of [990001, 990002]) {
+    const e = cal.find((x) => x.id === id);
+    assert.ok(e, `échéance ${id} affichée`);
+    assert.equal(e.overdue, false, `échéance ${id} pas en retard`);
+  }
+});
+
+test('notes : la panne réseau affiche le nom de l\'exception, jamais un texte quelconque du natif', async () => {
+  await send('/api/token/login', { keep: true });
+  const real = rt.net.scodoc;
+  rt.net.scodoc = async () => { throw Object.assign(new Error('x'), { code: 'network', detail: 'ConnectException' }); };
+  await send('/api/grades/sync');
+  assert.match((await get('/api/grades')).status.error, /injoignable.*\(ConnectException\)$/);
+  rt.net.scodoc = async () => { throw Object.assign(new Error('x'), { code: 'network', detail: 'https://site/?ticket=ST-1' }); };
+  await send('/api/grades/sync');
+  assert.doesNotMatch((await get('/api/grades')).status.error, /ticket|https/);
+  rt.net.scodoc = real;
+});
+
+test('emploi du temps : une coupure passagère est réessayée, une panne durable signalée', async () => {
+  rt.env.ICAL_RETRY_MS = 0;
+  await setMeta('ical_url', `${SITE}/cal/ical/G1-FICTIF/schedule.ics`);
+  const real = rt.net.get;
+  let calls = 0;
+  rt.net.get = async (...a) => { if (!calls++) throw Object.assign(new Error('x'), { code: 'network' }); return real(...a); };
+  assert.ok((await syncTimetable()).events > 0);
+  assert.equal(calls, 2);
+  assert.equal(await getMeta('ical_error'), '');
+  rt.net.get = async () => { throw Object.assign(new Error('x'), { code: 'network', detail: 'ConnectException' }); };
+  await assert.rejects(syncTimetable());
+  assert.match(await getMeta('ical_error'), /ConnectException/);
+  rt.net.get = real;
+});
+
+test('messages : affichés, masqués pour de bon, gardés après une déconnexion', async () => {
+  rt.env.BROADCAST_URL = `${SITE}/__annonces`;
+  mock.state.annonces = [{ id: 'panne-1', title: 'Panne', body: 'Texte', notify: true }, { id: 'expire', title: 'Vieux', until: '2020-01-01' },
+    { id: 'piege', title: 'Piège', link: 'javascript:alert(1)' }, { id: 'MAUVAIS id', title: 'x' }];
+  const t = Math.floor(Date.now() / 1000);
+  assert.equal(await checkMessages(t), true);
+  assert.deepEqual((await get('/api/overview')).messages.map((m) => m.id), ['panne-1']);
+  assert.ok((await getMeta('broadcast_notified')).includes('panne-1'), 'vu en bandeau : pas de notification ensuite');
+  assert.equal(await checkMessages(t + 3600), false, 'pas de relecture avant 6 h');
+  assert.equal((await send('/api/messages/panne-1/dismiss')).status, 200);
+  await send('/api/auth/logout');
+  assert.equal(await checkMessages(t + 7 * 3600), true);
+  assert.deepEqual((await get('/api/overview')).messages, []);
+  rt.net.get = async () => { throw new Error('réseau'); };
+  assert.equal(await checkMessages(t + 14 * 3600), false);
+});
+
+test('fichiers publiés : annonces.json valide, nouveautes.json décrit la version en cours', async () => {
+  const read = async (f) => JSON.parse(await readFile(new URL(`../${f}`, import.meta.url), 'utf8'));
+  const { messages } = await read('annonces.json');
+  for (const m of messages) assert.deepEqual(cleanMessage(m), m, `message invalide : ${m?.id}`);
+  assert.equal(new Set(messages.map((m) => m.id)).size, messages.length);
+  const news = await read('nouveautes.json');
+  assert.equal((await read('package.json')).version, VERSION);
+  assert.ok(news[VERSION]?.length > 0, `nouveautes.json : rien pour ${VERSION}`);
+});
+
+test('migration 5 : table du bulletin recréée, données gardées', async () => {
+  const db = createDb(nodeDriver());
+  for (const q of SCHEMA) await db.exec(q);
+  for (const m of MIGRATIONS.filter((x) => x.version <= 4)) for (const q of m.up) await db.exec(q);
+  await db.run("INSERT INTO meta (key, value) VALUES ('schema_version', '4')");
+  await db.run("INSERT INTO course_alias (course_id, alias) VALUES (7, 'Réseaux')");
+  await ensureSchema(db);
+  const tables = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name);
+  assert.ok(tables.includes('scodoc'));
+  assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, '5');
+  assert.equal((await db.get('SELECT alias FROM course_alias WHERE course_id = 7')).alias, 'Réseaux');
+});
+
+test('notes : connexion sans garder les identifiants, pas de bulletin ni de mot de passe gardé', async () => {
+  assert.equal((await send('/api/token/login', {})).status, 200);
+  await startSync('test');
+  const g = await get('/api/grades');
+  assert.equal(g.status.configured, false);
+  assert.equal(g.bulletin, null);
+  assert.equal((await get('/api/overview')).setup.creds.stored, false);
+});
+
+test('notes : identifiants gardés à la connexion, bulletin rangé sans état civil, lisible hors ligne', async () => {
+  assert.equal((await send('/api/token/login', { keep: true })).status, 200);
+  const ov = await get('/api/overview');
+  assert.deepEqual(ov.setup.creds, { stored: true, blocked: false, user: 'etudiant' });
+  assert.equal(ov.setup.notes, true);
+  await startSync('test');
+  const raw = (await rt.db.all('SELECT json FROM scodoc')).map((r) => r.json).join();
+  assert.ok(!raw.includes('FICTIF-NOM') && !raw.includes('INE-FICTIF'), 'état civil retiré');
+  rt.net.net.connected = false;
+  const g = await get('/api/grades');
+  assert.equal(g.status.configured, true);
+  assert.equal(g.status.error, null);
+  assert.equal(g.bulletin.moyenne, 13.5);
+  const m = g.bulletin.modules.find((x) => x.raw === 'R101');
+  assert.equal(m.evaluations[0].note, 14);
+  assert.equal(m.moyenne, 14);
+  assert.equal(m.computed, true);
+  assert.deepEqual(g.semesters.map((x) => x.id), ['101']);
+  assert.ok(!g.bulletin.modules.some((x) => x.fresh), 'première lecture : rien de nouveau');
+  assert.equal(g.bulletin.modules.find((x) => x.raw === 'R102').evaluations[0].mark, 'Absent');
+});
+
+test('notes : une note publiée ensuite est « nouvelle » jusqu\'à ce que l\'écran Notes soit vu', async () => {
+  await send('/api/token/login', { keep: true });
+  await startSync('test');
+  await mock.handle(new Request(`${SITE}/__grade?on=1`));
+  await send('/api/grades/sync');
+  assert.equal((await get('/api/overview')).setup.notesNew, 1);
+  const m = (await get('/api/grades')).bulletin.modules.find((x) => x.raw === 'R101');
+  assert.equal(m.fresh, true);
+  assert.deepEqual(m.evaluations.map((e) => e.fresh), [false, true]);
+  await send('/api/grades/seen');
+  assert.equal((await get('/api/overview')).setup.notesNew, 0);
+});
+
+test('notes : mot de passe changé, refus signalé et plus aucun envoi', async () => {
+  await send('/api/token/login', { keep: true });
+  rt.net.setCredentials({ user: 'etudiant', password: 'ancien-mot-de-passe', host: new URL(SITE).host });
+  await startSync('test');
+  const g = await get('/api/grades');
+  assert.match(g.status.error, /refusé/);
+  assert.equal((await get('/api/overview')).setup.notes, false, 'aucun bulletin lu : onglet caché');
+  assert.equal(g.status.blocked, true);
+  assert.equal((await send('/api/grades/sync')).status, 502);
+});
+
+test('notes : oublier les identifiants efface le bulletin, la connexion eCampus reste', async () => {
+  await send('/api/token/login', { keep: true });
+  await startSync('test');
+  assert.ok((await get('/api/grades')).bulletin);
+  assert.equal((await send('/api/credentials', null, 'DELETE')).status, 200);
+  const g = await get('/api/grades');
+  assert.equal(g.status.configured, false);
+  assert.equal(g.bulletin, null);
+  assert.equal((await get('/api/overview')).setup.tokenSet, true);
+});
+
+test('token expiré avec identifiants gardés : reconnexion automatique, synchro menée à bout', async () => {
+  await send('/api/token/login', { keep: true });
+  await startSync('test');
+  await mock.handle(new Request(`${SITE}/__rotate`));
+  await startSync('test');
+  assert.equal(await getMeta('sync_error'), '');
+  assert.ok(Number(await getMeta('sync_finished')) > 0);
+  assert.notEqual(await getMeta('token_alert'), '1');
+});
+
+test('token expiré, reconnexion automatique refusée : session expirée signalée, pas de nouvel essai', async () => {
+  await send('/api/token/login', { keep: true });
+  await startSync('test');
+  rt.net.setCredentials({ user: 'etudiant', password: 'ancien-mot-de-passe', host: new URL(SITE).host });
+  await mock.handle(new Request(`${SITE}/__rotate`));
+  await startSync('test');
+  assert.equal(await getMeta('sync_error'), 'invalidtoken');
+  assert.equal((await rt.net.credentials()).blocked, true);
+});
+
+test('déconnexion : identifiants gardés et bulletin effacés', async () => {
+  await send('/api/token/login', { keep: true });
+  await startSync('test');
+  await send('/api/auth/logout');
+  assert.equal((await rt.net.credentials()).stored, false);
+  assert.equal((await rt.db.all('SELECT * FROM scodoc')).length, 0);
+});

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seuls les fichiers téléchargés et l'APK de mise à jour sont partagés, et seulement le temps de les ouvrir dans une autre appli. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="fichiers" path="fichiers/" />
+    <files-path name="maj" path="maj/" />
+</paths>

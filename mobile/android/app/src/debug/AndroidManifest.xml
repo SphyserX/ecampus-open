@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APK de test seulement : le faux eCampus est sur une adresse privée (10.0.2.2), qu'Android 17 ne laisse joindre
+     qu'avec la permission réseau local. L'APK réel n'en a pas besoin (eCampus est public). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>

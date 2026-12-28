@@ -1,0 +1,59 @@
+// Mise à jour de l'appli (hors Play Store) : recherche au plus une fois par jour à l'ouverture, ou sur demande dans les
+// réglages. Le natif lit le manifeste publié, télécharge et vérifie l'APK, puis ouvre l'installateur Android, qui demande
+// confirmation. Rien ne s'installe sans un appui de l'utilisateur.
+import { updateCheck, updateInstall } from '../../../platform/capacitor.mjs';
+
+const LAST_KEY = 'ecampus.update.lastCheck';
+const DAY_MS = 24 * 3600 * 1000;
+
+const MESSAGES = {
+  none: 'Pas de nouvelle version.',
+  timeout: 'Délai dépassé : réessaie avec un meilleur réseau.',
+  network: 'Pas de réseau : réessaie plus tard.',
+  hash: 'Téléchargement altéré : rien n\'a été installé.',
+  rejected: 'APK refusé (autre appli, autre version ou autre clé de signature) : rien n\'a été installé.',
+  http: 'Mise à jour introuvable sur le serveur.',
+  invalid: 'Annonce de mise à jour invalide : rien n\'a été installé.',
+  site: 'Adresse de mise à jour refusée.',
+  busy: 'Mise à jour déjà en cours.',
+};
+
+// phase : idle | checking | downloading ; info : dernier résultat de updateCheck ; error : message à afficher.
+export const update = $state({ phase: 'idle', info: null, error: '' });
+
+export async function checkUpdate() {
+  if (update.phase !== 'idle') return;
+  update.phase = 'checking';
+  update.error = '';
+  try {
+    update.info = await updateCheck();
+    localStorage.setItem(LAST_KEY, String(Date.now()));
+  } catch (e) {
+    update.error = MESSAGES[e.code] ?? 'Recherche impossible.';
+  } finally {
+    update.phase = 'idle';
+  }
+}
+
+// À l'ouverture : une recherche par jour au plus, sans message en cas d'échec (l'appli reste utilisable hors ligne).
+export async function checkUpdateDaily() {
+  const last = Number(localStorage.getItem(LAST_KEY)) || 0;
+  if (Date.now() - last < DAY_MS) return;
+  await checkUpdate();
+  update.error = '';
+}
+
+// L'installateur Android prend la main ; si l'utilisateur refuse, l'appli reste à sa version actuelle.
+export async function installUpdate() {
+  if (update.phase !== 'idle') return;
+  update.phase = 'downloading';
+  update.error = '';
+  try {
+    await updateInstall();
+  } catch (e) {
+    update.error = e.code === 'permission' ? e.message : (MESSAGES[e.code] ?? 'Mise à jour impossible.');
+    if (e.code === 'none') update.info = { ...update.info, available: false };
+  } finally {
+    update.phase = 'idle';
+  }
+}

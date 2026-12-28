@@ -1,0 +1,8 @@
+{
+  "0.9.0": [
+    "En cas de panne connue ou d'information importante, un message s'affiche à l'accueil, avec une notification que tu peux couper dans les Réglages.",
+    "Les nouveautés s'affichent une fois après chaque mise à jour.",
+    "Au premier lancement, l'appli rappelle qu'elle est non affiliée et qu'elle dépend d'eCampus.",
+    "L'accueil ne dit plus « Tous tes devoirs sont rendus » quand tu n'es pas connecté."
+  ]
+}

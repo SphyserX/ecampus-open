@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS seulement, autorités système seulement (sauf l'exception Celcat ci-dessous). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- Celcat de l'IUT de Vélizy : le serveur n'envoie pas toujours son certificat intermédiaire (GEANT TLS RSA 1, émis par
+         HARICA TLS RSA Root CA 2021, copie de certs/). Il est ajouté pour ces deux noms seulement ; TLS reste vérifié. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">celcat.iut-velizy.uvsq.fr</domain>
+        <domain includeSubdomains="false">celcat.rambouillet.iut-velizy.uvsq.fr</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/geant_tls_rsa_1" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

@@ -1,0 +1,103 @@
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+// Clé de signature unique pour tous les APK (test et réel), gardée hors du dépôt : ~/.android-keys/ecampus-mobile/keystore.properties
+// (ou le chemin de ECAMPUS_KEYSTORE_PROPS). Sans elle, la construction s'arrête : un APK signé autrement ne se mettrait pas à jour.
+def keyProps = new Properties()
+def keyFile = file(System.getenv('ECAMPUS_KEYSTORE_PROPS') ?: "${System.getProperty('user.home')}/.android-keys/ecampus-mobile/keystore.properties")
+if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
+
+// Site de l'APK de test : la machine hôte de l'émulateur (10.0.2.2) seulement, jamais l'APK réel.
+def FAUX_ECAMPUS = 'http://10.0.2.2:8788'
+def testSite = (project.findProperty('ecampusTestSite') ?: FAUX_ECAMPUS).toString()
+if (!(testSite ==~ /http:\/\/10\.0\.2\.2:\d{1,5}/)) throw new GradleException("ecampusTestSite refusé : ${testSite}")
+// -PecampusReel=1 : APK de debug (WebView inspectable) branché sur le vrai eCampus et le vrai ScoDoc, paquet .reel.
+def reelDebug = project.findProperty('ecampusReel') == '1'
+
+android {
+    namespace = "io.github.sphyserx.ecampus"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "io.github.sphyserx.ecampus"
+        minSdkVersion rootProject.ext.minSdkVersion
+        // ecampusVersionCode : seulement pour l'essai de mise à jour sur émulateur (APK « plus récent » sans changer le code).
+        versionCode Integer.parseInt((project.findProperty('ecampusVersionCode') ?: '15').toString())
+        versionName "0.9.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures { buildConfig = true }
+    signingConfigs {
+        ecampus {
+            if (!keyFile.exists()) throw new GradleException("Clé de signature introuvable : ${keyFile}")
+            storeFile file(keyProps['storeFile'])
+            storePassword keyProps['storePassword']
+            keyAlias keyProps['keyAlias']
+            keyPassword keyProps['keyPassword']
+        }
+    }
+    buildTypes {
+        debug {
+            // APK de test, installable à côté de l'appli réelle : faux eCampus (.test) par défaut, ou Moodle de test du
+            // réseau local avec -PecampusTestSite=http://10.0.2.2:8789 (.moodle, installable à côté du premier).
+            applicationIdSuffix reelDebug ? ".reel" : testSite == FAUX_ECAMPUS ? ".test" : ".moodle"
+            // Seul site auquel le jeton peut être lié, et où la connexion peut commencer (contrôlé par le code natif).
+            buildConfigField "String", "ECAMPUS_URL", reelDebug ? '"https://ecampus.paris-saclay.fr"' : "\"${testSite}\""
+            // Manifeste update.json et APK de mise à jour (faux eCampus en test, releases GitHub en réel).
+            buildConfigField "String", "UPDATE_BASE", '"http://10.0.2.2:8788/__update/"'
+            // Messages de l'auteur (core/messages.mjs lit la même adresse, appli ouverte).
+            buildConfigField "String", "BROADCAST_URL", '"http://10.0.2.2:8788/__annonces"'
+            // Site des bulletins ScoDoc : faux ScoDoc du faux eCampus en test.
+            buildConfigField "String", "SCODOC_URL", reelDebug ? '"https://bulletins.iut-velizy.uvsq.fr"' : "\"${testSite}/scodoc\""
+            // Seul hôte (avec celui où le mot de passe a été tapé) où il peut partir pour le bulletin : le CAS du faux eCampus.
+            buildConfigField "String", "SCODOC_CAS", reelDebug ? '"cas2.uvsq.fr"' : "\"${new URI(testSite).authority}\""
+            signingConfig signingConfigs.ecampus
+        }
+        release {
+            signingConfig signingConfigs.ecampus
+            buildConfigField "String", "ECAMPUS_URL", '"https://ecampus.paris-saclay.fr"'
+            buildConfigField "String", "UPDATE_BASE", '"https://github.com/SphyserX/ecampus-mobile/releases/latest/download/"'
+            buildConfigField "String", "BROADCAST_URL", '"https://raw.githubusercontent.com/SphyserX/ecampus-mobile/main/annonces.json"'
+            buildConfigField "String", "SCODOC_URL", '"https://bulletins.iut-velizy.uvsq.fr"'
+            // CAS vers lequel le site des bulletins renvoie (relevé le 28/12/2026) ; s'il change, l'appli refuse d'y envoyer
+            // le mot de passe et le dit (code « host »).
+            buildConfigField "String", "SCODOC_CAS", '"cas2.uvsq.fr"'
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // Synchro en arrière-plan (SyncWorker, en Kotlin).
+    implementation "androidx.work:work-runtime-ktx:2.12.0"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
