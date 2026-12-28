@@ -122,6 +122,18 @@ test('emploi du temps : formats Celcat, ADE et Hyperplanning, épreuves reconnue
   assert.equal(examKind('Devoir surveillé n°2'), 'DS');
 });
 
+test('emploi du temps : « Contrôle » dans un titre de cours n\'est pas une épreuve, le type de Celcat fait foi', () => {
+  const type = (s) => parseIcs(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:x\nDTSTART:20270111T080000Z\nDTEND:20270111T100000Z\nSUMMARY:${s}\nDESCRIPTION:MARTIN Léa\\;B1\nEND:VEVENT\nEND:VCALENDAR`)[0];
+  assert.equal(type('R3.05 - Contrôle de gestion; CM').type, 'CM');
+  assert.equal(type('R3.05 - Examen clinique; TP').type, 'TP');
+  assert.equal(type('R3.05 - Contrôle de gestion; DS').type, 'DS');
+  assert.equal(type('R3.05 - Contrôle de gestion; Contrôle').type, 'Examen');
+  for (const t of ['Contrôle de gestion', 'Contrôle industriel', 'Droit des contrôles', 'Contrôle de gestion - TD - G2']) assert.equal(examKind(t), null, t);
+  for (const t of ['Contrôle', 'Algèbre - Contrôle', 'Contrôle continu Algèbre', 'Contrôle n°2', 'Contrôle 1 - Physique', 'Contrôle terminal']) assert.equal(examKind(t), 'Examen', t);
+  const p = type('P1.01 - Portfolio; TD');
+  assert.deepEqual([p.code, p.title, p.type, p.teacher, p.grp], ['P1.01', 'Portfolio', 'TD', 'MARTIN Léa', 'B1']);
+});
+
 test('emploi du temps : serveur en panne (502) signalé comme panne, pas comme mauvais lien', async () => {
   const r = await api.fetch(new Request('http://app/api/settings/ical', { method: 'PUT', body: JSON.stringify({ url: `${SITE}/cal/panne.ics` }) }));
   const j = await r.json();
@@ -420,6 +432,11 @@ test('étape 5 : fichiers gardés renvoyés (Moodle remplace toute la zone)', as
   await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'nouveau.pdf')] });
   const check = await req('POST', `/api/assignments/${id}/deposit/check`);
   assert.deepEqual(check.final.sort(), ['ancien.pdf', 'nouveau.pdf']);
+  const { download } = rt.net, avant = mock.state.saved.length;
+  rt.net.download = async (...a) => { await download(...a); return { size: 5 }; };
+  assert.match(JSON.stringify(await req('POST', `/api/assignments/${id}/deposit/send`, { seen: ['ancien.pdf'] })), /pas pu être relu en entier/);
+  assert.equal(mock.state.saved.length, avant, 'fichier gardé mal relu : rien envoyé');
+  rt.net.download = download;
   const sent = await req('POST', `/api/assignments/${id}/deposit/send`, { seen: ['ancien.pdf'] });
   assert.equal(sent.ok, true, JSON.stringify(sent));
   assert.deepEqual(mock.state.saved.at(-1).files.map((f) => f.name).sort(), ['ancien.pdf', 'nouveau.pdf']);

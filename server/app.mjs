@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { searchUpdate } from './update.mjs';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { bodyLimit } from 'hono/body-limit';
 import { rt } from '../core/runtime.mjs';
@@ -268,6 +269,8 @@ export function createApp() {
     return c.json({ ok: true });
   });
   app.post('/api/push/test', async (c) => c.json({ sent: await pushAll({ title: 'eCampus', body: 'Les notifications fonctionnent.', url: '/', tag: 'test' }) }));
+  // Recherche d'une nouvelle version, à la demande (Réglages).
+  app.post('/api/update/check', async (c) => c.json(await searchUpdate()));
   // Mise à jour en un clic (Cloudflare) : état, token (jamais renvoyé), lancement.
   app.get('/api/selfupdate', (c) => c.json(updateStatus()));
   app.put('/api/selfupdate/token', async (c) => {

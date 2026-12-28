@@ -62,12 +62,20 @@ export function examKind(text) {
   const low = w.map((x) => x.toLowerCase());
   if (low.some((x) => x === 'soutenance' || x === 'soutenances')) return 'Soutenance';
   if (w.some((x) => x === 'DS' || x === 'DST') || low.some((x, i) => /^devoirs?$/.test(x) && /^surveilles?$/.test(low[i + 1] ?? ''))) return 'DS';
-  if (w.some((x) => /^C[CT]\d*$/.test(x)) || low.some((x) => /^(examens?|partiels?|rattrapages?|controles?|interrogations?|interros?)$/.test(x))) return 'Examen';
+  if (w.some((x) => /^C[CT]\d*$/.test(x)) || low.some((x) => /^(examens?|partiels?|rattrapages?|interrogations?|interros?)$/.test(x)) || isTest(text)) return 'Examen';
   return null;
 }
+// « Contrôle » est aussi un mot de titre de cours (« Contrôle de gestion », « Contrôle industriel ») : une épreuve seulement
+// s'il est seul entre deux séparateurs, suivi d'un numéro, ou de continu, terminal, final, intermédiaire, écrit.
+function isTest(text) {
+  return String(text ?? '').split(/\s[-–—|:]\s|[;,()\n]/).some((part) => {
+    const w = words(part).map((x) => x.toLowerCase());
+    return w.some((x, i) => /^controles?$/.test(x) && ((i === 0 && w.length === 1) || /^(continus?|termina(l|ux)|fina(l|ux)|intermediaires?|ecrits?|n|no|\d+)$/.test(w[i + 1] ?? '')));
+  });
+}
 
-// Celcat : « R1.04 - Titre; Type » (code de ressource ou de SAE à point), enseignant et groupe en tête de la description.
-const CELCAT_CODE = /^((?:R|SAE)\s?\d+\.\d+)\s+-\s+/i;
+// Celcat : « R1.04 - Titre; Type » (code de ressource, de SAE, de portfolio… : lettres et numéro à point), enseignant et groupe en tête de la description.
+const CELCAT_CODE = /^([A-ZÉ]{1,4}\s?\d+\.\d+)\s+-\s+/i;
 
 export function parseIcs(text) {
   const lines = text.replace(/\r/g, '').replace(/\n[ \t]/g, '').split('\n');
@@ -91,7 +99,8 @@ export function parseIcs(text) {
     const first = unescape(e.DESCRIPTION ?? '').split('\n')[0].split(/;\s*/);
     const [who, grp = ''] = first.length > 1 ? first : ['', first[0] ?? ''];
     const type = kind(rest.join(' '));
-    return { ...base, code, title: head.replace(CELCAT_CODE, ''), type: examKind(type) ?? examKind(head) ?? (type || null), teacher: who || null, grp: grp || null };
+    return { ...base, code, title: head.replace(CELCAT_CODE, ''), // Type donné par Celcat (CM, TD, DS…) : il fait foi. Le titre ne sert que s'il manque.
+      type: type ? examKind(type) ?? type : examKind(head), teacher: who || null, grp: grp || null };
   }).filter((e) => e.start && e.end);
 }
 

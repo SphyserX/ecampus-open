@@ -74,7 +74,7 @@
     {/if}
     {#if busy}<p class="banner" role="status">Lecture du bulletin…</p>{/if}
 
-    {#if data.semesters.length > 1}
+    {#if data.semesters?.length > 1}
       <div class="chipbar" role="group" aria-label="Semestre">
         {#each data.semesters as s (s.id)}
           <button class="chip" aria-pressed={(sem ?? data.semesters[0].id) === s.id} onclick={() => (sem = s.id)}>{s.titre}</button>

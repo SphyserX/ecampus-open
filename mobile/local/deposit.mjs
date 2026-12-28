@@ -1,7 +1,7 @@
 // Dépôt préparé sur le téléphone (possible hors ligne), puis envoyé par core/deposit.mjs : il ne part que sur demande explicite,
 // jamais tout seul, et jamais si eCampus a changé depuis la préparation sans que l'utilisateur ait revu et confirmé.
 import { rt } from '../../core/runtime.mjs';
-import { DepositError, sameNames, assignment, serverFiles, readServer, problems, transfer, transferError, verify } from '../../core/deposit.mjs';
+import { DepositError, sameNames, assignment, serverFiles, readServer, problems, transfer, checkCopy, transferError, verify } from '../../core/deposit.mjs';
 import { uploadName, uniqueName } from '../../core/moodlefile.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -128,8 +128,8 @@ export async function sendDeposit(id, { seen }) {
         // Copie temporaire nommée sans le nom du fichier : un nom accepté par Moodle (255 caractères) dépasserait la limite
         // des noms du système de fichiers (255 octets).
         const path = `depots/${id}/garde-${Date.now()}-${tmp.length}.tmp`;
-        await rt.net.download(f.url, path);
         tmp.push(path);
+        checkCopy(f, (await rt.net.download(f.url, path))?.size);
         return (await rt.net.upload(path, f.name, itemid)).itemid;
       },
       sendNew: async (f, itemid) => (await rt.net.upload(f.path, f.name, itemid)).itemid,

@@ -32,7 +32,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     mod_assign_get_assignments: () => ({ courses: getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })) }),
     mod_assign_get_submission_status: (p) => {
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
-      const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 10, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
+      const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 14, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
       return { lastattempt: { canedit: true, submission: { status: saved ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } } };
     },
     core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
@@ -131,6 +131,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     if (url.pathname === '/cal/redirect-ok') return new Response(null, { status: 302, headers: { location: '/cal/ical/G1-FICTIF/schedule.ics' } });
     if (url.pathname === '/cal/redirect-interne') return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });
     if (url.pathname === '/cal/page.html') return new Response('<html>pas un calendrier</html>', { headers: { 'content-type': 'text/html' } });
+    if (url.pathname === '/__casse') { state.casse = url.searchParams.get('on') === '1'; return Response.json({ ok: true }); }
     if (url.pathname === '/__rotate') { valid = url.searchParams.get('to') || 'fedcba9876543210fedcba9876543210'; return Response.json({ ok: true }); }
     if (url.pathname === '/__stats') return Response.json({ calls: state.calls, byFunction: state.byFunction, saved: state.saved.length });
     const bad = (errorcode) => Response.json({ exception: 'moodle_exception', errorcode, message: errorcode });
@@ -153,6 +154,8 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     if (/^\/(webservice\/)?pluginfile\.php\//.test(url.pathname)) {
       state.calls++;
       if (url.searchParams.get('token') !== valid) return new Response('refusé', { status: 403 });
+      // /__casse?on=1 : une erreur en JSON, code 200, à la place des fichiers.
+      if (state.casse) return Response.json({ error: 'Fichier indisponible', errorcode: 'filenotfound' });
       return new Response('contenu fictif', { headers: { 'content-type': url.pathname.endsWith('.html') ? 'text/html' : 'application/pdf' } });
     }
     return new Response('introuvable', { status: 404 });

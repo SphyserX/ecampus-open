@@ -31,6 +31,13 @@ export async function readServer(id, { kept = '' } = {}) {
   return { locked: !sub?.can_edit, files: await serverFiles(id) };
 }
 
+// Fichier déjà déposé, relu pour être renvoyé avec les nouveaux : si eCampus a répondu autre chose (page ou message d'erreur),
+// la taille diffère, et l'envoi s'arrête avant de remplacer le vrai fichier.
+export function checkCopy(file, size) {
+  if (file.size == null || size == null || Number(size) === Number(file.size)) return;
+  throw new DepositError(`« ${file.name} », déjà déposé, n'a pas pu être relu en entier sur eCampus. Rien n'a été modifié : réessaie plus tard.`, 502);
+}
+
 // Problèmes qui empêchent l'envoi (mêmes règles qu'eCampus), calculés sur l'état final. `final` : noms ; `added` : { name, size }.
 export function problems(a, final, added) {
   const out = [];

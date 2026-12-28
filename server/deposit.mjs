@@ -1,7 +1,7 @@
 // Dépôt envoyé depuis le navigateur, en une requête : les nouveaux fichiers, les noms à garder (`keep`) et ceux que l'écran
 // affichait (`base`), pour ne rien remplacer si eCampus a changé entre-temps. Règles, envoi et vérification : core/deposit.mjs.
 import { rt } from '../core/runtime.mjs';
-import { DepositError, assignment, readServer, problems, transfer, transferError, verify, sameNames } from '../core/deposit.mjs';
+import { DepositError, assignment, readServer, problems, transfer, checkCopy, transferError, verify, sameNames } from '../core/deposit.mjs';
 import { uploadName } from '../core/moodlefile.mjs';
 import { fetchFile, uploadDraft } from './net.mjs';
 
@@ -43,7 +43,11 @@ export async function deposit(id, c) {
   try {
     await transfer(a, {
       kept, added,
-      copyKept: async (f, itemid) => uploadDraft(itemid, f.name, await (await fetchFile(f.url)).arrayBuffer()),
+      copyKept: async (f, itemid) => {
+        const data = await (await fetchFile(f.url)).arrayBuffer();
+        checkCopy(f, data.byteLength);
+        return uploadDraft(itemid, f.name, data);
+      },
       sendNew: (f, itemid) => uploadDraft(itemid, f.name, f.data),
     });
   } catch (e) { throw transferError(e); }

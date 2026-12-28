@@ -2,6 +2,16 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.6.1
+
+### Nouveautés
+- **Rechercher une mise à jour** quand tu veux : Réglages, Appli, « Rechercher ». La vérification automatique, une fois par jour, ne change pas.
+
+### Corrections
+- **Agenda.** Un cours dont le titre contient « Contrôle » (« Contrôle de gestion » par exemple) n'est plus pris pour un examen. Les séances d'un portfolio (P1.01…) retrouvent leur type, leur enseignant et leur groupe.
+- **Dépôts.** Quand tu ajoutes un fichier à un dépôt, ceux que tu gardes sont relus et leur taille est contrôlée. Si eCampus répond mal, l'envoi s'arrête et ton dépôt reste intact.
+- La récupération du token en ligne de commande (`npm run token`) remarche.
+
 ## 1.6.0
 
 ### Nouveautés

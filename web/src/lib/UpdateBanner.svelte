@@ -10,8 +10,10 @@
   // Masquer dans un onglet ou une fenêtre de l'appli masque aussi dans les autres.
   $effect(() => {
     const on = (e) => { if (e.key === KEY) dismissed = e.newValue; };
-    addEventListener('storage', on);
-    return () => removeEventListener('storage', on);
+    // « Voir » dans les Réglages : une version masquée se montre de nouveau.
+    const again = () => { dismissed = null; };
+    addEventListener('storage', on); addEventListener('update-show', again);
+    return () => { removeEventListener('storage', on); removeEventListener('update-show', again); };
   });
   const u = $derived(app.data?.update ?? null);
   const su = $derived(app.data?.selfUpdate ?? { available: false, configured: false });

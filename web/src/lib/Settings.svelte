@@ -1,6 +1,7 @@
 <script>
   import Sheet from '../../../ui/Sheet.svelte';
-  import { app, startSync } from './store.svelte.js';
+  import { app, startSync, loadOverview } from './store.svelte.js';
+  import { go } from '../../../ui/nav.svelte.js';
   import { push, togglePush } from './push.svelte.js';
   import { theme, setTheme } from '../../../ui/theme.svelte.js';
   import { auth, logout } from './auth.svelte.js';
@@ -25,6 +26,25 @@
   }
   const toggle = (key, tok) => save({ [key]: prefs[key].includes(tok) ? prefs[key].filter((x) => x !== tok) : [...prefs[key], tok] });
   const chip = (t) => t.replace(/d$/, ' j').replace(/h$/, ' h').replace(/m$/, ' min');
+
+  // Recherche d'une nouvelle version à la demande ; l'installation se fait depuis le bandeau de l'accueil.
+  const SEARCH = { off: 'Recherche désactivée sur cette installation (UPDATE_CHECK)', limited: 'GitHub limite les demandes : réessaie dans une heure', busy: 'Recherche déjà en cours', error: 'Recherche impossible : réessaie plus tard' };
+  let searching = $state(false), searched = $state('');
+  async function searchUpdate() {
+    if (searching) return;
+    searching = true; searched = '';
+    try {
+      const r = await fetch('/api/update/check', { method: 'POST' });
+      const j = r.ok ? await r.json() : { result: 'error' };
+      await loadOverview();
+      searched = j.result === 'ok' ? (j.update ? '' : 'Appli à jour') : SEARCH[j.result] ?? SEARCH.error;
+    } catch { searched = 'Serveur injoignable'; } finally { searching = false; }
+  }
+  function showUpdate() {
+    try { localStorage.removeItem('update-dismissed'); } catch { /* stockage refusé */ }
+    dispatchEvent(new Event('update-show'));
+    onclose?.(); go('#/', { replace: true });
+  }
 
   const refused = $derived(/token/i.test(app.data?.sync?.error ?? ''));
   const last = $derived.by(() => {
@@ -114,6 +134,14 @@
 
   <h3 class="setlabel">Appli</h3>
   <div class="group set">
+    <div class="setrow">
+      <span class="lb">Mise à jour<span class="hint" class:on={app.data?.update} role="status">{searching ? 'Recherche…' : searched || (app.data?.update ? `Version ${app.data.update.latest} disponible` : 'Vérifiée une fois par jour')}</span></span>
+      {#if app.data?.update && !searching}
+        <button class="btn pri sm" onclick={showUpdate}>Voir</button>
+      {:else}
+        <button class="tbtn" disabled={searching} onclick={searchUpdate}>Rechercher</button>
+      {/if}
+    </div>
     {#if app.data?.selfUpdate?.available}
       <div class="setrow">
         <span class="lb">Mise à jour en un clic<span class="hint" class:on={app.data.selfUpdate.configured}>{app.data.selfUpdate.configured ? `Activée · Worker ${app.data.selfUpdate.script}` : 'Désactivée : token Cloudflare à donner une fois'}</span></span>

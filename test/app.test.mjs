@@ -343,6 +343,14 @@ test('dépôt de fichiers : relecture, envoi, vérification après coup', async 
   assert.deepEqual(out.actual.map((f) => f.name), ['rendu.pdf']);
   const bad = new FormData(); bad.set('keep', '[]'); bad.set('base', '["rendu.pdf"]'); bad.append('file', new Blob(['x']), 'rendu.exe');
   assert.equal((await req(`/api/assignments/${id}/deposit`, { method: 'POST', body: bad }, cookie)).status, 400, 'type refusé');
+  // Fichier gardé que le serveur rend mal (erreur JSON en code 200) : rien n'est envoyé, le vrai fichier reste.
+  const garde = () => { const f = new FormData(); f.set('keep', '["rendu.pdf"]'); f.set('base', '["rendu.pdf"]'); f.append('file', new Blob(['y']), 'annexe.pdf'); return req(`/api/assignments/${id}/deposit`, { method: 'POST', body: f }, cookie); };
+  await fetch(`${mock.url}/__casse?on=1`);
+  const casse = await garde();
+  await fetch(`${mock.url}/__casse`);
+  assert.equal(casse.status, 502);
+  assert.match((await casse.json()).error, /rendu\.pdf.*Rien n'a été modifié/);
+  assert.deepEqual((await (await req(`/api/assignments/${id}`, {}, cookie)).json()).submission.files.map((f) => f.name), ['rendu.pdf']);
   const stale = new FormData(); stale.set('keep', '[]'); stale.set('base', '[]'); stale.append('file', new Blob(['x']), 'a.pdf');
   assert.equal((await req(`/api/assignments/${id}/deposit`, { method: 'POST', body: stale }, cookie)).status, 409, 'dépôt changé entre-temps');
 });

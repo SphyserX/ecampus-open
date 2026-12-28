@@ -28,7 +28,7 @@ const mock = await startMock({ courses: 1, assignmentsPerCourse: 1 });
 after(() => { gh.closeAllConnections(); gh.close(); mock.close(); });
 
 const { VERSION } = await import('../server/version.mjs');
-const { isNewer, parseTag, checkUpdate, updateInfo } = await import('../server/update.mjs');
+const { isNewer, parseTag, checkUpdate, searchUpdate, updateInfo } = await import('../server/update.mjs');
 const { getMeta, setMeta } = await import('../server/db.mjs');
 const { createApp } = await import('../server/app.mjs');
 const { tick } = await import('../server/planner.mjs');
@@ -68,6 +68,25 @@ test('nouvelle release : mémorisée, et updateInfo la décrit', async () => {
   assert.deepEqual(updateInfo(), { current: VERSION, latest: '9.9.9', url: 'https://github.com/SphyserX/ecampus-open/releases/tag/v9.9.9' });
   assert.equal(Number(getMeta('update_checked')), now);
   void rt;
+});
+
+test('recherche à la demande : sans attendre 24 h, une requête par minute au plus, échec dit', async () => {
+  setup();
+  await checkUpdate(5_000_000);
+  assert.equal((await searchUpdate(5_000_100)).update.latest, '9.9.9');
+  assert.equal(hits.length, 2);
+  assert.equal((await searchUpdate(5_000_130)).result, 'ok');
+  assert.equal(hits.length, 2, 'appuis répétés : pas de nouvelle requête');
+  reply = { status: 429, body: {} };
+  assert.equal((await searchUpdate(5_000_300)).result, 'limited');
+  reply = { status: 500, body: {} };
+  assert.equal((await searchUpdate(5_000_400)).result, 'error');
+  assert.equal(updateInfo().latest, '9.9.9', 'ce qui était connu reste');
+  reply = { status: 200, body: release(`v${VERSION}`) };
+  assert.deepEqual(await searchUpdate(5_000_500), { result: 'ok', update: null });
+  setup({ UPDATE_CHECK: 'off' });
+  assert.equal((await searchUpdate(1)).result, 'off');
+  assert.equal(hits.length, 0);
 });
 
 test('au plus un contrôle par 24 h ; le suivant part après 24 h', async () => {

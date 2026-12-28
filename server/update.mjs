@@ -31,10 +31,23 @@ const RELEASE_URL = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/
 let checking = false;
 // Deux passages du planificateur qui se chevauchent (cron et alarme) ne font qu'une requête : le second ne fait rien
 // (il n'attend pas la requête de l'autre, qui appartient à une autre invocation du Worker).
-export async function checkUpdate(now = nowSec()) {
-  if (checking) return;
+export async function checkUpdate(now = nowSec(), force = false) {
+  if (checking) return 'busy';
   checking = true;
-  try { await runCheck(now); } finally { checking = false; }
+  try { return await runCheck(now, force); } finally { checking = false; }
+}
+
+// Recherche demandée dans les Réglages : sans attendre le contrôle quotidien, une requête par minute au plus.
+const MANUAL_EVERY = 60;
+export async function searchUpdate(now = nowSec()) {
+  if (!enabled()) return { result: 'off', update: null };
+  const last = Number(getMeta('update_manual')) || 0;
+  let result = 'ok';
+  if (last > now || now - last >= MANUAL_EVERY) {
+    result = await checkUpdate(now, true);
+    if (result === 'ok') setMeta('update_manual', now);
+  }
+  return { result, update: updateInfo() };
 }
 
 const HEADERS = { 'user-agent': 'ecampus-open' };
@@ -69,28 +82,29 @@ async function fromApi(url) {
   return { tag: j?.tag_name, url: j?.html_url };
 }
 
-async function runCheck(now) {
-  if (!enabled()) return;
+// Rend ok, off, skipped, limited ou error.
+async function runCheck(now, force) {
+  if (!enabled()) return 'off';
   const last = getMeta('update_checked');
-  if (last !== null && Number(last) <= now && now - Number(last) < DAY) return; // une date future (horloge déréglée) ne bloque pas
+  if (!force && last !== null && Number(last) <= now && now - Number(last) < DAY) return 'skipped'; // une date future (horloge déréglée) ne bloque pas
   try {
     const r = rt.env.UPDATE_URL ? await fromApi(rt.env.UPDATE_URL) : await fromRedirect();
     if (r.none) { // aucune release publiée
       setMeta('update_latest', '');
       setMeta('update_url', '');
       setMeta('update_checked', now);
-      return;
+      return 'ok';
     }
     if (r.limited) { // quota par adresse IP, partagée sur un Worker : l'essai suivant sort souvent par une autre adresse
       console.warn(`mise à jour : GitHub répond ${r.limited} (limite de débit), nouvel essai dans une heure`);
       setMeta('update_checked', now - DAY + RETRY);
-      return;
+      return 'limited';
     }
     const v = parseTag(r.tag);
     if (typeof r.tag === 'string' && !v) { // étiquette qui n'est pas une version (préversion, nom libre) : on garde ce qui était annoncé
       console.warn(`mise à jour : étiquette ${JSON.stringify(r.tag.slice(0, 40))} ignorée (seules les étiquettes vX.Y.Z sont annoncées)`);
       setMeta('update_checked', now);
-      return;
+      return 'ok';
     }
     if (!v || typeof r.url !== 'string' || r.url.length > 300 || !RELEASE_URL.test(r.url)) throw new Error('réponse inattendue');
     // GitHub désigne « latest » : l'annonce suit cette release, qui est la dernière créée (publier dans l'ordre croissant).
@@ -98,9 +112,11 @@ async function runCheck(now) {
     setMeta('update_url', r.url);
     setMeta('update_checked', now);
     if (isNewer(v.join('.'), VERSION)) await fetchNotes(v.join('.'), r.url);
+    return 'ok';
   } catch (e) {
     console.warn(`mise à jour : contrôle échoué (${String(e?.message ?? e).slice(0, 80)}), nouvel essai dans une heure`);
     setMeta('update_checked', now - DAY + RETRY);
+    return 'error';
   }
 }
 
