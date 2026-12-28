@@ -42,17 +42,17 @@
 
       {#if b.ues.length}
         <h2 class="grp">Compétences <span class="n">{b.ues.length}</span></h2>
-        {#each b.ues as u (u.code)}
-          <div class="grade" style="--c:{u.color ?? 'var(--mu)'}">
-            <div class="gname"><b><i class="dot"></i>{u.titre}</b>{#if u.rang?.value}<p class="fb">Rang {String(u.rang.value).replace(/ ex$/, ' ex æquo')}{u.rang.total ? ` sur ${u.rang.total}` : ''}</p>{/if}</div>
+        <div class="group">{#each b.ues as u (u.code)}
+          <div class="grade">
+            <div class="gname"><b>{u.titre}</b>{#if u.rang?.value}<p class="fb">Rang {String(u.rang.value).replace(/ ex$/, ' ex æquo')}{u.rang.total ? ` sur ${u.rang.total}` : ''}</p>{/if}</div>
             <div class="when"><b class={tone(u.moyenne)}>{fmt(u.moyenne)}</b>{#if u.stats?.moy != null}<small>promo {fmt(u.stats.moy)}</small>{/if}</div>
           </div>
-        {/each}
+        {/each}</div>
       {/if}
 
       {#each groups as g (g.k)}
         <h2 class="grp">{g.label} <span class="n">{g.rows.length}</span></h2>
-        {#each g.rows as m (m.code)}
+        <div class="group">{#each g.rows as m (m.code)}
           <details class="gmod">
             <summary>
               <div class="gname"><b>{m.code} · {m.titre}</b><p class="fb">{[graded(m) ? `${graded(m)} note${graded(m) > 1 ? 's' : ''} sur ${m.evaluations.length}` : m.evaluations.length ? 'Pas encore de note' : 'Aucune évaluation', m.computed ? 'moyenne indicative' : ''].filter(Boolean).join(' · ')}</p></div>
@@ -66,7 +66,7 @@
               </div>
             {/each}
           </details>
-        {/each}
+        {/each}</div>
       {/each}
     {:else if !data.status.error}
       <div class="empty"><Icon name="grade" /><b>Pas encore de bulletin</b><span>Il apparaît ici après la prochaine synchronisation.</span></div>

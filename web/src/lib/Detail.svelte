@@ -7,7 +7,7 @@
   import { back } from './nav.svelte.js';
   import { markdown } from './markdown.js';
   import { ecampusLink } from './ecampus.js';
-  import { longDateTime, shortDate, shortCountdown, urgency, bytes, shortCourse, courseColor } from './format.js';
+  import { longDateTime, shortDate, shortCountdown, urgency, bytes, shortCourse } from './format.js';
 
   let { id } = $props();
   let d = $state(null);
@@ -16,6 +16,8 @@
   let more = $state(false);
   let noteView = $state(false);
   let timer;
+  // Barre d'action du dépôt affichée : le contenu garde de la place sous elle.
+  let bar = $state(false);
 
   $effect(() => {
     const current = id; ui.rev;
@@ -54,23 +56,21 @@
     {#if d}{@const l = ecampusLink(d.ecampusUrl)}<a class="iconbtn" href={l.href} target={l.newTab ? '_blank' : undefined} rel="noopener noreferrer" aria-label="Ouvrir sur eCampus"><Icon name="ext" /></a>{/if}
   </header>
 
-  <div class="body">
+  <div class="body" class:withbar={bar}>
     {#if error}
       <p class="empty">{error}</p>
     {:else if !d}
       <div class="sk title"></div><div class="sk tall"></div>
     {:else}
-      <div class="crumb"><i class="dot" style="--c:{courseColor(d.courseId)}"></i>{d.course}</div>
+      <div class="crumb">{d.course}</div>
       <h1 class="dtitle">{#each d.name.split('_') as part, i}{#if i}_<wbr>{/if}{part}{/each}</h1>
 
-      <section class="panel" aria-label="Échéance et statut">
+      <section class="panel due" aria-label="Échéance et statut">
         <div class="r">
-          <div><span class="l">À rendre avant le</span><span class="v">{longDateTime(d.duedate).replace(/ \d{4},/, ',')}</span></div>
-        </div>
-        <div class="r">
+          <div><span class="v">{longDateTime(d.duedate).replace(/ \d{4},/, ',')}</span><span class="l">À rendre avant le</span></div>
           {#if d.state !== 'rendu'}<b class="left {urg}">{shortCountdown(d.duedate, app.now)}</b>{/if}
-          <StateChip state={d.state} />
         </div>
+        <div class="r"><StateChip state={d.state} /></div>
         {#if d.cutoff && d.cutoff !== d.duedate}<span class="muted">Date limite : {longDateTime(d.cutoff).replace(/ \d{4},/, ',')}</span>{/if}
         {#if d.allowfrom}<span class="muted">Ouvert le {shortDate(d.allowfrom).split(',')[0]}</span>{/if}
       </section>
@@ -90,7 +90,7 @@
 
       <h2 class="sec">Ton dépôt</h2>
       {#if d.rules.files}
-        {#key d.id}<Deposit {d} onsaved={reload} />{/key}
+        {#key d.id}<Deposit {d} onsaved={reload} bind:bar />{/key}
       {:else}
         {#each d.submission.files as f}<div class="file"><FileIcon name={f.name} url={f.url} /><span class="nm">{f.name}<small>{bytes(f.size)}</small></span></div>{/each}
         {#if !d.submission.files.length && !d.submission.text}<p class="hint-p">Rien n'est déposé pour l'instant.</p>{/if}
@@ -98,7 +98,7 @@
       {#if d.submission.text}<div class="prose small">{@html d.submission.text}</div>{/if}
 
       <div class="sechead"><h2 class="sec">Mes notes</h2>
-        <div class="seg small" role="group" aria-label="Mode des notes"><button aria-pressed={!noteView} onclick={() => (noteView = false)}>Écrire</button><button aria-pressed={noteView} onclick={() => (noteView = true)}>Aperçu</button></div>
+        <div class="seg small" role="group" aria-label="Mode des notes" style="--n:2; --i:{noteView ? 1 : 0}"><button aria-pressed={!noteView} onclick={() => (noteView = false)}>Écrire</button><button aria-pressed={noteView} onclick={() => (noteView = true)}>Aperçu</button></div>
       </div>
       {#if noteView}
         <div class="prose note-view">{#if d.note.trim()}{@html markdown(d.note)}{:else}<span class="hint-p">Rien d'écrit pour l'instant.</span>{/if}</div>

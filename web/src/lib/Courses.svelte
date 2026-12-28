@@ -5,7 +5,7 @@
   import Sheet from './Sheet.svelte';
   import { ui, loadOverview } from './store.svelte.js';
   import SettingsButton from './SettingsButton.svelte';
-  import { bytes, courseColor, shortDate } from './format.js';
+  import { bytes, shortDate } from './format.js';
   import { go, back, link } from './nav.svelte.js';
   import { ecampusLink } from './ecampus.js';
 
@@ -45,14 +45,13 @@
   <div class="pane-list" aria-label="Mes cours">
     <header class="appbar"><div class="grow"><h1>Cours</h1></div><SettingsButton /></header>
     {#if error && !list}<div class="empty"><b>{error}</b></div>{/if}
-    {#if !list && !error}{#each [0, 1, 2, 3, 4, 5] as i}<div class="skrow"><div class="sk"></div><div class="sk"></div></div>{/each}{/if}
-    {#each list ?? [] as c (c.id)}
-      <button class="item" aria-current={c.id === id ? 'true' : undefined} onclick={() => go(`#/courses/${c.id}`)} style="--c:{courseColor(c.id)}">
-        <i class="dot"></i>
+    {#if !list && !error}<div class="group">{#each [0, 1, 2, 3, 4, 5] as i}<div class="skrow"><div class="sk"></div><div class="sk"></div></div>{/each}</div>{/if}
+    <div class="group">{#each list ?? [] as c (c.id)}
+      <button class="item chev" aria-current={c.id === id ? 'true' : undefined} onclick={() => go(`#/courses/${c.id}`)}>
         <span class="main"><span class="t">{c.name}</span><span class="s">{c.renamed ? c.original : c.code}{c.files ? ` · ${c.files} fichier${c.files > 1 ? 's' : ''}` : ''}</span></span>
-        {#if c.activities}<span class="when"><small>{c.activities} devoir{c.activities > 1 ? 's' : ''}</small></span>{/if}
+        <span class="when">{#if c.activities}<small>{c.activities} devoir{c.activities > 1 ? 's' : ''}</small>{/if}</span><Icon name="right" />
       </button>
-    {/each}
+    {/each}</div>
   </div>
 
   <article class="pane-detail" aria-label="Contenu du cours">
@@ -67,7 +66,7 @@
       {:else if !course}
         {#if error}<div class="empty"><b>{error}</b></div>{:else}<div class="sk title"></div><div class="sk block"></div><div class="sk block"></div>{/if}
       {:else}
-        <div class="crumb"><i class="dot" style="--c:{courseColor(course.id)}"></i>{course.code}</div>
+        <div class="crumb">{course.code}</div>
         <h1 class="dtitle">{course.name}</h1>
         {#each course.sections as s (s.id)}
           <h2 class="sec">{s.name}</h2>

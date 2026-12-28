@@ -66,9 +66,6 @@ export const bytes = (n) => (n < 1024 ? `${n} o` : n < 1048576 ? `${Math.round(n
 export const shortCourse = (full) => full.replace(/^\d{4}_/, '').replace(/_\(.*\)$/, '').trim();
 export const courseCode = (full) => full.match(/\(([^)]+)\)$/)?.[1] ?? '';
 
-const HUES = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'];
-export const courseColor = (id) => `var(${HUES[Math.abs(id) % HUES.length]})`;
-
 // Libellé d'un jour : « Aujourd'hui », « Demain », « Hier » ou « lun. 21 déc. ».
 export function dayLabel(ts, now) {
   const d = dayDiff(ts, now);

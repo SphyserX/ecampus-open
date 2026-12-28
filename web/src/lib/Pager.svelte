@@ -11,11 +11,17 @@
     el.scrollTo({ left: target, behavior: 'instant' });
   });
 
-  const onscroll = () => { progress = el.scrollLeft / el.clientWidth; };
   // Fin du glissement : la page la plus proche devient la page courante.
   const onscrollend = () => {
     const i = Math.round(el.scrollLeft / el.clientWidth);
     if (i !== index) { navigator.vibrate?.(6); onchange(i); }
+  };
+  // Sans l'événement scrollend (navigateurs anciens), le glissement est fini après 150 ms sans défilement.
+  const hasScrollEnd = 'onscrollend' in window;
+  let idle = null;
+  const onscroll = () => {
+    progress = el.scrollLeft / el.clientWidth;
+    if (!hasScrollEnd) { clearTimeout(idle); idle = setTimeout(onscrollend, 150); }
   };
 </script>
 
