@@ -66,8 +66,8 @@ android {
         release {
             signingConfig signingConfigs.ecampus
             buildConfigField "String", "ECAMPUS_URL", '"https://ecampus.paris-saclay.fr"'
-            buildConfigField "String", "UPDATE_BASE", '"https://github.com/SphyserX/ecampus-mobile/releases/latest/download/"'
-            buildConfigField "String", "BROADCAST_URL", '"https://raw.githubusercontent.com/SphyserX/ecampus-mobile/main/annonces.json"'
+            buildConfigField "String", "UPDATE_BASE", '"https://github.com/SphyserX/ecampus-open/releases/download/android/"'
+            buildConfigField "String", "BROADCAST_URL", '"https://raw.githubusercontent.com/SphyserX/ecampus-open/main/mobile/annonces.json"'
             buildConfigField "String", "SCODOC_URL", '"https://bulletins.iut-velizy.uvsq.fr"'
             // CAS vers lequel le site des bulletins renvoie (relevé le 28/12/2026) ; s'il change, l'appli refuse d'y envoyer
             // le mot de passe et le dit (code « host »).

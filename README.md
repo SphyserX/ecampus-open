@@ -12,6 +12,17 @@ eCampus (Moodle) range les échéances dans les cours, et on s'en rend compte la
 
 *(Captures avec des données inventées.)*
 
+## Deux versions, au choix
+
+| | **Appli Android** | **Version web** |
+|---|---|---|
+| Pour qui | tu as un téléphone Android | tu veux l'utiliser sur iPhone ou ordinateur |
+| Installation | un fichier à télécharger, 2 minutes | à héberger soi-même (Cloudflare gratuit ou Docker), 5 à 10 minutes |
+| Où sont tes données | sur ton téléphone | sur ton installation |
+| Commencer | **[Télécharger l'appli](https://github.com/SphyserX/ecampus-open/releases/tag/android)** ([mode d'emploi](mobile/README.md)) | [Choisir sa façon de l'installer](#choisir-sa-façon-de-linstaller) |
+
+Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette page concerne la version web.**
+
 > **Projet non officiel.** Il n'est lié ni à l'UVSQ, ni à l'université Paris-Saclay, ni à Moodle. Il utilise l'accès que Moodle prévoit pour son application mobile ; respecte le règlement d'utilisation de ton établissement et garde ton token secret. Tu l'utilises sous ta responsabilité.
 
 ## Sommaire

@@ -1,4 +1,4 @@
-# eCampus mobile
+# eCampus pour Android
 
 **Tes devoirs, tes cours, ton agenda et tes notes eCampus sur ton téléphone Android, même sans réseau.**
 
@@ -13,7 +13,7 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 
 *(Captures avec des données inventées.)*
 
-**[Télécharger la dernière version (.apk)](https://github.com/SphyserX/ecampus-mobile/releases/latest)**
+**[Télécharger la dernière version (.apk)](https://github.com/SphyserX/ecampus-open/releases/tag/android)**
 
 > **Appli non officielle, non affiliée** à l'UVSQ, à l'université Paris-Saclay ni à Moodle. Tu l'utilises sous ta responsabilité, dans le respect du règlement de ton établissement.
 >
@@ -35,7 +35,7 @@ Tout ce qui a été synchronisé se lit sans réseau.
 
 Il te faut un téléphone ou une tablette sous **Android 8 ou plus récent**. Il n'y a pas de version iPhone ; sur iPhone, regarde plutôt [ecampus-open](https://github.com/SphyserX/ecampus-open), la version web à héberger soi-même.
 
-1. Ouvre la [page de la dernière version](https://github.com/SphyserX/ecampus-mobile/releases/latest) sur ton téléphone et télécharge le fichier `ecampus-….apk`.
+1. Ouvre la [page de la dernière version](https://github.com/SphyserX/ecampus-open/releases/tag/android) sur ton téléphone et télécharge le fichier `ecampus-….apk`.
 2. Ouvre le fichier. Android te demande d'autoriser l'installation depuis ton navigateur : accepte, puis installe.
 3. Ouvre l'appli et connecte-toi. La page de ton université s'affiche : choisis ton établissement et entre tes identifiants.
 4. Pour l'emploi du temps : **Réglages → Compte → Emploi du temps**, puis colle ton lien iCal.
@@ -77,7 +77,7 @@ Détail des vérifications et des risques qui restent : [AUDIT.md](AUDIT.md).
 - **Une page demande de mettre à jour « Android System WebView »** : fais-le depuis le Play Store, puis rouvre l'appli.
 - **Les rappels n'arrivent pas** : vérifie que les notifications sont autorisées, et que ton téléphone ne met pas l'appli en veille pour économiser la batterie.
 
-Autre chose ? [Ouvre un ticket](https://github.com/SphyserX/ecampus-mobile/issues), avec ta version d'Android et une capture. **Ne publie jamais ton mot de passe, ton jeton ni ton lien d'emploi du temps.**
+Autre chose ? [Ouvre un ticket](https://github.com/SphyserX/ecampus-open/issues), avec ta version d'Android et une capture. **Ne publie jamais ton mot de passe, ton jeton ni ton lien d'emploi du temps.**
 
 ## Développement
 
@@ -111,9 +111,9 @@ bash tools/mock.sh              # lance le faux eCampus (identifiants : etudiant
 
 L'APK de test s'installe à côté de la vraie appli. Il cherche le faux eCampus à l'adresse `10.0.2.2:8788`, celle de ton ordinateur vu depuis un émulateur Android.
 
-**Publier un message** à tous les utilisateurs : `node tools/annonce.mjs "Titre" "Texte"` montre le résultat, `--publier` l'envoie. Options : `--lien`, `--bouton`, `--jusqu AAAA-MM-JJ`, `--sans-notif`, `--liste`, `--retirer <id>`. Le script modifie `annonces.json` dans le dépôt [ecampus-mobile](https://github.com/SphyserX/ecampus-mobile) (branche `main`), l'adresse que chaque appli installée relit d'elle-même ; il n'y a pas de serveur d'envoi.
+**Publier un message** à tous les utilisateurs : `node tools/annonce.mjs "Titre" "Texte"` montre le résultat, `--publier` l'envoie. Options : `--lien`, `--bouton`, `--jusqu AAAA-MM-JJ`, `--sans-notif`, `--liste`, `--retirer <id>`. Le script modifie `annonces.json` sur la branche `main`, que chaque appli installée relit d'elle-même ; il n'y a pas de serveur d'envoi.
 
-**Publier une version** : monter les numéros de version, décrire les changements dans `nouveautes.json`, puis `bash tools/release.sh`. La release est créée dans le dépôt ecampus-mobile, où les applis installées cherchent leurs mises à jour.
+**Publier une version** : monter les numéros de version, décrire les changements dans `nouveautes.json`, puis `bash tools/release.sh`. L'APK est déposé dans la release [`android`](https://github.com/SphyserX/ecampus-open/releases/tag/android), dont l'étiquette ne change jamais : c'est là que les applis installées cherchent leurs mises à jour. Elle n'est jamais marquée « latest », place réservée à la version web.
 
 Une correction ou une idée ? Ouvre d'abord un ticket. Une demande de fusion doit passer les tests, lancés automatiquement par GitHub, et ne contenir aucune donnée personnelle.
 

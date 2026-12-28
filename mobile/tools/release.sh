@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Publie une version : construit l'APK réel, écrit update.json (lu par l'appli pour se mettre à jour) et crée la release
-# GitHub v<version> avec les deux fichiers. L'appli lit releases/latest/download/update.json : la release doit être
-# marquée « latest » et lisible sans compte (dépôt public, ou releases dans un dépôt public).
+# Publie une version de l'appli Android : construit l'APK réel, écrit update.json (lu par l'appli pour se mettre à jour) et
+# dépose les deux dans la release « android » du dépôt. Cette release garde toujours la même étiquette (adresse fixée dans les
+# applis installées) et n'est jamais « latest » : cette place est à la version web, dont les installations suivent les vX.Y.Z.
 #   bash tools/release.sh
 # Les notes viennent de nouveautes.json (version de package.json), aussi affichées dans l'appli après la mise à jour.
 set -euo pipefail
@@ -30,5 +30,19 @@ fs.writeFileSync(process.argv[6], JSON.stringify({ versionCode: Number(code), ve
   sha256: createHash("sha256").update(data).digest("hex"), size: data.length, notes }, null, 2) + "\n");
 ' "$out/ecampus-$name.apk" "$code" "$name" "ecampus-$name.apk" "$notes" "$out/update.json"
 cat "$out/update.json"
-gh release create "v$name" "$out/ecampus-$name.apk" "$out/update.json" --repo SphyserX/ecampus-mobile \
-  --title "eCampus $name" --notes "$notes" --latest
+REPO=SphyserX/ecampus-open TAG=android
+page="Appli Android d'eCampus, version $name. Télécharge le fichier .apk sur ton téléphone, puis ouvre-le. Android 8 ou plus récent.
+
+$notes"
+if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+  gh release create "$TAG" --repo "$REPO" --target main --title "Appli Android $name" --notes "$page" --latest=false
+fi
+# L'APK d'abord, update.json ensuite : une appli qui cherche une mise à jour pendant l'envoi trouve toujours un APK complet.
+gh release upload "$TAG" "$out/ecampus-$name.apk" --repo "$REPO" --clobber
+gh release upload "$TAG" "$out/update.json" --repo "$REPO" --clobber
+gh release edit "$TAG" --repo "$REPO" --title "Appli Android $name" --notes "$page" --latest=false
+# Un seul APK proposé au téléchargement : le plus récent.
+gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | while read -r f; do
+  case "$f" in "ecampus-$name.apk" | update.json) ;; *.apk) gh release delete-asset "$TAG" "$f" --repo "$REPO" --yes ;; esac
+done
+echo "https://github.com/$REPO/releases/tag/$TAG"

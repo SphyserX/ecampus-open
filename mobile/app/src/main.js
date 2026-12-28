@@ -26,7 +26,7 @@ async function boot() {
   await ensureSchema(db);
   initRuntime({
     env: { ECAMPUS_URL: import.meta.env.VITE_ECAMPUS_URL || 'https://ecampus.paris-saclay.fr', ALLOW_HTTP_ICAL: import.meta.env.VITE_ALLOW_HTTP_ICAL || '',
-      BROADCAST_URL: import.meta.env.VITE_BROADCAST_URL || 'https://raw.githubusercontent.com/SphyserX/ecampus-mobile/main/annonces.json', BROADCAST_EVERY_S: import.meta.env.VITE_BROADCAST_URL ? 0 : undefined }, db, net: capacitorNet,
+      BROADCAST_URL: import.meta.env.VITE_BROADCAST_URL || 'https://raw.githubusercontent.com/SphyserX/ecampus-open/main/mobile/annonces.json', BROADCAST_EVERY_S: import.meta.env.VITE_BROADCAST_URL ? 0 : undefined }, db, net: capacitorNet,
     onSync: (phase) => window.dispatchEvent(new CustomEvent('ecampus-sync', { detail: phase })),
     notify: capacitorNotify,
   });
