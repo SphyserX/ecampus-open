@@ -511,6 +511,21 @@ details.mod[open] summary > svg { transform: rotate(180deg); }
 .gsum .count small { font-size: 15px; font-weight: 650; letter-spacing: 0; color: var(--mu); margin-left: 4px; }
 .gsum .count.late { color: var(--late); } .gsum .count.soon { color: var(--soon); }
 .gsum .gsync { grid-column: 1 / -1; margin-top: 12px; font-size: 13px; color: var(--mu); }
+.gabs { margin-top: 12px; }
+.gabs summary { list-style: none; cursor: pointer; border-radius: var(--r); }
+.gabs[open] > summary { border-radius: var(--r) var(--r) 0 0; }
+.gabs summary::-webkit-details-marker { display: none; }
+.gabs summary > svg { transition: transform .2s var(--ease); }
+.gabs[open] > summary > svg { transform: rotate(180deg); }
+.gabs .item .s { white-space: normal; }
+.gabs .todo { color: var(--late); font-weight: 650; }
+.gabs .gstat { display: block; padding: 4px 16px 10px; }
+.gabs .gstat > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 3px 0; text-align: left; }
+.gabs .gstat dd { margin: 0; white-space: nowrap; }
+.gabs ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.gabs li .t::first-letter { text-transform: uppercase; }
+.gabs li.item:active { background: transparent; }
+.gabs .when .chipx { margin-top: 3px; }
 .item .when b { font-size: 16px; font-weight: 700; }
 /* Ressource dépliable : la ligne est le résumé, les évaluations s'ouvrent dessous sur fond relevé. */
 details.gmod { position: relative; }

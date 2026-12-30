@@ -20,7 +20,7 @@ const { createApp } = await import('../server/app.mjs');
 const { getMeta } = await import('../server/db.mjs');
 const n = await import('../server/notify.mjs');
 const { setPrefs, getPrefs } = await import('../core/reminders.mjs');
-const { keepAbsences, publicationSetting, published } = await import('../core/absences.mjs');
+const { keepAbsences, publicationSetting, published, amount } = await import('../core/absences.mjs');
 
 const sent = [];
 n.setTransport(async (sub, payload) => { sent.push(JSON.parse(payload)); });
@@ -35,6 +35,11 @@ const nextDay = () => db.prepare("DELETE FROM meta WHERE key = 'absences_config'
 
 for (const c of CAS.absences) test(`gardé : ${c.nom}`, () => assert.deepEqual(keepAbsences(c.reponse), c.attendu));
 for (const c of CAS.publication) test(`publication : ${c.nom}`, () => assert.equal(published(publicationSetting(c.config), c.releve), c.attendu));
+
+test('total : unité écrite en clair', () => {
+  assert.deepEqual([amount(1, 'demi'), amount(3, 'demi'), amount(1.5, 'journee'), amount(2, 'compte'), amount(0, 'compte'), amount(1.5, 'heure')],
+    ['1 demi-journée', '3 demi-journées', '1,5 journée', '2 absences', '0 absence', '1h30']);
+});
 
 test('synchro : liste et totaux rendus avec le bulletin, sans enseignant ni justificatif en base', async () => {
   await run();

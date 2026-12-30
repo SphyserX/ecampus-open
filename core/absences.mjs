@@ -85,5 +85,11 @@ export const absenceKey = (a) => `abs:${a.date}:${Math.round(a.debut * 60)}`;
 const fDay = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
 const day = (d) => fDay.format(new Date(`${d}T12:00:00Z`));
 const clock = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`; };
-// « ven. 18 déc., 14h – 16h », « du … au … » pour plusieurs jours.
-export const absenceWhen = (a) => `${a.dateFin ? `du ${day(a.date)} au ${day(a.dateFin)}` : day(a.date)}, ${clock(a.debut)} – ${clock(a.fin)}`;
+// « ven. 18 déc. », « du … au … » pour plusieurs jours ; « 14h – 16h » ; les deux pour l'alerte.
+export const absenceDays = (a) => (a.dateFin ? `du ${day(a.date)} au ${day(a.dateFin)}` : day(a.date));
+export const absenceHours = (a) => `${clock(a.debut)} – ${clock(a.fin)}`;
+export const absenceWhen = (a) => `${absenceDays(a)}, ${absenceHours(a)}`;
+
+// Total dans son unité, écrite en clair (« 1 demi-journée »).
+const NOUNS = { demi: 'demi-journée', journee: 'journée', compte: 'absence' };
+export const amount = (n, unit) => (unit === 'heure' ? clock(n) : `${String(n).replace('.', ',')} ${NOUNS[unit]}${n >= 2 ? 's' : ''}`);

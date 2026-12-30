@@ -7,6 +7,7 @@
   import { pull } from './pull.js';
   import { dayLabel, time } from './format.js';
   import GradeSpread from './GradeSpread.svelte';
+  import { absenceDays, absenceHours, amount, toJustify } from '../core/absences.mjs';
 
   let data = $state(null);
   let error = $state('');
@@ -16,6 +17,8 @@
   let refreshError = $state('');
   // Matières dépliées ou repliées à la main : gardées quand le bulletin est relu.
   let unfolded = $state({});
+  // Absences repliées par défaut.
+  let absOpen = $state(false);
 
   $effect(() => {
     ui.rev; ui.sync;
@@ -48,6 +51,15 @@
   const groups = $derived(b ? [['ressource', 'Ressources'], ['sae', 'SAÉ']].map(([k, label]) => ({ k, label, rows: b.modules.filter((m) => m.kind === k) })).filter((g) => g.rows.length) : []);
   const sub = $derived(b ? [b.titre, b.semestre?.annee].filter(Boolean).join(' · ') : '');
   const synced = $derived(data?.status.synced ? `Mis à jour ${dayLabel(data.status.synced, app.now).toLowerCase()}, ${time(data.status.synced)}` : '');
+  // Absences du semestre choisi (null : non publiées par l'IUT). Résumé : « 2 à justifier · 3 justifiées · 1 retard ».
+  const abs = $derived(b?.absences ?? null);
+  const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+  const absCounts = $derived.by(() => {
+    const list = abs?.list ?? [];
+    const justified = list.filter((a) => a.statut === 'absent' && a.justifie).length;
+    const late = list.filter((a) => a.statut === 'retard').length;
+    return { todo: list.filter(toJustify).length, rest: [justified ? plural(justified, 'justifiée') : '', late ? plural(late, 'retard') : ''].filter(Boolean).join(' · ') };
+  });
   // Tirer pour relire : au doigt seulement.
   const touch = navigator.maxTouchPoints > 0;
 
@@ -109,6 +121,36 @@
         {/if}
         {#if synced}<p class="gsync">Bulletin ScoDoc · {synced.charAt(0).toLowerCase() + synced.slice(1)}</p>{/if}
       </section>
+
+      {#if abs && !abs.list.length}
+        <div class="group gabs"><div class="item"><div class="main"><span class="t">Absences et retards</span><span class="s">Aucune absence</span></div></div></div>
+      {:else if abs}
+        <details class="group gabs" bind:open={absOpen}>
+          <summary class="item chev">
+            <div class="main"><span class="t">Absences et retards</span><span class="s">{#if absCounts.todo}<span class="todo">{absCounts.todo} à justifier</span>{/if}{absCounts.todo && absCounts.rest ? ' · ' : ''}{absCounts.rest}</span></div>
+            <span></span><Icon name="chev" />
+          </summary>
+          {#if abs.totaux}
+            <!-- Mêmes totaux que le site des bulletins : retards non justifiés seulement. -->
+            <dl class="gstat">
+              <div><dt>Injustifiées</dt><dd>{amount(abs.totaux.injustifie, abs.totaux.unit)}</dd></div>
+              <div><dt>Justifiées</dt><dd>{amount(abs.totaux.justifie, abs.totaux.unit)}</dd></div>
+              <div><dt>Retards</dt><dd>{abs.list.filter((a) => a.statut === 'retard' && !a.justifie).length}</dd></div>
+            </dl>
+          {/if}
+          <ul>
+            {#each abs.list as a, i (i)}
+              <li class="item">
+                <div class="main"><span class="t">{absenceDays(a)}</span><span class="s">{[absenceHours(a), a.matiere].filter(Boolean).join(' · ')}</span></div>
+                <div class="when">
+                  <b>{a.statut === 'retard' ? 'Retard' : 'Absence'}</b>
+                  {#if toJustify(a)}<span class="chipx late sm">À justifier</span>{:else if a.justifie}<small>{a.statut === 'retard' ? 'Justifié' : 'Justifiée'}</small>{/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
 
       {#if b.ues.length}
         <h2 class="grp">Compétences <span class="n">{b.ues.length}</span></h2>

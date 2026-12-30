@@ -26,6 +26,7 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 - **Cours** : contenu de tes matières, fichiers à garder hors ligne.
 - **Agenda** : tes échéances et ton emploi du temps, à partir d'un lien iCal (Celcat, ADE, Hyperplanning).
 - **Notes** : ton bulletin ScoDoc, avec une alerte à chaque nouvelle note. *IUT de Vélizy seulement pour l'instant.*
+- **Absences et retards** : sous la moyenne, si ton IUT les publie, avec une alerte quand une absence est à justifier, même appli fermée.
 - **Retour des profs** : note, commentaire et fichiers annotés sur chaque devoir, avec une alerte quand il est noté (appli fermée : seulement pour un devoir sans échéance ou pas encore échu, sinon à l'ouverture).
 - **Rappels** réglables, de 7 jours à 1 heure avant une échéance ou un DS.
 - **Annonces** des profs, et **notes perso** sur chaque devoir.
@@ -49,7 +50,7 @@ Il te faut un téléphone ou une tablette sous **Android 8 ou plus récent**. Il
 
 ## Pourquoi garder mes identifiants ?
 
-Le site des notes demande de se reconnecter à chaque fois. Pour afficher ton bulletin et te prévenir d'une nouvelle note, l'appli doit donc garder ton identifiant et ton mot de passe. Elle s'en sert aussi pour te reconnecter à eCampus quand ta session expire.
+Le site des notes demande de se reconnecter à chaque fois. Pour afficher ton bulletin et te prévenir d'une nouvelle note ou d'une absence, l'appli doit donc garder ton identifiant et ton mot de passe. Elle s'en sert aussi pour te reconnecter à eCampus quand ta session expire.
 
 C'est facultatif et désactivé par défaut : sans ça, tout marche sauf les notes, et tu te reconnectes toi-même de temps en temps.
 
@@ -68,7 +69,7 @@ Elles restent sur ton téléphone. L'appli ne contient ni publicité ni mesure d
 
 - Le jeton d'accès à eCampus et, si tu l'as choisi, ton mot de passe sont chiffrés avec une clé de l'Android Keystore.
 - Ton mot de passe n'est envoyé qu'à la page de connexion où tu l'as tapé et à celle du site des bulletins. S'il est refusé une fois, l'appli cesse de l'envoyer pour ne pas bloquer ton compte.
-- Le reste (devoirs, cours, bulletin, fichiers téléchargés) est dans l'espace privé de l'appli, protégé par Android mais **pas chiffré séparément**. Un téléphone rooté peut le lire.
+- Le reste (devoirs, cours, bulletin avec ses absences, fichiers téléchargés) est dans l'espace privé de l'appli, protégé par Android mais **pas chiffré séparément**. Un téléphone rooté peut le lire.
 - « Se déconnecter » efface toutes tes données du téléphone (restent le canal de mise à jour et les messages déjà lus). Tes dépôts sur eCampus ne bougent pas.
 
 Détail des vérifications et des risques qui restent : [AUDIT.md](AUDIT.md).
