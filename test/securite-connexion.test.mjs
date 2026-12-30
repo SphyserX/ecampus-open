@@ -7,8 +7,10 @@ import { freshRuntime } from './helpers.mjs';
 import { MOCK_TOKEN } from '../scripts/mock-moodle.mjs';
 
 const rt = freshRuntime();
-const { tokenFromCredentials, SsoError, SsoHostError, formsOf, idpLinks, htmlRedirect } = await import('../server/sso.mjs');
-const { query, saveCredentials, clearCredentials, storedCredentials, HostChanged } = await import('../server/scodoc.mjs');
+const { tokenFromCredentials, SsoError, SsoHostError, formsOf, idpLinks, htmlRedirect, wasRefused, rememberRefusal } = await import('../server/sso.mjs');
+const { query, saveCredentials, clearCredentials, disableNotes, storedCredentials, HostChanged } = await import('../server/scodoc.mjs');
+const { decryptSecret } = await import('../server/secret.mjs');
+const { createApp } = await import('../server/app.mjs');
 const { syncScodoc } = await import('../core/scodoc.mjs');
 const { renewToken } = await import('../server/renew.mjs');
 const { parseIcs } = await import('../core/ical.mjs');
@@ -166,7 +168,6 @@ test('SCODOC_URL changée : ni l’hôte retenu ni le blocage de l’ancienne ad
 });
 
 test('notes désactivées pendant une requête : la réponse en route aboutit, sans erreur ni hôte retenu à tort', async () => {
-  const { disableNotes } = await import('../server/scodoc.mjs');
   world();
   rt.fetchExtra = ((f) => async (url, o) => { if (url.includes('/services/data.php')) disableNotes(); return f(url, o); })(rt.fetchExtra);
   assert.deepEqual(await query('semestresEtudiant', {}, { user: 'etudiant', password: PW }), []);
@@ -174,7 +175,6 @@ test('notes désactivées pendant une requête : la réponse en route aboutit, s
 });
 
 test('refus sans mot de passe d’appli : le blocage déchiffré ne contient pas le mot de passe', async () => {
-  const { decryptSecret } = await import('../server/secret.mjs');
   const w = world({ APP_PASSWORD: '', UVSQ_USER: 'etudiant', UVSQ_PASSWORD_B64: Buffer.from(PW).toString('base64') });
   w.refuse = true;
   await assert.rejects(syncScodoc(), /refusé/);
@@ -214,10 +214,138 @@ test('refus : ce qui reste en base ne permet pas de retrouver le mot de passe sa
   assert.deepEqual(await syncScodoc(), { skipped: true, blocked: true });
   assert.match(getMeta('scodoc_blocked'), /^v2\./);
   assert.equal(w.sent.length, 1);
-  // empreinte d'autres identifiants : effacée, l'essai a lieu
-  w.refuse = false; setMeta('scodoc_blocked', createHash('sha256').update('autre\0autre').digest('hex'));
+  // empreinte d'autres identifiants (et aucun refus de ceux-ci) : effacée, l'essai a lieu
+  w.refuse = false; setMeta('cas_refused', ''); setMeta('scodoc_blocked', createHash('sha256').update('autre\0autre').digest('hex'));
   await syncScodoc();
   assert.equal(getMeta('scodoc_blocked'), '');
+});
+
+// ---- Identifiants gardés refusés : plus aucun envoi, quel que soit le déclencheur, tant qu'ils ne sont pas ressaisis
+const STORED = 'Les identifiants gardés sont refusés : ressaisis-les.';
+async function refusedWorld(meta, env) {
+  const w = world(env);
+  w.refuse = true;
+  await saveCredentials('etudiant', PW);
+  for (const [k, v] of Object.entries({ notes_on: '', renew_token: '1', ...meta })) setMeta(k, v);
+  const app = createApp();
+  const json = (method, b, cookie = '') => ({ method, headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(b) });
+  const cookie = (await app.request('/api/auth/login', json('POST', { password: rt.env.APP_PASSWORD }))).headers.get('set-cookie').split(';')[0];
+  w.put = async (path, b) => { const r = await app.request(path, json('PUT', b, cookie)); return [r.status, (await r.json()).error]; };
+  w.notes = () => w.put('/api/settings/scodoc', { useStored: true });
+  w.renew = () => w.put('/api/settings/renew', { enabled: true });
+  return w;
+}
+
+test('identifiants gardés refusés à l’activation des notes : un seul envoi, tous déclencheurs confondus', async () => {
+  const w = await refusedWorld();
+  assert.deepEqual(await w.notes(), [400, STORED]);
+  assert.equal(w.sent.length, 1, 'le premier essai part bien');
+  assert.deepEqual(await w.notes(), [400, STORED]);
+  const r = await renewToken();
+  assert.match(r.reason, /refusé.*désactivé/);
+  assert.equal(getMeta('renew_token'), '');
+  assert.equal((await w.renew())[0], 400);
+  setMeta('notes_on', '1');
+  await assert.rejects(syncScodoc(), /refusé/);
+  assert.match(getMeta('scodoc_error'), /Réglages, Notes/, 'la synchro des notes le dit à l’utilisateur');
+  disableNotes(); // les identifiants restent pour le renouvellement, le refus aussi
+  await w.notes();
+  assert.equal(w.sent.length, 1);
+});
+
+test('identifiants gardés refusés au renouvellement ou par la synchro : les autres déclencheurs ne les renvoient pas', async () => {
+  for (const first of ['renewToken', 'renew', 'sync']) {
+    const w = await refusedWorld({ notes_on: '1' });
+    const run = { renewToken, renew: w.renew, sync: () => syncScodoc().catch(() => {}) };
+    await run[first]();
+    assert.equal(w.sent.length, 1, first);
+    for (const f of Object.values(run)) await f();
+    await w.notes();
+    assert.equal(w.sent.length, 1, `après ${first}`);
+  }
+});
+
+test('identifiants gardés refusés, puis ressaisis : tout repart, même s’ils sont identiques', async () => {
+  const w = await refusedWorld();
+  await w.notes();
+  w.refuse = false;
+  assert.equal((await w.notes())[0], 400, 'le CAS les accepterait, mais ils n’ont pas été ressaisis');
+  assert.equal(w.sent.length, 1);
+  assert.equal((await w.put('/api/settings/scodoc', { username: 'etudiant', password: PW }))[0], 200);
+  assert.equal((await renewToken()).ok, true);
+  assert.equal((await w.notes())[0], 200);
+  assert.equal(w.sent.length, 4);
+});
+
+test('identifiants tapés et refusés : ceux qui sont gardés servent toujours', async () => {
+  const w = await refusedWorld();
+  for (const path of ['/api/settings/scodoc', '/api/settings/renew']) {
+    for (const password of ['autre', PW]) assert.equal((await w.put(path, { enabled: true, username: 'etudiant', password }))[0], 400);
+  }
+  w.refuse = false;
+  assert.equal((await renewToken()).ok, true);
+  assert.equal((await w.notes())[0], 200);
+});
+
+test('CAS en maintenance ou en panne : les identifiants gardés ne sont pas bloqués', async () => {
+  const w = await refusedWorld();
+  w.refuse = false;
+  const ok = rt.fetchExtra;
+  for (const down of [async () => new Response('<h1>Maintenance</h1>', { status: 503 }), async () => { throw new TypeError('fetch failed'); }]) {
+    const fake = async (url, o) => (String(o?.body ?? '').includes('password=') ? (w.sent.push('panne'), down()) : ok(url, o));
+    rt.fetchExtra = fake; globalThis.fetch = fake;
+    assert.equal((await w.notes())[0], 502);
+    assert.equal((await renewToken()).ok, false);
+    setMeta('renew_error', '');
+  }
+  assert.equal(w.sent.length, 4, 'chaque essai est bien parti');
+  rt.fetchExtra = ok; globalThis.fetch = ok;
+  assert.equal((await renewToken()).ok, true);
+  assert.equal((await w.notes())[0], 200);
+});
+
+test('refus par le CAS d’un autre établissement : il ne vaut que pour cet hôte', async () => {
+  const w = await refusedWorld();
+  const ecampus = w.cas;
+  w.cas = 'https://cas-iut.test/cas/login';
+  await w.notes();
+  w.cas = ecampus; w.refuse = false;
+  assert.equal((await renewToken()).ok, true);
+  assert.deepEqual(w.sent, ['https://cas-iut.test', 'https://cas.test']);
+});
+
+test('deux CAS différents : une réussite avec les identifiants gardés n’efface pas le refus de l’autre', async () => {
+  for (const [refused, accepted, cas] of [['notes', 'renew', 'https://cas-iut.test/cas/login'], ['renew', 'notes', 'https://cas.test/cas/login']]) {
+    const w = await refusedWorld();
+    const other = cas.includes('iut') ? w.cas : 'https://cas-iut.test/cas/login';
+    w.cas = cas;
+    await w[refused]();
+    w.cas = other; w.refuse = false;
+    assert.equal((await w[accepted]())[0], 200);
+    w.cas = cas;
+    assert.equal((await w[refused]())[0], 400);
+    assert.deepEqual(w.sent, [new URL(cas).origin, new URL(other).origin], `${refused} refusé, puis ${accepted} accepté`);
+  }
+});
+
+test('refus simultanés par deux CAS : les deux sont retenus ; une ressaisie pendant l’écriture n’est pas annulée', async () => {
+  world();
+  await Promise.all(['a.test', 'b.test'].map((h) => rememberRefusal(h, 'etudiant', PW)));
+  assert.deepEqual(await Promise.all(['a.test', 'b.test', 'c.test'].map((h) => wasRefused(h, 'etudiant', PW))), [true, true, false]);
+  const writing = rememberRefusal('b.test', 'etudiant', 'autre');
+  clearCredentials();
+  await writing;
+  assert.equal(await wasRefused('a.test', 'etudiant', PW), false);
+});
+
+test('refus d’identifiants gardés : l’empreinte en base est chiffrée, sans le mot de passe', async () => {
+  const w = await refusedWorld();
+  await w.notes();
+  const blob = getMeta('cas_refused');
+  assert.match(blob, /^v2\./);
+  assert.match(await decryptSecret(blob), /^[0-9a-f]{64}$/);
+  clearCredentials();
+  assert.equal(getMeta('cas_refused'), '');
 });
 
 // Chaque lecture est essayée sur des tailles croissantes : une règle non linéaire échoue dès les petites.
