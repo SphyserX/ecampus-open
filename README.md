@@ -1,8 +1,14 @@
 # ecampus-open
 
-**Tous tes rendus eCampus au même endroit, avec des rappels sur ton téléphone.**
+**Tes devoirs, ton emploi du temps, tes cours et tes notes. Une seule appli.**
 
-eCampus (Moodle) range les échéances dans les cours, et on s'en rend compte la veille. Cette appli les classe **par urgence**, te prévient **quand tu veux** (3 jours avant, la veille, 3 heures avant…) et te laisse **déposer tes fichiers** sans rouvrir eCampus. Elle est gratuite, open source, et **c'est toi seul qui la fais tourner** : personne d'autre n'a accès à tes données.
+On en a eu marre de jongler : eCampus pour les cours et les rendus, un site pour l'emploi du temps, un autre pour les notes, et les mails par-dessus. Cette appli regroupe tout, simplement, sur ton téléphone.
+
+- **Plus de devoir oublié.** Tout est classé par urgence, et elle te prévient quand tu veux : 3 jours avant, la veille, 3 heures avant.
+- **Chez toi.** Elle tourne sur ton téléphone, sur ton propre serveur ou sur ton compte Cloudflare gratuit. Aucune télémétrie : rien n'est envoyé à l'auteur.
+- **Moins de mails.** eCampus rappelle les rendus par mail, en pleine nuit. Ici, tu choisis tes alertes et leur moment. Tu peux enfin couper les mails de 00 h 37.
+
+Gratuite et open source.
 
 <p align="center">
   <img src="docs/ecran-devoirs.png" width="230" alt="Liste des devoirs à rendre, classés par échéance">

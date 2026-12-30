@@ -1,6 +1,8 @@
 # eCampus pour Android
 
-**Tes devoirs, tes cours, ton agenda et tes notes eCampus sur ton téléphone Android, même sans réseau.**
+**Tes devoirs, ton emploi du temps, tes cours et tes notes. Une seule appli, même sans réseau.**
+
+On en a eu marre de jongler : eCampus pour les cours et les rendus, un site pour l'emploi du temps, un autre pour les notes, et les mails par-dessus. Ici, tout est au même endroit, et l'appli te prévient avant chaque échéance.
 
 L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis ton téléphone. Pas de serveur à installer, pas de compte à créer : tu te connectes avec tes identifiants de l'université, et tes données restent chez toi.
 

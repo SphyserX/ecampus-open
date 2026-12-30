@@ -501,12 +501,16 @@ const CASES = {
     tryAdb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS');
     adb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'deny');
     try {
-      const p = await launch(); await settled(p);
+      // La synchro du démarrage refait les rappels juste après sa fin : le nôtre est posé ensuite.
+      const p = await launch(); await settled(p); await sleep(10000);
       const title = `Rappel tardif ${Date.now()}`;
       const at = Math.floor(Date.now() / 1000) + 60;
       const shown = () => adb('shell', 'dumpsys', 'notification', '--noredact').includes(title);
       await p.js(`Capacitor.Plugins.Ecampus.setReminders({items:[{id:904,at:${at},title:${JSON.stringify(title)},body:"x",route:"#/"}]})`);
+      await sleep((at - 3) * 1000 - Date.now());
+      const waiting = alarms();
       await sleep((at + 3) * 1000 - Date.now());
+      check(`rappel encore programmé avant l'heure (${waiting} alarme)`, waiting > 0, 'annulé par la synchro du démarrage');
       check('heure passée, rappel pas encore sonné', !shown(), 'déjà sonné : retard non provoqué');
       await p.js('Capacitor.Plugins.Ecampus.setReminders({items:[]})');
       for (let i = 0; i < 45 && !shown(); i++) await sleep(2000);
@@ -589,7 +593,10 @@ const CASES = {
           const want = JSON.stringify([palette, name, `rgb(${rgb})`]);
           check(`${palette}, ${mode.toLowerCase()} : appliqué`, await p.js(look) === want, await p.js(look));
           p.close(); p = await launch(3500);
-          check(`${palette}, ${mode.toLowerCase()} : gardé après un arrêt forcé`, await p.js(look) === want, await p.js(look));
+          // La WebView écrit localStorage en différé : la première image peut montrer l'ancien mode, le choix gardé en base suit.
+          const first = await p.js(look);
+          const kept = await p.until(`${look} === ${JSON.stringify(want)}`, 10000);
+          check(`${palette}, ${mode.toLowerCase()} : gardé après un arrêt forcé${first === want ? '' : ' (après la première image)'}`, kept, await p.js(look));
           const bars = adb('shell', 'dumpsys', 'window', 'windows').split(/Window #\d+/).find((w) => w.includes(`${PKG}/io.github.sphyserx.ecampus.MainActivity`)) ?? '';
           check(`${palette}, ${mode.toLowerCase()} : icônes des barres système lisibles`, /LIGHT_STATUS_BARS/.test(bars) === (name === 'light') && /LIGHT_NAVIGATION_BARS/.test(bars) === (name === 'light'), bars.match(/apr=[^\n}]*/)?.[0] ?? 'absentes');
           await showWidget(); await widgetShot(`widget-${palette}-${name}`);
