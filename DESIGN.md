@@ -1,6 +1,6 @@
 ---
 name: eCampus web
-description: Un outil calme, béton clair, verre dépoli et un seul bleu pour agir.
+description: Un outil calme, cartes blanches, verre dépoli, une seule couleur d'action par thème (Béton et son bleu par défaut).
 colors:
   concrete: "#eceae6"
   concrete-rail: "#e5e2dd"
@@ -30,6 +30,25 @@ colors:
   dark-soon: "#eaae62"
   dark-done: "#74d3a0"
   dark-thumb: "#45433f"
+  lagon-bg: "#e3ecee"
+  lagon-action: "#0b6078"
+  lagon-dark-bg: "#0d1416"
+  lagon-dark-action-text: "#6cc4de"
+  lagon-dark-action-fill: "#1b7690"
+  lavande-bg: "#ebe8f2"
+  lavande-action: "#6337ab"
+  lavande-dark-bg: "#13111a"
+  lavande-dark-action-text: "#bda2f5"
+  lavande-dark-action-fill: "#7a4fcb"
+  rose-bg: "#f3e8ec"
+  rose-action: "#99286a"
+  rose-dark-bg: "#171114"
+  rose-dark-action-text: "#f094c4"
+  rose-dark-action-fill: "#b23c80"
+  encre-bg: "#f2f2f2"
+  encre-action: "#111111"
+  encre-dark-bg: "#000000"
+  encre-dark-action: "#f5f5f5"
 typography:
   display:
     fontFamily: "Figtree Variable, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
@@ -194,26 +213,42 @@ components:
 
 **Creative North Star: "Béton et verre"**
 
-Le tableau de bord web de eCampus reprend le système de l'appli Android : un outil calme comme une salle de cours du plateau de Saclay. Fond béton chaud (#eceae6), cartes blanches à grands rayons, deux cartes en tête pour ce qui compte maintenant (le prochain devoir, le prochain cours) et un seul bleu (#2450b8) réservé à l'action, à la sélection et à l'onglet actif. L'interface se lit en deux secondes : l'échéance la plus proche, puis le prochain cours, puis la liste. Le thème sombre est un graphite chaud, jamais un noir bleuté.
+Le tableau de bord web de eCampus reprend le système de l'appli Android : un outil calme comme une salle de cours du plateau de Saclay. Fond teinté (béton chaud #eceae6 par défaut), cartes blanches à grands rayons, deux cartes en tête pour ce qui compte maintenant (le prochain devoir, le prochain cours) et une seule couleur d'action par thème (le bleu #2450b8 en Béton) réservée à l'action, à la sélection et à l'onglet actif. L'interface se lit en deux secondes : l'échéance la plus proche, puis le prochain cours, puis la liste. Cinq thèmes au choix (Béton, Lagon, Lavande, Rose, Encre), chacun en clair et en sombre ; le sombre de Béton est un graphite chaud, jamais un noir bleuté. Les valeurs hexadécimales de ce document sont celles de Béton, sauf mention d'un autre thème.
 
 Le web ajoute à l'appli de quoi faire tourner une installation : connexion par mot de passe d'appli, bulletin ScoDoc, réglages des notifications Web Push, renouvellement du token, bandeaux de mise à jour et mise à jour en un clic. Ces fonctions prennent la même matière que le reste (lignes dans des cartes blanches, feuilles, boutons texte) : aucune n'a de composant à part.
 
 Le système refuse le tableau de bord sombre à pastilles de couleur par catégorie : la couleur dit l'état (en retard, bientôt, rendu), jamais la matière. Une seule famille de caractères, Figtree, chiffres tabulaires. Le contenu reste le décor ; les ombres sont rares et douces.
 
 **Key Characteristics:**
-- Béton chaud, cartes blanches, une encre presque noire (#1c1d1f).
-- Un seul bleu d'action ; l'ambre dit « bientôt », le rouge « en retard », le vert « rendu ».
+- Fond teinté, cartes blanches, une encre presque noire (#1c1d1f en Béton).
+- Une seule couleur d'action par thème ; l'ambre dit « bientôt », le rouge « en retard », le vert « rendu », dans tous les thèmes.
 - Verre dépoli (flou 20px) réservé aux barres fixées (onglets, barre d'action du dépôt).
 - Mouvement à ressort amorti, sans rebond ; en mouvement réduit, des fondus seulement.
 - Icônes dessinées maison, trait de 1,7 arrondi, pleines quand elles sont actives.
-- Cibles tactiles de 44 px minimum ; thème automatique (suit le système), clair ou sombre.
+- Cibles tactiles de 44 px minimum ; mode automatique (suit le système), clair ou sombre, réglé à part du thème.
 
 ## Colors
 
-Un béton neutre chaud porte des cartes blanches ; le bleu d'action est la seule teinte de marque, les trois couleurs d'état sont fonctionnelles. Les valeurs sont celles de l'appli Android, sans écart.
+Un fond teinté porte des cartes blanches ; la couleur d'action est la seule teinte de marque, les trois couleurs d'état sont fonctionnelles. Web et appli Android partagent `ui/style.css`.
+
+### Themes
+
+`data-palette` sur la page choisit le thème, `data-theme` le mode ; les variables gardent les mêmes noms. La liste est dans `ui/palettes.js`, les valeurs dans `ui/style.css`.
+
+| Thème | Fond clair / sombre | Action clair | Action sombre (texte / plein) |
+| --- | --- | --- | --- |
+| Béton (défaut) | #eceae6 / #121211 | #2450b8 | #8aa6f5 / #3563d6 |
+| Lagon | #e3ecee / #0d1416 | #0b6078 | #6cc4de / #1b7690 |
+| Lavande | #ebe8f2 / #13111a | #6337ab | #bda2f5 / #7a4fcb |
+| Rose | #f3e8ec / #171114 | #99286a | #f094c4 / #b23c80 |
+| Encre | #f2f2f2 / #000000 | #111111 | #f5f5f5 / #f5f5f5 (texte noir sur le plein) |
+
+Chaque thème redéfinit tout ce qui dépend du fond ou de l'encre : surfaces, filets, texte, teinte d'action, barres basses, ombre, voile, pastille des contrôles segmentés, barres du graphique. Les couleurs d'état et de fichiers n'y figurent pas. `test/theme.test.mjs` contrôle les contrastes des dix versions (4,5:1 pour le texte, 3:1 pour les éléments graphiques).
+
+Encre n'a pas de teinte : la couleur d'action est l'encre. La forme prend le relais : boutons texte soulignés, point de devoir en anneau dans l'agenda (plein pour une épreuve), aujourd'hui cerclé.
 
 ### Primary
-- **Bleu d'action** (#2450b8, `--ac` et `--pri`) : boutons principaux, interrupteurs actifs, jour choisi, onglet actif, liens, anneau de focus. Sa teinte (#e1e7f5, `--acbg`) marque la ligne courante, les icônes des cartes d'accueil, les bandeaux d'information et les étiquettes DS et Soutenance. En sombre, le texte d'action passe à #8aa6f5 et le fond plein à #3563d6.
+- **Couleur d'action** (bleu #2450b8 en Béton, `--ac` et `--pri`) : boutons principaux, interrupteurs actifs, jour choisi, onglet actif, liens, anneau de focus. Sa teinte (#e1e7f5 en Béton, `--acbg`) marque la ligne courante, les icônes des cartes d'accueil, les bandeaux d'information et les étiquettes DS et Soutenance. En sombre, le texte d'action passe à #8aa6f5 et le fond plein à #3563d6.
 
 ### Neutral
 - **Béton** (#eceae6, `--bg`) : fond de l'application. Rail #e5e2dd, surface relevée #f3f1ee, appui #e9e6e1.
@@ -225,12 +260,13 @@ Un béton neutre chaud porte des cartes blanches ; le bleu d'action est la seule
 ### Status
 - **Rouge retard** (#c2342a, sombre #ff8378), fond #f9e4e1 : en retard, erreur, pastille de la barre d'onglets, déconnexion, moyenne sous 10.
 - **Ambre bientôt** (#95560d, sombre #eaae62), fond #f6e9d6 : échéance proche, brouillon, avertissement, moyenne sous 12.
-- **Vert rendu** (#1f7a4d, sombre #74d3a0), fond #e0f0e6 : rendu, ajout.
+- **Vert rendu** (#1f7a4d, sombre #74d3a0), fond #e0f0e6 : rendu, ajout. Réservé à ce qu'eCampus dit rendu : « Fait », marqué par l'utilisateur, est une pastille neutre avec une coche.
 - **Pastilles de fichiers** (`--ft-*`, neuf teintes : doc, pdf, ppt, xls, zip, img, txt, code, média) : tuiles pleines à lettre blanche, identiques dans les deux thèmes.
 
 ### Named Rules
-**The One Blue Rule.** Le bleu #2450b8 est la seule teinte qui invite à agir ; il ne sert jamais à décorer ni à distinguer un cours.
-**The State Not Category Rule.** La couleur code un état (retard, bientôt, rendu), jamais une matière ou un cours. Les points de l'agenda suivent le même code (retard, épreuve en encre, cours en gris, devoir en bleu). Dans les notes, la couleur d'une moyenne dit la même chose : rouge sous 10, ambre sous 12, encre sinon ; les couleurs d'UE du bulletin ne sont pas reprises.
+**The One Action Color Rule.** Un thème a une seule teinte qui invite à agir (`--ac` en texte, `--pri` en plein) ; elle ne sert jamais à décorer ni à distinguer un cours.
+**The State Color Never Changes Rule.** Rouge, ambre, vert, leurs fonds et les teintes de fichiers sont les mêmes dans les cinq thèmes (clair et sombre ont chacun leurs valeurs) : ils disent un état ou un type, pas un goût. Une couleur d'action n'est donc jamais rouge, ambre ni verte.
+**The State Not Category Rule.** La couleur code un état (retard, bientôt, rendu), jamais une matière ou un cours. Les points de l'agenda suivent le même code (retard, épreuve en encre, cours en gris, devoir dans la couleur d'action). Dans les notes, la couleur d'une moyenne dit la même chose : rouge sous 10, ambre sous 12, encre sinon ; les couleurs d'UE du bulletin ne sont pas reprises.
 
 ## Typography
 
@@ -272,34 +308,37 @@ Grands rayons doux : cartes et panneaux 18px, cartes d'accueil et de connexion 2
 ## Components
 
 ### Buttons
-Pleins et francs, 48px de haut, rayon 14px, graisse 650 ; le texte peut passer sur deux lignes (rembourrage vertical de 10px). **Principal** : fond bleu, texte blanc, « Voir ce devoir » dans la carte du devoir, « Ajouter des fichiers » du dépôt. **Secondaire** : carte blanche avec filet intérieur #d4d0c9. **Danger** : fond rouge. Appui : léger rétrécissement (0,98) et assombrissement ; désactivé à 50%. Variante `sm` de 40px. Le bouton texte (`tbtn`) est bleu, 44px de haut ; il porte les actions des lignes de réglages.
+Pleins et francs, 48px de haut, rayon 14px, graisse 650 ; le texte peut passer sur deux lignes (rembourrage vertical de 10px). **Principal** : fond d'action, texte `--onpri` (blanc, noir en Encre sombre), « Voir ce devoir » dans la carte du devoir, « Ajouter des fichiers » du dépôt. **Secondaire** : carte blanche avec filet intérieur #d4d0c9. **Danger** : fond rouge. Appui : léger rétrécissement (0,98) et assombrissement ; désactivé à 50%. Variante `sm` de 40px. Le bouton texte (`tbtn`) est de la couleur d'action (souligné en Encre), 44px de haut ; il porte les actions des lignes de réglages.
+
+### Choix du thème
+Réglages, Affichage : « Thème » est un groupe de boutons radio, cinq vignettes aux couleurs de chaque thème dans le mode en cours, avec son nom écrit ; la vignette choisie porte un anneau, une coche et son nom en gras. Cinq colonnes, trois sous 360px. « Mode » (Auto, Clair, Sombre) est un contrôle segmenté pleine largeur en dessous.
 
 ### Chips
 Filtres de cours (visibles pendant la recherche) : pilule blanche de 40px avec filet ; actif en encre pleine, texte béton, sans point de couleur. Pastilles d'état : 28px, rayon 8px, fond teinté et texte de la couleur d'état ; brouillon en contour ambre.
 
 ### Cards / Containers
-Le groupe est une carte blanche à 18px de rayon qui contient des lignes séparées par un filet décalé. Le panneau de fiche est une carte blanche à 16px de remplissage. Pas de carte imbriquée dans une carte. Le bulletin ScoDoc suit la même règle : compétences, ressources et SAÉ sont des groupes ; une ressource se déplie sur ses évaluations, sur fond relevé, et une évaluation sur son détail (plus basse, moyenne, plus haute, poids par compétence). La répartition de la promo s'y ouvre à la demande : une barre grise par point, celle de l'utilisateur en bleu avec la mention « Toi ».
+Le groupe est une carte blanche à 18px de rayon qui contient des lignes séparées par un filet décalé. Le panneau de fiche est une carte blanche à 16px de remplissage. Pas de carte imbriquée dans une carte. Le bulletin ScoDoc suit la même règle : compétences, ressources et SAÉ sont des groupes ; une ressource se déplie sur ses évaluations, sur fond relevé, et une évaluation sur son détail (plus basse, moyenne, plus haute, poids par compétence). La répartition de la promo s'y ouvre à la demande : une barre grise par point, celle de l'utilisateur dans la couleur d'action avec la mention « Toi ».
 
 ### Row Items
-Ligne de 64px minimum : titre 600 sur 2 lignes maximum, sous-titre gris, échéance à droite (rouge ou ambre selon l'état), chevron gris ; la ligne courante prend la teinte bleue.
+Ligne de 64px minimum : titre 600 sur 2 lignes maximum, sous-titre gris, échéance à droite (rouge ou ambre selon l'état), chevron gris ; la ligne courante prend la teinte d'action, et son échéance en retard ou proche est posée sur une pastille de carte (contraste). La ligne d'un test (pastille neutre « Test ») ouvre eCampus et porte à droite, à part, un bouton texte « Fait » (« Annuler » une fois marqué). Une tâche perso a la même ligne en deux parties : toucher la ligne ouvre sa feuille, la pastille neutre « Perso » précède la matière, et « Fait » est à part. Les groupes « Rendus » (« Rendus et faits » s'il y en a) et « Anciens » (retards de plus de 30 jours, dates en encre et non en rouge) se replient ; « Anciens » est le dernier et part replié.
 
 ### Inputs
-Champ de 52px, fond relevé, filet intérieur d'1px ; focus : filet bleu de 1,5px. Zone de note à rayon 16px, taille automatique. Les champs de connexion à eCampus, de mot de passe d'appli et de token suivent le même gabarit.
+Champ de 52px, fond relevé, filet intérieur d'1px ; focus : filet d'action de 1,5px. Zone de note à rayon 16px, taille automatique. Les champs de connexion à eCampus, de mot de passe d'appli et de token suivent le même gabarit.
 
 ### Banners
-Bandeau de 18px de rayon : ambre pour un avertissement, rouge pour une erreur, bleu teinté pour une information. Le bandeau de mise à jour et les messages du projet sont des bandeaux bleus avec un bouton de fermeture de 44px ; la mise à jour en un clic y devient un bouton principal.
+Bandeau de 18px de rayon : ambre pour un avertissement, rouge pour une erreur, teinte d'action pour une information. Le bandeau de mise à jour et les messages du projet sont des bandeaux à teinte d'action avec un bouton de fermeture de 44px ; la mise à jour en un clic y devient un bouton principal.
 
 ### Navigation
-Barre d'onglets de 64px, cinq entrées, icône dans une pilule de 56 x 30, active en bleu avec icône pleine, pastille rouge de retard. Sur grand écran : rail à gauche, entrée active en carte blanche avec texte bleu, état de la synchro et Réglages en bas. Ouvrir une fiche la fait arriver de la droite pendant que la liste recule de 25% et s'assombrit (0,42s) ; le retour refait le même chemin (0,34s). Changer d'onglet ou de thème est un fondu de 0,24s, l'ancienne image restant opaque dessous.
+Barre d'onglets de 64px, cinq entrées, icône dans une pilule de 56 x 30, active dans la couleur d'action avec icône pleine, pastille rouge de retard. Sur grand écran : rail à gauche, entrée active en carte blanche avec texte d'action, état de la synchro et Réglages en bas. Ouvrir une fiche la fait arriver de la droite pendant que la liste recule de 25% et s'assombrit (0,42s) ; le retour refait le même chemin (0,34s). Changer d'onglet ou de thème est un fondu de 0,24s, l'ancienne image restant opaque dessous.
 
 ### Feuilles
 Les réglages, la connexion à eCampus, le renouvellement du token, les notes ScoDoc, l'emploi du temps, la mise à jour en un clic et les notes de version sont des feuilles. Sur téléphone, elles montent du bas (24px de rayon en haut), se ferment par la poignée, par le bouton « Fermer » ou par Échap ; sur grand écran, ce sont des panneaux centrés de 560px. Les réglages se rangent en cinq groupes de cartes : Rappels, Synchronisation, Compte, Affichage, Appli, puis la déconnexion à part.
 
 ### Signature Component : les deux cartes d'accueil
-Deux cartes blanches de même gabarit (22px de rayon, 16px de marge intérieure, 176px de haut minimum) en tête de l'accueil, empilées sur téléphone, côte à côte de 600 à 860px, empilées dans la colonne de liste au-delà. **Devoir** : tuile bleue à icône d'envoi, « À rendre », titre, décompte, cours et échéance, puis deux boutons, « Voir ce devoir » (principal) et « Voir la liste » (secondaire, fait défiler jusqu'à la liste). **Cours** : tuile bleue à icône d'agenda, « Prochain cours » (ou « Cours en cours »), matière, heure de début en grand, horaire, type, salle et enseignant, puis « Voir l'agenda » ; toute la carte ouvre l'Agenda sur le jour du cours. Le devoir de la carte n'est pas répété dans la liste ; quand sa fiche est ouverte sur grand écran, la carte porte un anneau bleu de 2px. Sans emploi du temps, la carte du cours n'apparaît pas.
+Deux cartes blanches de même gabarit (22px de rayon, 16px de marge intérieure, 176px de haut minimum) en tête de l'accueil, empilées sur téléphone, côte à côte de 600 à 860px, empilées dans la colonne de liste au-delà. **Devoir** : tuile à teinte d'action et icône d'envoi, « À rendre », titre, décompte, cours et échéance, puis deux boutons, « Voir ce devoir » (principal) et « Voir la liste » (secondaire, fait défiler jusqu'à la liste). Elle montre la prochaine échéance à venir ; un retard n'y vient que s'il n'y a rien à venir, le plus récent d'abord. Pour un test : icône crayon, « Test à faire », « Ouvrir le test » (principal) et « Fait » (secondaire). **Cours** : tuile à teinte d'action et icône d'agenda, « Prochain cours » (ou « Cours en cours »), matière, heure de début en grand, horaire, type, salle et enseignant, puis « Voir l'agenda » ; toute la carte ouvre l'Agenda sur le jour du cours. Le devoir ou le test de la carte n'est pas répété dans la liste ; quand sa fiche est ouverte sur grand écran, la carte porte un anneau d'action de 2px. Sans emploi du temps, la carte du cours n'apparaît pas.
 
 ### Dépôt de fichiers
-Au toucher, « Ajouter des fichiers » est un bouton principal pleine largeur. À la souris, c'est une zone de glisser-déposer : fond carte, pointillés de 1,5px, bleu au survol et quand un fichier la survole. La barre d'action (verre dépoli) apparaît dès qu'un dépôt est prêt.
+Au toucher, « Ajouter des fichiers » est un bouton principal pleine largeur. À la souris, c'est une zone de glisser-déposer : fond carte, pointillés de 1,5px, teinte d'action au survol et quand un fichier la survole. La barre d'action (verre dépoli) apparaît dès qu'un dépôt est prêt.
 
 ### Mouvement
 Une seule courbe pour les déplacements, `--spring` (cubic-bezier(.32,.72,0,1), ressort amorti critique, sans rebond). Feuilles : entrée par le bas en 0,44s, sortie par le même chemin en 0,26s accélérée, depuis la position affichée (doigt lâché compris, l'élan projeté décide de la fermeture) ; rouverte pendant sa sortie, une feuille reste affichée. Pastille des contrôles segmentés : glissement de 0,36s. Retour tactile dès l'appui : rétrécissement de 0,98 à 0,985 et teinte. L'icône d'onglet qui devient active se resserre puis revient (0,42s). Sous `prefers-reduced-motion` : aucun déplacement ni mise à l'échelle, des fondus de 0,18 à 0,2s, les changements de couleur restent.
@@ -307,12 +346,12 @@ Une seule courbe pour les déplacements, `--spring` (cubic-bezier(.32,.72,0,1), 
 Les navigateurs récents seulement ont `:has()`, `Animation.finished` et `scrollend` : le code n'en dépend pas. Les états passent par des classes explicites (`item chev`, `body withbar`), la fin d'une animation par `onfinish`, la fin d'un glissement de pager par une minuterie de 150 ms quand `scrollend` manque. Sans transitions de vue, les écrans changent sans animation.
 
 ### Segmented control et interrupteur
-Rail gris (`--press`) avec pastille blanche qui glisse ; interrupteur 51 x 31 qui devient bleu quand il est actif. Les deux ont une zone tactile de 44px (pseudo-élément qui déborde du rail).
+Rail gris (`--press`) avec pastille blanche qui glisse ; interrupteur 51 x 31 qui prend la couleur d'action quand il est actif (bouton `--onpri`). Les deux ont une zone tactile de 44px (pseudo-élément qui déborde du rail).
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** réserver #2450b8 à l'action, à la sélection et à l'onglet actif.
+- **Do** réserver la couleur d'action du thème (`--ac`, `--pri`) à l'action, à la sélection et à l'onglet actif, et passer par les variables, jamais par une valeur écrite.
 - **Do** coder la couleur par l'état : ambre #95560d pour « bientôt », rouge #c2342a pour « en retard », vert #1f7a4d pour « rendu ».
 - **Do** garder des cibles d'au moins 44px et des lignes de liste de 64px.
 - **Do** dessiner les icônes sur grille de 24, trait de 1,7 arrondi, variante pleine pour l'état actif (`name-f`).
@@ -324,7 +363,8 @@ Rail gris (`--press`) avec pastille blanche qui glisse ; interrupteur 51 x 31 qu
 
 ### Don't:
 - **Don't** colorer un cours, une matière, une UE ou une catégorie : pas de pastilles de couleur par cours.
-- **Don't** utiliser un second bleu, un dégradé de marque ni un noir bleuté.
+- **Don't** utiliser une seconde couleur d'action dans un thème ni un dégradé de marque ; pas de noir bleuté en Béton.
+- **Don't** changer une couleur d'état d'un thème à l'autre.
 - **Don't** appliquer le verre à une carte de contenu ou en empiler deux.
 - **Don't** introduire une deuxième famille de caractères ; la hiérarchie passe par la graisse et la taille.
 - **Don't** imiter l'identité visuelle de l'Université Paris-Saclay ni de Moodle.

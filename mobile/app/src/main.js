@@ -2,7 +2,8 @@ import { mount } from 'svelte';
 import '@fontsource-variable/figtree';
 import '../../../ui/style.css';
 import App from './App.svelte';
-import { onTheme } from '../../../ui/theme.svelte.js';
+import { onTheme, restoreTheme } from '../../../ui/theme.svelte.js';
+import { readAppearance, writeAppearance } from '../../local/appearance.mjs';
 import { backLevel } from '../../../ui/nav.svelte.js';
 import { initRuntime } from '../../local/runtime.mjs';
 import { createApi } from '../../local/routes.mjs';
@@ -18,8 +19,8 @@ import { capacitorNotify, initNotify } from '../../platform/notify.mjs';
 // Les écrans appellent /api/* comme sur la version web ; ici ces appels sont servis par la couche locale (local/routes.mjs),
 // qui ne lit que la base. Tout autre fetch est refusé : le réseau passe par le code natif.
 async function boot() {
-  // Heure et batterie lisibles sur le fond de l'appli, pas sur celui que donnerait le thème du téléphone.
-  onTheme((t) => Native.setBars({ dark: t === 'dark' }).catch(() => {}));
+  // Barres système à la couleur du thème de l'appli, heure et batterie lisibles dessus, quel que soit le thème du téléphone.
+  onTheme((t, { bg }) => Native.setBars({ dark: t === 'dark', color: bg }).catch(() => {}));
   // Bouton Retour (appelé par MainActivity) : false quand il ne reste rien à refermer, le natif quitte alors l'appli.
   window.ecampusBack = backLevel;
   const db = createDb(await capacitorDriver());
@@ -30,6 +31,10 @@ async function boot() {
     onSync: (phase) => window.dispatchEvent(new CustomEvent('ecampus-sync', { detail: phase })),
     notify: capacitorNotify,
   });
+  // Le choix gardé en base passe devant celui de la WebView ; ensuite chaque changement y est écrit (le premier appel
+  // y porte le choix d'avant la mise à jour).
+  restoreTheme(await readAppearance());
+  onTheme((t, choice) => writeAppearance(choice).catch(() => {}));
   await initFiles();
   await initNotify().catch(() => {});
   const api = createApi();

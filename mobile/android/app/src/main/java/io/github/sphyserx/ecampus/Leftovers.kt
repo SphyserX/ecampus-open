@@ -28,11 +28,7 @@ object Leftovers {
     /** Chemins des fichiers de dépôts préparés (relatifs au dossier de l'appli) ; null si la base ne les donne pas. */
     private fun preparedFiles(c: Context): Set<String>? =
         try {
-            Db.use(c) { db ->
-                db.rawQuery("SELECT path FROM pending_files", null).use { cur ->
-                    generateSequence { if (cur.moveToNext()) cur.getString(0) else null }.toSet()
-                }
-            }
+            Db.use(c) { db -> db.rows("SELECT path FROM pending_files") { it.getString(0) }.toSet() }
         } catch (expected: SQLiteException) {
             null
         }

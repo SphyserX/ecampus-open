@@ -16,7 +16,7 @@ const { syncAll } = await import('../server/planner.mjs');
 const { createApp } = await import('../server/app.mjs');
 const { setMeta } = await import('../server/db.mjs');
 const n = await import('../server/notify.mjs');
-const { setPrefs } = await import('../core/reminders.mjs');
+const { setPrefs, upcoming } = await import('../core/reminders.mjs');
 const { markSeen, syncScodoc } = await import('../core/scodoc.mjs');
 
 const sent = [];
@@ -71,7 +71,7 @@ test('commentaire sans note : gardé, sans alerte « Devoir noté »', async () 
 });
 
 test('note mise tard sur un vieux devoir : lue à la relecture du lendemain', async () => {
-  mock.state.duedates.set(1021, Math.floor(Date.now() / 1000) - 40 * 86400);
+  mock.state.assign.set(1021, { duedate: Math.floor(Date.now() / 1000) - 40 * 86400 });
   await run();
   rate(1021);
   await run();
@@ -150,6 +150,27 @@ test('bulletin : plus de trois notes d’un coup, une seule alerte ; une note d�
   await n.runNotifications();
   assert.deepEqual(bulletin(), []);
   await syncScodoc();
+});
+
+test('noté sans dépôt (oral, papier) : rendu avec sa note, ni en retard ni rappelé ; un commentaire seul ne suffit pas', async () => {
+  const past = Math.floor(Date.now() / 1000) - 86400;
+  mock.state.assign.set(1011, { duedate: past });
+  mock.state.assign.set(1020, { duedate: Math.floor(Date.now() / 1000) + 7200 });
+  mock.state.assign.set(1021, { duedate: past });
+  mock.state.saved.length = 0;
+  rate(1011, { grade: '15,00 / 20,00' });
+  rate(1020, { grade: '12,00 / 20,00' });
+  rate(1021, { grade: null, comment: '<p>Refais-le.</p>' });
+  db.prepare('UPDATE submissions SET synced_at = 0').run();
+  await run();
+  const list = new Map((await get('/api/overview')).assignments.map((a) => [a.id, a]));
+  assert.deepEqual([list.get(1011).state, list.get(1011).grade], ['rendu', '15,00 / 20,00']);
+  assert.equal(list.get(1020).state, 'rendu');
+  assert.equal(list.get(1021).state, 'retard');
+  assert.equal((await get('/api/assignments/1011')).state, 'rendu');
+  const planned = (await upcoming()).filter((u) => u.kind === 'assign').map((u) => u.id);
+  assert.ok(!planned.includes(1020), 'à venir mais noté : pas de rappel');
+  assert.ok(!sent.some((m) => /^À rendre/.test(m.title) && /2\.0/.test(m.title)), JSON.stringify(sent));
 });
 
 test('synchro : les notes Moodle, lues par aucun écran, ne sont plus demandées', async () => {

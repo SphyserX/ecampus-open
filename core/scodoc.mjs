@@ -1,7 +1,7 @@
 // Bulletin de notes ScoDoc : rangement, mise en forme et notes nouvelles. La connexion au CAS et la lecture du bulletin sont
 // faites par la plateforme (rt.bulletin : serveur sur le web, code natif sur Android), qui retire l'état civil du relevé.
 import { rt } from './runtime.mjs';
-import { getMeta, setMeta, SET_META } from './db.mjs';
+import { getMeta, setMeta, SET_META, CLAIM } from './db.mjs';
 import { courseLabels } from './names.mjs';
 import { subject, toJustify, absenceKey, absenceWhen } from './absences.mjs';
 
@@ -34,7 +34,7 @@ async function readBulletin(now) {
     }
     // Première lecture des absences publiées : celles déjà là sont notées comme connues, sans alerte.
     if (list.some((s) => s.absences) && !(yield t.get("SELECT value FROM meta WHERE key = 'absences_read'"))) {
-      for (const a of list.flatMap((s) => s.absences?.list ?? [])) yield t.run('INSERT OR IGNORE INTO notif_log(key, sent_at) VALUES(?,?)', absenceKey(a), now);
+      for (const a of list.flatMap((s) => s.absences?.list ?? [])) yield t.run(CLAIM, absenceKey(a), now);
       yield t.run(SET_META, 'absences_read', '1');
     }
     yield t.run(SET_META, 'scodoc_synced', String(now));

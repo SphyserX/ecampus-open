@@ -2,8 +2,20 @@ package io.github.sphyserx.ecampus
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONArray
 import org.json.JSONObject
+
+/** Lignes d'une requête, chacune lue par `read`. */
+fun <T> SQLiteDatabase.rows(sql: String, args: Array<String>? = null, read: (Cursor) -> T): List<T> =
+    rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(read(c)) } }
+
+/** Noms des colonnes d'une table ; vide si elle n'existe pas. */
+fun SQLiteDatabase.columns(table: String): List<String> = rows("PRAGMA table_info($table)") { it.getString(1) }
+
+/** Objets d'un tableau JSON. */
+fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
 
 /**
  * Accès natif à la base de l'appli (la même que celle du JS, fichier du plugin SQLite). Utilisé quand le JS ne tourne
@@ -56,9 +68,12 @@ object Db {
             it.executeUpdateDelete() > 0
         }
 
-    /** Réglage (meta notif_prefs, core/reminders.mjs) : activé tant qu'il n'est pas coupé. */
-    fun wanted(db: SQLiteDatabase, pref: String): Boolean =
-        runCatching { JSONObject(meta(db, "notif_prefs") ?: "{}") }.getOrNull()?.optBoolean(pref, true) ?: true
+    /** Réglages des alertes (meta notif_prefs, core/reminders.mjs). */
+    fun prefs(db: SQLiteDatabase): JSONObject =
+        runCatching { JSONObject(meta(db, "notif_prefs") ?: "{}") }.getOrDefault(JSONObject())
+
+    /** Une alerte est activée tant qu'elle n'est pas coupée. */
+    fun wanted(db: SQLiteDatabase, pref: String): Boolean = prefs(db).optBoolean(pref, true)
 
     /** Le devoir est-il rendu, d'après la dernière lecture d'eCampus (synchro de l'appli ou en arrière-plan) ? */
     fun isSubmitted(context: Context, assignId: Long): Boolean =

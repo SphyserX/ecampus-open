@@ -7,13 +7,16 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.view.Window;
 import android.webkit.MimeTypeMap;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
@@ -66,17 +69,39 @@ public class EcampusPlugin extends Plugin {
     private final ExecutorService grades = Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor();
 
-    /** Icônes des barres système accordées au thème de l'appli (forcé clair ou sombre, différent de celui du téléphone). */
+    /** Dernier thème annoncé par le JS : fond de la fenêtre et icônes des barres système. */
+    private boolean barsDark;
+    private Integer barsColor;
+
+    /**
+     * Barres système accordées au thème de l'appli (forcé clair ou sombre, différent de celui du téléphone) : icônes
+     * lisibles, et fond de la fenêtre à la couleur du thème, visible derrière les barres avec une WebView d'avant la 140.
+     */
     @PluginMethod
     public void setBars(PluginCall call) {
         boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", false));
-        Activity a = getActivity();
-        a.runOnUiThread(() -> {
-            WindowInsetsControllerCompat c = WindowCompat.getInsetsController(a.getWindow(), a.getWindow().getDecorView());
-            c.setAppearanceLightStatusBars(!dark);
-            c.setAppearanceLightNavigationBars(!dark);
+        String color = call.getString("color");
+        getActivity().runOnUiThread(() -> {
+            barsDark = dark;
+            if (color != null && color.matches("#[0-9a-fA-F]{6}")) barsColor = Color.parseColor(color);
+            applyBars();
             call.resolve();
         });
+    }
+
+    private void applyBars() {
+        Window w = getActivity().getWindow();
+        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
+        c.setAppearanceLightStatusBars(!barsDark);
+        c.setAppearanceLightNavigationBars(!barsDark);
+        if (barsColor != null) w.getDecorView().setBackgroundColor(barsColor);
+    }
+
+    /** Thème du téléphone changé : SystemBars (Capacitor) remet alors les siens, ceux de l'appli sont reposés après. */
+    @Override
+    protected void handleOnConfigurationChanged(Configuration newConfig) {
+        super.handleOnConfigurationChanged(newConfig);
+        if (barsColor != null) getActivity().getWindow().getDecorView().post(this::applyBars);
     }
 
     @PluginMethod
@@ -594,7 +619,7 @@ public class EcampusPlugin extends Plugin {
 
     // ---- Rappels et synchro en arrière-plan (Reminders.kt, SyncWorker.kt) ----
 
-    /** Remplace les rappels programmés : { items: [{ id, at, title, body, route, assignId?, pending? }] }. */
+    /** Remplace les rappels programmés : { items: [{ id, at, title, body, route, assignId ou quizId?, due?, pending? }] }. */
     @PluginMethod
     public void setReminders(PluginCall call) {
         try {

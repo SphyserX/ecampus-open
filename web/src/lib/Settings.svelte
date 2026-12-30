@@ -4,12 +4,12 @@
   import { app, startSync, loadOverview } from './store.svelte.js';
   import { go } from '../../../ui/nav.svelte.js';
   import { push, togglePush } from './push.svelte.js';
-  import { theme, setTheme } from '../../../ui/theme.svelte.js';
+  import ThemeRows from '../../../ui/ThemeRows.svelte';
   import { auth, logout } from './auth.svelte.js';
+  import { importSummary } from '../../../ui/format.js';
   import { ui } from './store.svelte.js';
 
   let { open = false, onclose } = $props();
-  const MODES = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']];
   const build = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(__BUILD__)).replace(':', 'h');
 
   // Réglages des rappels : fréquence pour les devoirs et pour les DS, nouveaux devoirs, annonces.
@@ -20,7 +20,7 @@
     const prev = prefs;
     prefs = { ...prefs, ...patch };
     try {
-      const r = await fetch('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, grades: prefs.grades, absences: prefs.absences, ann: prefs.ann, msg: prefs.msg }) });
+      const r = await fetch('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, grades: prefs.grades, absences: prefs.absences, ann: prefs.ann, msg: prefs.msg, edt: prefs.edt }) });
       if (!r.ok) throw new Error(String(r.status));
       prefs = await r.json();
     } catch { prefs = prev; }
@@ -60,6 +60,39 @@
     onclose?.(); go('#/', { replace: true });
   }
 
+  // Notes perso, tâches et noms de matières : fichier téléchargé, puis relu (la version la plus récente l'emporte).
+  let picker = $state();
+  let notesInfo = $state('');
+  async function exportNotes() {
+    try {
+      const r = await fetch('/api/notes/export');
+      if (!r.ok) throw new Error(String(r.status));
+      const data = await r.json();
+      const n = data.notes.length, m = data.aliases.length, t = data.tasks?.length ?? 0;
+      if (!n && !m && !t) { notesInfo = 'Aucune note ni tâche à exporter'; return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      a.download = `notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      notesInfo = `Fichier téléchargé : ${n} note${n > 1 ? 's' : ''}${t ? `, ${t} tâche${t > 1 ? 's' : ''}` : ''}${m ? `, ${m} matière${m > 1 ? 's' : ''} renommée${m > 1 ? 's' : ''}` : ''}`;
+    } catch { notesInfo = 'Export impossible : réessaie'; }
+  }
+  async function importNotes() {
+    const file = picker.files[0];
+    picker.value = ''; // le même fichier peut être rechoisi
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { notesInfo = 'Fichier trop gros pour un export de notes'; return; }
+    notesInfo = 'Import…';
+    try {
+      const r = await fetch('/api/notes/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: await file.text() });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { notesInfo = j.error ?? 'Import impossible'; return; }
+      notesInfo = importSummary(j);
+      ui.rev++; loadOverview();
+    } catch { notesInfo = 'Import impossible : serveur injoignable'; }
+  }
+
   const refused = $derived(/token/i.test(app.data?.sync?.error ?? ''));
   const last = $derived.by(() => {
     const s = app.data?.sync;
@@ -94,8 +127,8 @@
         </div>
       </div>
       <div class="setrow">
-        <span class="lb">Nouveaux devoirs</span>
-        <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs" onclick={() => save({ news: !prefs.news })}></button>
+        <span class="lb">Nouveaux devoirs et dates changées</span>
+        <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs et dates changées" onclick={() => save({ news: !prefs.news })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Nouvelles notes<span class="hint">Devoir noté ou bulletin</span></span>
@@ -108,6 +141,10 @@
       <div class="setrow">
         <span class="lb">Annonces des professeurs</span>
         <button class="switch" role="switch" aria-checked={prefs.ann} aria-label="Annonces des professeurs" onclick={() => save({ ann: !prefs.ann })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Changements d'emploi du temps<span class="hint">Cours annulé, ajouté, déplacé ou salle changée</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.edt} aria-label="Changements d'emploi du temps" onclick={() => save({ edt: !prefs.edt })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Messages de l'appli<span class="hint">Nouveautés et questions de l'auteur du projet</span></span>
@@ -142,16 +179,16 @@
       <span class="lb">Notes<span class="hint" class:on={app.data?.setup?.scodoc}>{app.data?.setup?.scodoc ? 'Bulletin activé' : 'Désactivées (facultatif)'}</span></span>
       <button class="tbtn" onclick={() => { onclose?.(); ui.notes = true; }}>{app.data?.setup?.scodoc ? 'Gérer' : 'Activer'}</button>
     </div>
+    <div class="setrow">
+      <span class="lb">Notes et tâches perso<span class="hint" role="status">{notesInfo || 'Avec les noms de matières, dans un fichier à garder ou à reprendre'}</span></span>
+      <span class="tbtns"><button class="tbtn" onclick={exportNotes}>Exporter</button><button class="tbtn" onclick={() => picker.click()}>Importer</button></span>
+      <input bind:this={picker} type="file" accept=".json,application/json" onchange={importNotes} hidden />
+    </div>
   </div>
 
   <h3 class="setlabel">Affichage</h3>
   <div class="group set">
-    <div class="setrow">
-      <span class="lb">Thème</span>
-      <div class="seg" role="group" aria-label="Thème" style="--n:{MODES.length}; --i:{Math.max(0, MODES.findIndex(([k]) => k === theme.pref))}">
-        {#each MODES as [k, label]}<button aria-pressed={theme.pref === k} onclick={() => setTheme(k)}>{label}</button>{/each}
-      </div>
-    </div>
+    <ThemeRows />
   </div>
 
   <h3 class="setlabel">Appli</h3>

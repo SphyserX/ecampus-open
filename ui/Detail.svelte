@@ -3,7 +3,8 @@
   import FileIcon from './FileIcon.svelte';
   import StateChip from './StateChip.svelte';
   import { app, loadOverview, ui, Deposit, vignette } from '$plateforme';
-  import { back } from './nav.svelte.js';
+  import { back, go } from './nav.svelte.js';
+  import { setDone } from './done.js';
   import { markdown } from './markdown.js';
   import { ecampusLink } from './ecampus.js';
   import { longDateTime, shortDate, shortCountdown, urgency, bytes, offLabel } from './format.js';
@@ -42,6 +43,18 @@
     }, 600);
   }
 
+  // « Fait » : sur grand écran, la fiche ouverte d'office suivrait le devoir suivant ; son adresse la garde ouverte pour annuler.
+  let marking = $state(false);
+  let markError = $state('');
+  let said = $state('');
+  async function mark(done) {
+    marking = true;
+    go(`#/a/${id}`, { replace: true });
+    said = markError = '';
+    if (await setDone('assign', id, done)) { await reload(); said = done ? 'Marqué comme fait.' : 'De nouveau à rendre.'; } else markError = "Échec : rien n'a changé. Réessaie.";
+    marking = false;
+  }
+
   // Barre d'action du dépôt affichée : le contenu garde de la place sous elle.
   let bar = $state(false);
 
@@ -49,11 +62,13 @@
   let depotEl = $state();
   $effect(() => { if (d && depotEl && ui.focusDeposit) { ui.focusDeposit = false; requestAnimationFrame(() => depotEl.scrollIntoView({ block: 'start', behavior: 'instant' })); } });
 
-  const urg = $derived(d && d.state !== 'rendu' ? urgency(d.duedate, app.now) : '');
+  const open = $derived(!!d && d.state !== 'rendu' && d.state !== 'fait');
+  const urg = $derived(open ? urgency(d.duedate, app.now) : '');
   const longIntro = $derived((d?.intro ?? '').replace(/<[^>]*>/g, '').length > 280);
 </script>
 
 <article class="detail" aria-label="Détail du devoir">
+  <p class="vh" role="status">{said}</p>
   <header class="appbar sub-page">
     <button class="iconbtn back" aria-label="Retour" onclick={() => back('#/')}><Icon name="back" /></button>
     <div class="grow"></div>
@@ -69,12 +84,16 @@
       <div class="crumb">{d.course}</div>
       <h1 class="dtitle">{#each d.name.split('_') as part, i}{#if i}_<wbr>{/if}{part}{/each}</h1>
 
+      {#if d.gone}<p class="banner info">Ce devoir n'est plus sur eCampus. Ta note reste ici.</p>{/if}
       <section class="panel due" aria-label="Échéance et statut">
         <div class="r">
           <div><span class="v">{longDateTime(d.duedate).replace(/ \d{4},/, ',')}</span><span class="l">Échéance</span></div>
-          {#if d.state !== 'rendu'}<b class="left {urg}">{shortCountdown(d.duedate, app.now)}</b>{/if}
+          {#if open}<b class="left {urg}">{shortCountdown(d.duedate, app.now)}</b>{/if}
         </div>
-        <div class="r"><StateChip state={d.state} /></div>
+        {#if d.dueBefore}<span class="muted">Échéance prolongée. Avant : {longDateTime(d.dueBefore).replace(/ \d{4},/, ',')}</span>{/if}
+        <div class="r"><StateChip state={d.state} />{#if d.state !== 'rendu'}<button class="tbtn" disabled={marking} onclick={() => mark(open)}>{open ? 'Marquer comme fait' : 'Annuler'}</button>{/if}</div>
+        {#if d.state === 'fait'}<span class="muted">Noté dans l'appli seulement : sur eCampus, ce devoir n'est pas rendu.</span>{/if}
+        {#if markError}<span class="muted" role="alert">{markError}</span>{/if}
         {#if d.cutoff && d.cutoff !== d.duedate}<span class="muted">Date limite : {longDateTime(d.cutoff).replace(/ \d{4},/, ',')}</span>{/if}
         {#if d.allowfrom}<span class="muted">Ouvert le {shortDate(d.allowfrom).split(',')[0]}</span>{/if}
       </section>

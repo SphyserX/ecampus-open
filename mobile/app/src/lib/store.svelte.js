@@ -63,8 +63,9 @@ function noticeSeen() { try { return localStorage.getItem(NOTICE_KEY) === '1'; }
 
 // État d'interface partagé : la feuille de réglages s'ouvre depuis n'importe quel écran.
 // calDay : jour à ouvrir dans l'agenda (depuis un DS de la liste « À rendre »).
+// task : tâche dont la feuille est ouverte ({} : nouvelle).
 // keep : case « Garder mes identifiants » de la connexion (cochée d'office quand on vient de « Activer les notes »).
-export const ui = $state({ sync: 0, settings: false, token: false, ical: false, rev: 0, calDay: null, keep: false, whatsnew: false, notice: !noticeSeen(), noticeDone: noticeSeen() });
+export const ui = $state({ task: null, sync: 0, settings: false, token: false, ical: false, rev: 0, calDay: null, keep: false, whatsnew: false, notice: !noticeSeen(), noticeDone: noticeSeen() });
 // Avertissement lu : gardé sur le téléphone, y compris après une déconnexion.
 export function noticeRead() {
   ui.notice = false;

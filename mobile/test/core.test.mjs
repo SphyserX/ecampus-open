@@ -347,9 +347,9 @@ test('étape 3 : notes perso exportées puis importées (la plus récente gagne)
   await api.fetch(new Request(`http://app/api/assignments/${id}/note`, { method: 'PUT', body: JSON.stringify({ body: '' }) }));
   const old = { ...exp, notes: [{ ...exp.notes[0], updated_at: 1 }] };
   const r = await post('/api/notes/import', old);
-  assert.deepEqual(r, { added: 0, replaced: 0, kept: 1 }, 'une note locale plus récente (vide) est gardée');
+  assert.deepEqual(r, { added: 0, replaced: 0, kept: 1, aliases: 0, tasks: 0 }, 'une note locale plus récente (vide) est gardée');
   const newer = { ...exp, notes: [{ ...exp.notes[0], body: 'version B', updated_at: Math.floor(Date.now() / 1000) + 10 }] };
-  assert.deepEqual(await post('/api/notes/import', newer), { added: 0, replaced: 1, kept: 0 });
+  assert.deepEqual(await post('/api/notes/import', newer), { added: 0, replaced: 1, kept: 0, aliases: 0, tasks: 0 });
   assert.equal((await get(`/api/assignments/${id}`)).note, 'version B');
   const bad = await api.fetch(new Request('http://app/api/notes/import', { method: 'POST', body: '{"pas":"ça"}' }));
   assert.equal(bad.status, 400);
@@ -884,10 +884,10 @@ test('migration 5 : table du bulletin recréée, données gardées', async () =>
   for (const m of MIGRATIONS.filter((x) => x.version <= 4)) for (const q of m.up) await db.exec(q);
   await db.run("INSERT INTO meta (key, value) VALUES ('schema_version', '4')");
   await db.run("INSERT INTO course_alias (course_id, alias) VALUES (7, 'Réseaux')");
-  await ensureSchema(db);
+  await ensureSchema(db, MIGRATIONS.filter((x) => x.version <= 5));
   const tables = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name);
   assert.ok(tables.includes('scodoc'));
-  assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, String(MIGRATIONS.at(-1).version));
+  assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, '5');
   assert.equal((await db.get('SELECT alias FROM course_alias WHERE course_id = 7')).alias, 'Réseaux');
 });
 
@@ -999,4 +999,27 @@ test('déconnexion : identifiants gardés et bulletin effacés', async () => {
   await send('/api/auth/logout');
   assert.equal((await rt.net.credentials()).stored, false);
   assert.equal((await rt.db.all('SELECT * FROM scodoc')).length, 0);
+});
+
+test('emploi du temps relu : le changement est notifié sur le téléphone, une seule fois', async () => {
+  await connect(); await runSync('test');
+  await setMeta('ical_url', `${SITE}/cal/ical/G1-FICTIF/schedule.ics`);
+  await syncTimetable();
+  assert.deepEqual((await refreshReminders()).shown.filter((n) => /Salle/.test(n.title)), []);
+  // Ancienne salle remise en base : la relecture suivante la voit changer.
+  await rt.db.run("UPDATE timetable SET location = 'Salle 12' WHERE title = 'Fondamentaux' AND type = 'DS'");
+  await syncTimetable();
+  const shown = (await refreshReminders()).shown.filter((n) => /Salle/.test(n.title));
+  assert.equal(shown.length, 1);
+  assert.match(shown[0].body, /Salle 12 → Amphi C/);
+  assert.deepEqual((await refreshReminders()).shown.filter((n) => /Salle/.test(n.title)), []);
+});
+
+test('recherche : fichiers lus dans la base, avec leur état hors ligne, même sans réseau', async () => {
+  await connect(); await runSync('test');
+  const first = (await get('/api/search')).items.find((i) => i.type === 'file');
+  assert.equal(first.file, 'support.pdf');
+  assert.equal((await api.fetch(new Request('http://app/api/files/fetch', { method: 'POST', body: JSON.stringify({ u: new URL(first.url, 'http://app').searchParams.get('u') }) }))).status, 200);
+  rt.net = { ...rt.net, ws: async () => { throw Object.assign(new Error('network'), { code: 'network' }); } };
+  assert.equal((await get('/api/search')).items.find((i) => i.key === first.key).offline, 'ok');
 });

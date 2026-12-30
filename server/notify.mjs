@@ -1,6 +1,6 @@
 import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
-import { getPrefs, upcoming, freshNotices } from '../core/reminders.mjs';
+import { getPrefs, upcoming, freshNotices, movedDeadlines } from '../core/reminders.mjs';
 import { internalHostError } from './net.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
 import { generateVapid, sendPush } from './webpush.mjs';
@@ -100,14 +100,19 @@ export function pickReminder(at, now, isSent, list) {
   return { latest, skip: crossed.slice(0, -1), already: isSent(latest.tag) };
 }
 
-const TAG = { assign: 'due', exam: 'exam' }; // une notification remplace la précédente du même devoir ou de la même épreuve
+const TAG = { assign: 'due', quiz: 'quiz', perso: 'perso', exam: 'exam' }; // une notification remplace la précédente du même devoir, test, tâche ou épreuve
+const KEY = { assign: 'remind', quiz: 'quiz', perso: 'perso', exam: 'exam' };
 export async function runNotifications(now = Math.floor(Date.now() / 1000)) {
-  if (!subscriptionCount()) return { sent: 0, reason: 'aucun abonné' };
+  if (!subscriptionCount()) {
+    // Personne à prévenir : les dates sont quand même notées, pour qu'un vieux changement ne ressorte pas au premier abonnement.
+    for await (const _ of movedDeadlines(now, { quiet: true }));
+    return { sent: 0, reason: 'aucun abonné' };
+  }
   if (!getMeta('push_seal')) await pruneSubscriptions();
   let sent = 0;
   for await (const n of freshNotices(now)) sent += await pushAll({ title: n.title, body: n.body, url: `/${n.route}`, tag: n.key.replace(':', '-') });
   for (const u of await upcoming(now)) {
-    const base = `${u.kind === 'assign' ? 'remind' : 'exam'}:${u.id}:${u.at}`;
+    const base = `${KEY[u.kind]}:${u.id}:${u.at}`;
     const r = pickReminder(u.at, now, (tag) => seen(`${base}:${tag}`), u.thresholds);
     if (!r) continue;
     for (const t of r.skip) claim(`${base}:${t.tag}`);

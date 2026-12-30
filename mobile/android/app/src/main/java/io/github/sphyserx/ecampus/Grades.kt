@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * la toute première lecture ne signale rien.
  */
 object Grades {
-    /** Codes d'échec gardés dans meta scodoc_error (le JS les traduit). Réseau et délai : simplement retentés plus tard. */
+    /** Codes d'échec gardés dans meta scodoc_error (le JS les traduit). Réseau et délai : retentés plus tard. */
     fun sync(c: Context) {
         if (!Credentials.stored(c)) return
         val now = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
@@ -29,7 +29,7 @@ object Grades {
         Db.use(c) { db ->
             val before = graded(db)
             db.transaction {
-                for (i in 0 until list.length()) store(db, list.getJSONObject(i), now)
+                for (s in list.objects()) store(db, s, now)
                 Db.setMeta(db, "scodoc_synced", now.toString())
                 Db.setMeta(db, "scodoc_error", "")
                 missed.addAll(newAbsences(db, list, now))
@@ -59,11 +59,8 @@ object Grades {
      * comme connues ; ensuite, une alerte par absence non justifiée, réservée dans le journal partagé avec le JS.
      */
     private fun newAbsences(db: SQLiteDatabase, list: JSONArray, now: Long): List<JSONObject> {
-        val published = (0 until list.length()).mapNotNull { list.getJSONObject(it).optJSONObject("absences") }
-        val all = published.flatMap { a ->
-            val rows = a.getJSONArray("list")
-            (0 until rows.length()).map(rows::getJSONObject)
-        }
+        val published = list.objects().mapNotNull { it.optJSONObject("absences") }
+        val all = published.flatMap { it.getJSONArray("list").objects() }
         if (published.isNotEmpty() && Db.meta(db, "absences_read").isNullOrEmpty()) {
             for (a in all) Db.claim(db, AbsenceText.key(a), now)
             Db.setMeta(db, "absences_read", "1")
@@ -78,11 +75,13 @@ object Grades {
         if (fresh.size <= MAX_SINGLE) {
             for (a in fresh) {
                 val text = AbsenceText.whenText(a)
-                Reminders.show(c, AbsenceText.key(a).hashCode(), "Nouvelle absence à justifier", text, "#/grades")
+                val id = ReminderPlan.notifId(AbsenceText.key(a))
+                Reminders.show(c, id, "Nouvelle absence à justifier", text, "#/grades")
             }
         } else {
             val body = fresh.take(MAX_SINGLE).joinToString(" · ", transform = AbsenceText::whenText)
-            Reminders.show(c, "abs:lot".hashCode(), "${fresh.size} absences à justifier", body, "#/grades")
+            val id = ReminderPlan.notifId("abs:lot")
+            Reminders.show(c, id, "${fresh.size} absences à justifier", body, "#/grades")
         }
     }
 
@@ -104,29 +103,31 @@ object Grades {
 
     private fun graded(db: SQLiteDatabase): Set<String> = gradedWithLabels(db).keys
 
-    /** Évaluations notées : clé « semestre/module/id » -> « R1.01 · Contrôle ». */
-    private fun gradedWithLabels(db: SQLiteDatabase): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        db.rawQuery("SELECT semestre, json FROM scodoc", null).use { cur ->
-            while (cur.moveToNext()) {
-                val sem = cur.getString(0)
-                val releve = runCatching { JSONObject(cur.getString(1)).optJSONObject("releve") }.getOrNull() ?: continue
-                for (group in arrayOf("ressources", "saes")) {
-                    val mods = releve.optJSONObject(group) ?: continue
-                    for (code in mods.keys()) {
-                        val evals = mods.optJSONObject(code)?.optJSONArray("evaluations") ?: JSONArray()
-                        for (i in 0 until evals.length()) {
-                            val e = evals.optJSONObject(i) ?: continue
-                            val note = e.opt("note").let { if (it is JSONObject) it.opt("value") else it }
-                            if (note?.toString()?.replace(',', '.')?.toDoubleOrNull() == null) continue
-                            val desc = e.optString("description").ifBlank { "Évaluation" }
-                            out["$sem/$code/${e.opt("id")}"] = "${displayCode(code)} · $desc"
-                        }
-                    }
+    /** Évaluations notées : clé « semestre/module/id » -> « R1.01 · Contrôle » (sans la note : écran verrouillé). */
+    private fun gradedWithLabels(db: SQLiteDatabase): Map<String, String> =
+        db.rows("SELECT semestre, json FROM scodoc") { it.getString(0) to it.getString(1) }
+            .flatMap { (semester, json) -> gradedIn(semester, json) }.toMap()
+
+    private fun gradedIn(semester: String, json: String): List<Pair<String, String>> {
+        val releve = runCatching { JSONObject(json).optJSONObject("releve") }.getOrNull()
+        return listOf("ressources", "saes").flatMap { group ->
+            val modules = releve?.optJSONObject(group) ?: JSONObject()
+            modules.keys().asSequence().toList().flatMap { code ->
+                evaluations(modules.optJSONObject(code)).map { e ->
+                    val name = e.optString("description").ifBlank { "Évaluation" }
+                    "$semester/$code/${e.opt("id")}" to "${displayCode(code)} · $name"
                 }
             }
         }
-        return out
+    }
+
+    /** Évaluations d'un module qui ont une note chiffrée. */
+    private fun evaluations(module: JSONObject?): List<JSONObject> {
+        val list = module?.optJSONArray("evaluations") ?: JSONArray()
+        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }.filter { e ->
+            val note = e.opt("note").let { if (it is JSONObject) it.opt("value") else it }
+            note?.toString()?.replace(',', '.')?.toDoubleOrNull() != null
+        }
     }
 
     /** « RT1R04 » devient « R1.04 » et « RT1SA01 » « SAÉ 1.01 », comme dans l'appli. */
