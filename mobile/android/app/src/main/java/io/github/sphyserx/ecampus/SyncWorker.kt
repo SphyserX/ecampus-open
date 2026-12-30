@@ -42,9 +42,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         aside("messages") { Broadcast.sync(c) }
         // Bulletin ScoDoc : indépendant du jeton eCampus, ses pannes ne retardent pas la synchro des devoirs.
         aside("bulletin") { Grades.sync(c) }
+        ShareInbox.sweepOrphans(c)
         val token = TokenStore.token(c)
         val site = TokenStore.site(c)
-        return if (token == null || site == null) Result.success() else devoirs(c, MoodleWs(site, token))
+        val result = if (token == null || site == null) Result.success() else devoirs(c, MoodleWs(site, token))
+        aside("widget") { Widgets.refresh(c) }
+        return result
     }
 
     private fun aside(what: String, sync: () -> Unit) {
@@ -302,7 +305,7 @@ private class MoodleWs(private val site: String, private val token: String) {
 }
 
 /** Groupes d'un intitulé (« Groupe B1 », « TP2 - A1 ») : même règle que core/groups.mjs. */
-private object Groups {
+internal object Groups {
     private val TOKEN = Regex("(?:^|[\\s(-])([A-D])\\s?(\\d)(?=$|[\\s)\\-,;:])", RegexOption.IGNORE_CASE)
 
     private fun tokens(s: String) = TOKEN.findAll(s).map { (it.groupValues[1] + it.groupValues[2]).uppercase() }.toSet()

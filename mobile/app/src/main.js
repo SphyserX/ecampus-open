@@ -12,7 +12,7 @@ import { createDb, getMeta } from '../../../core/db.mjs';
 import { checkMessages } from '../../../core/messages.mjs';
 import { runSync } from '../../../core/sync.mjs';
 import { checkUpdateDaily } from './lib/update.svelte.js';
-import { Native, capacitorDriver, capacitorNet, openExternal, openFile, initFiles } from '../../platform/capacitor.mjs';
+import { Native, capacitorDriver, capacitorNet, openExternal, openFile, initFiles, refreshWidget } from '../../platform/capacitor.mjs';
 import { toast } from './lib/toast.js';
 import { capacitorNotify, initNotify } from '../../platform/notify.mjs';
 
@@ -28,20 +28,25 @@ async function boot() {
   initRuntime({
     env: { ECAMPUS_URL: import.meta.env.VITE_ECAMPUS_URL || 'https://ecampus.paris-saclay.fr', ALLOW_HTTP_ICAL: import.meta.env.VITE_ALLOW_HTTP_ICAL || '',
       BROADCAST_URL: import.meta.env.VITE_BROADCAST_URL || 'https://raw.githubusercontent.com/SphyserX/ecampus-open/main/mobile/annonces.json', BROADCAST_EVERY_S: import.meta.env.VITE_BROADCAST_URL ? 0 : undefined }, db, net: capacitorNet,
-    onSync: (phase) => window.dispatchEvent(new CustomEvent('ecampus-sync', { detail: phase })),
+    onSync: (phase) => { window.dispatchEvent(new CustomEvent('ecampus-sync', { detail: phase })); if (phase !== 'début') refreshWidget(); },
     notify: capacitorNotify,
   });
   // Le choix gardé en base passe devant celui de la WebView ; ensuite chaque changement y est écrit (le premier appel
   // y porte le choix d'avant la mise à jour).
   restoreTheme(await readAppearance());
-  onTheme((t, choice) => writeAppearance(choice).catch(() => {}));
+  onTheme((t, choice) => writeAppearance(choice).then(refreshWidget).catch(() => {}));
   await initFiles();
   await initNotify().catch(() => {});
   const api = createApi();
   window.fetch = async (input, init) => {
     const req = new Request(input, init);
     const url = new URL(req.url);
-    if (url.origin === location.origin && url.pathname.startsWith('/api/')) return api.fetch(req);
+    if (url.origin === location.origin && url.pathname.startsWith('/api/')) {
+      const res = await api.fetch(req);
+      // « Fait », dépôt, tâche, déconnexion : le widget suit.
+      if (req.method !== 'GET') refreshWidget();
+      return res;
+    }
     return Response.json({ error: 'accès réseau direct interdit' }, { status: 403 });
   };
   // Un lien qui sort de l'appli (eCampus, web, courriel) s'ouvre dans l'appli adaptée ; les liens internes (#/…) restent ici.

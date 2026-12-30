@@ -2,4 +2,19 @@
 <resources>
     <string name="app_name">eCampus</string>
     <string name="title_activity_main">eCampus</string>
+    <string name="widget_name">À rendre</string>
+    <string name="widget_description">Tes prochaines échéances, sans ouvrir l\'appli.</string>
+    <string name="widget_label">À rendre</string>
+    <string name="widget_class">Prochain cours</string>
+    <!-- Aperçu du sélecteur de widgets : contenu inventé. -->
+    <string name="preview_fresh">à jour à 14h05</string>
+    <string name="preview_title">Compte rendu TP3</string>
+    <string name="preview_sub">R1.04 · demain, 23h59</string>
+    <string name="preview_count">1 j</string>
+    <string name="preview_title_2">QCM réseaux</string>
+    <string name="preview_sub_2">R1.01 · lun. 4 janv., 18h00</string>
+    <string name="preview_count_2">5 j</string>
+    <string name="share_label">Déposer sur eCampus</string>
+    <string name="share_copying">Copie en cours…</string>
+    <string name="share_cancel">Annuler</string>
 </resources>

@@ -91,9 +91,7 @@ object Reminders {
     fun show(c: Context, id: Int, title: String, body: String, route: String) {
         channel(c)
         if (!NotificationManagerCompat.from(c).areNotificationsEnabled()) return
-        val open = Intent(c, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(ROUTE, route)
+        val open = openIntent(c, route)
         val n = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_ecampus)
             .setContentTitle(title)
@@ -109,6 +107,11 @@ object Reminders {
             // Permission des notifications retirée entre la vérification et l'affichage : rien à afficher.
         }
     }
+
+    /** Intention qui ouvre l'appli sur `route`, pour une notification, le widget ou un partage. */
+    fun openIntent(c: Context, route: String): Intent = Intent(c, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(ROUTE, route)
 
     /** Route reçue d'une notification, si elle a la forme attendue (#/ suivi de lettres et d'un numéro facultatif). */
     fun routeOf(intent: Intent?): String? = intent?.getStringExtra(ROUTE)?.takeIf { ROUTE_FORM.matches(it) }

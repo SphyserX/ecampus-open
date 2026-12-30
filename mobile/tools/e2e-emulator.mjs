@@ -253,6 +253,41 @@ async function openSettings(p) {
   return open;
 }
 
+// ---- Partage depuis une autre appli et widget d'écran d'accueil (activités de test de l'APK de debug).
+const startActivity = (name, ...extras) => adb('shell', 'am', 'start', '-n', `${PKG}/io.github.sphyserx.ecampus.${name}`, ...extras);
+// Copies d'un partage gardées sur le téléphone (vide : aucune).
+const sharedCopies = () => tryAdb('shell', `run-as ${PKG} ls files/partage`).split(/\s+/).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+const shareSheet = 'document.querySelector("dialog[aria-label=\\"Déposer sur eCampus\\"][open]")';
+const sheetText = (p) => p.js(`${shareSheet}?.innerText ?? ""`);
+// « Partager » depuis une autre appli : fichiers choisis dans le sélecteur d'Android, envoyés à ShareActivity.
+async function shareFiles(names) {
+  startActivity('ShareTestActivity');
+  const err = await pickInDocumentsUI(names);
+  await sleep(2500);
+  return err;
+}
+// Feuille fermée et dépôt préparé abandonné.
+async function closeShare(p, id) {
+  if (await p.js(`!!${shareSheet}`)) await p.tap(`${shareSheet}.querySelector(".tbtn")`);
+  if (id) await p.js(`fetch("/api/assignments/${id}/deposit",{method:"DELETE"})`);
+  await sleep(800);
+}
+const mockSaved = async () => (await (await fetch(`${MOCK}/__stats`)).json()).saved;
+// Textes et descriptions lues par le lecteur d'écran du widget posé.
+const widgetNodes = () => uiNodes().filter((n) => n.pkg === PKG && (n.text || n.desc));
+async function placeWidget(width, height) {
+  adb('shell', 'appwidget', 'grantbind', '--package', PKG, '--user', '0');
+  // Tâche vidée (NEW_TASK, CLEAR_TASK) : une activité déjà là ne relirait pas la taille.
+  startActivity('WidgetHostActivity', '-f', '0x10008000', '--ei', 'width', String(width), '--ei', 'height', String(height));
+  await sleep(2500);
+}
+const removeWidget = () => { startActivity('WidgetHostActivity', '-f', '0x10008000', '--ez', 'remove', 'true'); };
+const showWidget = async () => { startActivity('WidgetHostActivity', '--activity-reorder-to-front'); await sleep(1500); };
+// Prochaines échéances d'après l'appli, par la règle de la carte du haut : ce que le widget doit montrer.
+const nextTitles = `fetch("/api/overview").then(r=>r.json()).then(o=>{const now=Date.now()/1000;
+  return [...o.assignments,...o.quizzes,...o.personal].filter(a=>a.state!=="rendu"&&a.state!=="fait"&&!a.old&&a.duedate>=now)
+    .sort((a,b)=>a.duedate-b.duedate).slice(0,3).map(a=>a.name)})`;
+
 // Dépôt par l'interface sur l'écran ouvert : « Ajouter des fichiers », choix dans DocumentsUI, puis « Envoyer… » et la
 // feuille. Rend { sheet, result, problems } ; confirm = false s'arrête à la feuille (bouton de confirmation non touché).
 async function uiDeposit(p, names, { confirm = true } = {}) {
@@ -372,6 +407,33 @@ const CASES = {
       check(`fetch vers un autre site → ${ex}`, ex === 403 || ex === 'bloqué', String(ex));
       const xhr = await p.js('new Promise(r=>{const x=new XMLHttpRequest();x.onload=()=>r("PASSÉ");x.onerror=()=>r("bloqué");try{x.open("GET","https://evil.example/");x.send()}catch(e){r("bloqué")}})');
       check(`XMLHttpRequest vers un autre site → ${xhr}`, xhr === 'bloqué', xhr);
+      // Partage forgé par une autre appli : les fichiers privés de l'appli ne sont jamais lus ni copiés.
+      const forged = {
+        'file:// vers le jeton': `file:///data/data/${PKG}/shared_prefs/ecampus_secure.xml`,
+        'fournisseur de l\'appli': `content://${PKG}.fileprovider/fichiers/x`,
+        'fournisseur de l\'appli, avec utilisateur': `content://0@${PKG}.fileprovider/maj/x`,
+        'adresse http': 'https://evil.example/x.pdf',
+      };
+      for (const [label, uri] of Object.entries(forged)) {
+        startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'application/pdf', '--eu', 'android.intent.extra.STREAM', uri);
+        await sleep(2500);
+        const text = await sheetText(p);
+        check(`partage forgé : ${label} refusé`, /Impossible de lire/.test(text) && sharedCopies().length === 0, `${text} ; ${sharedCopies()}`);
+        await closeShare(p);
+      }
+      // Rien d'autre que les fichiers joints n'est lu de l'intention : ni route, ni autre action.
+      await p.js('location.hash="#/"');
+      startActivity('ShareActivity', '-a', 'android.intent.action.VIEW', '-d', 'content://media/external/file/1', '--es', 'route', '#/a/1010');
+      await sleep(2000);
+      check('activité de partage : autre action ignorée', !(await p.js(`!!${shareSheet}`)) && sharedCopies().length === 0 && await p.js('location.hash') === '#/', await p.js('location.hash'));
+      startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'bonjour', '--es', 'route', '#/a/1010');
+      await sleep(2500);
+      check('partage sans fichier : dit, route ignorée', /aucun fichier/.test(await sheetText(p)) && !(await p.js('location.hash')).startsWith('#/a/'), await sheetText(p));
+      await closeShare(p);
+      startActivity('MainActivity', '--ez', 'shared', 'true');
+      await sleep(1500);
+      check('faux signal de partage à l\'appli : rien', !(await p.js(`!!${shareSheet}`)), await sheetText(p));
+
       const intact = await p.js('fetch("/api/overview").then(r=>r.json()).then(o=>o.setup.tokenSet && !o.sync.error)');
       check('jeton toujours valable et lié au bon site après les attaques', intact === true, String(intact));
       p.close();
@@ -419,6 +481,109 @@ const CASES = {
     p.close();
     await fetch(`${MOCK}/__assignopts?assign=${equipe}`);
     await fetch(`${MOCK}/__setsub?assign=${equipe}`);
+  },
+  async partage() {
+    console.log('== Partager vers eCampus : un et plusieurs fichiers, abandon, fichier disparu, rotation');
+    const stamp = Date.now();
+    const [a, b] = [`partage-a-${stamp}.pdf`, `partage-b-${stamp}.pdf`];
+    pushDownloads({ [a]: 'un', [b]: 'deux' });
+    // Appli fermée au moment du partage.
+    let p = await launch(); await settled(p); p.close();
+    adb('shell', 'am', 'force-stop', PKG);
+    let err = await shareFiles([a]);
+    p = await page();
+    check('partage d\'un fichier, appli fermée : la feuille demande le devoir', !err && await p.until(`${shareSheet}?.querySelector(".targets button")`, 30000), err ?? await sheetText(p));
+    check('un seul fichier copié, listé sur la feuille', sharedCopies().length === 1 && (await sheetText(p)).includes(a), JSON.stringify(sharedCopies()));
+    const before = await mockSaved();
+    await p.tap(`${shareSheet}.querySelector(".targets button")`);
+    await p.until('location.hash.startsWith("#/a/") && document.querySelector(".file.new")', 20000);
+    const id = Number((await p.js('location.hash')).split('/')[2]);
+    check(`fiche du devoir ${id} ouverte, fichier au dépôt préparé`, id > 0 && await p.js(`document.querySelectorAll(".file.new").length`) === 1, await p.js('location.hash'));
+    check('rien envoyé à eCampus', await mockSaved() === before && sharedCopies().length === 0, `${before} -> ${await mockSaved()} ; ${sharedCopies()}`);
+    await closeShare(p, id);
+
+    // Appli ouverte sur un autre écran.
+    await p.js('location.hash="#/calendar"'); await sleep(800);
+    err = await shareFiles([a, b]);
+    check('partage de deux fichiers, appli ouverte : feuille affichée', !err && await p.until(`${shareSheet}?.querySelector(".targets button")`, 20000), err ?? await sheetText(p));
+    check('l\'écran ouvert reste dessous', await p.js('location.hash') === '#/calendar', await p.js('location.hash'));
+    check('les deux fichiers listés', (await sheetText(p)).includes(a) && (await sheetText(p)).includes(b) && sharedCopies().length === 2, await sheetText(p));
+    if (adb('shell', 'getprop', 'ro.boot.qemu.avd_name').trim() !== 'ecampus-atd') {
+      try {
+        adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
+        adb('shell', 'settings', 'put', 'system', 'user_rotation', '1');
+        await p.until('innerWidth > innerHeight', 20000); await sleep(1500);
+        check('rotation : une seule feuille, deux copies', await p.js(`document.querySelectorAll("dialog[aria-label=\\"Déposer sur eCampus\\"][open]").length`) === 1 && sharedCopies().length === 2, JSON.stringify(sharedCopies()));
+      } finally { adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); await sleep(2000); }
+    }
+    await p.tap(`${shareSheet}.querySelector(".tbtn")`); await sleep(1500);
+    check('abandon : aucune copie ne reste', sharedCopies().length === 0 && !(await p.js(`!!${shareSheet}`)), JSON.stringify(sharedCopies()));
+
+    // Fichier disparu entre le partage et la lecture.
+    startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'application/pdf', '--eu', 'android.intent.extra.STREAM', 'content://media/external/file/999999999');
+    await sleep(3000);
+    check('fichier disparu : dit, rien gardé', /Impossible de lire/.test(await sheetText(p)) && sharedCopies().length === 0, await sheetText(p));
+    await closeShare(p);
+
+    // Aucun compte.
+    await p.js('fetch("/api/auth/logout",{method:"POST"})'); await sleep(1000);
+    await shareFiles([a]);
+    check('pas connecté : dit, rien copié', /Connecte-toi/.test(await sheetText(p)) && sharedCopies().length === 0, await sheetText(p));
+    await closeShare(p);
+    p.close();
+    await CASES.connexion();
+  },
+  async widget() {
+    console.log('== Widget posé, rafraîchi, touché');
+    let p = await launch(); await settled(p);
+    await syncNow(p);
+    try {
+      await placeWidget(320, 260);
+      let shown = widgetNodes();
+      const names = await p.js(nextTitles);
+      check(`grand : les trois prochaines échéances (${names.join(' | ')})`, names.every((n) => shown.some((x) => x.text === n)), JSON.stringify(shown.map((x) => x.text || x.desc)));
+      check('heure de la dernière synchro', shown.some((x) => /^à jour /.test(x.text)), JSON.stringify(shown.map((x) => x.text)));
+      check('chaque ligne se lit en une phrase', names.every((n) => shown.some((x) => x.desc.startsWith(`${n}, `) && /à rendre .* à \d+h\d\d, dans /.test(x.desc))), JSON.stringify(shown.map((x) => x.desc).filter(Boolean)));
+
+      // Une tâche ajoutée puis faite dans l'appli : le widget suit.
+      const title = `Tâche du widget ${Date.now()}`;
+      const soon = new Date(Date.now() + 2 * 3600e3);
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(soon).map((x) => [x.type, x.value]));
+      p.close(); p = await launch();
+      await p.js(`fetch("/api/personal",{method:"POST",body:JSON.stringify({title:${JSON.stringify(title)},date:"${parts.year}-${parts.month}-${parts.day}",time:"${parts.hour}:${parts.minute}"})})`);
+      await sleep(2000);
+      await showWidget();
+      shown = widgetNodes();
+      const row = shown.find((x) => x.desc.startsWith(`${title}, `));
+      check('tâche ajoutée : sur le widget', !!row, JSON.stringify(shown.map((x) => x.desc || x.text)));
+      // Toucher la ligne ouvre la feuille de la tâche.
+      if (row) tapAt(row);
+      await sleep(3000);
+      check('ligne touchée : la feuille de la tâche s\'ouvre', await p.js(`document.querySelector("dialog.sheet[open] input")?.value === ${JSON.stringify(title)}`), await p.js('location.hash'));
+      const ref = await p.js(`fetch("/api/overview").then(r=>r.json()).then(o=>o.personal.find(t=>t.name===${JSON.stringify(title)})?.ref)`);
+      await p.js(`fetch("/api/done/perso/${ref}",{method:"PUT",body:'{"done":true}'})`);
+      await sleep(2000);
+      await showWidget();
+      check('« Fait » : retirée du widget', !widgetNodes().some((x) => (x.desc || x.text).startsWith(title)), 'encore affichée');
+      await p.js(`fetch("/api/personal/${ref}",{method:"DELETE"})`);
+
+      // Petit : la prochaine seule ; la toucher ouvre le devoir.
+      await placeWidget(160, 160);
+      shown = widgetNodes();
+      check('petit : la prochaine échéance seule, délai en grand', shown.some((x) => x.text === names[0]) && !shown.some((x) => x.text === names[1]) && shown.some((x) => /^\d+ (j|h|min)$/.test(x.text)), JSON.stringify(shown.map((x) => x.text)));
+      await placeWidget(320, 150);
+      shown = widgetNodes();
+      check('large : les deux prochaines', names.slice(0, 2).every((n) => shown.some((x) => x.text === n)) && !shown.some((x) => x.text === names[2]), JSON.stringify(shown.map((x) => x.text)));
+
+      // Déconnecté : jamais un widget vide.
+      p.close(); p = await launch();
+      await p.js('fetch("/api/auth/logout",{method:"POST"})');
+      await sleep(2000);
+      await showWidget();
+      check('déconnexion : « Pas connecté »', widgetNodes().some((x) => x.text === 'Pas connecté'), JSON.stringify(widgetNodes().map((x) => x.text)));
+    } finally { removeWidget(); }
+    p.close();
+    await CASES.connexion();
   },
   async depot() {
     console.log('== Étape 5 : dépôt préparé hors ligne, envoyé en natif, vérifié');

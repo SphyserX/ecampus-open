@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Couleurs de l'aperçu du widget (thème par défaut) ; le widget posé suit le thème choisi. -->
+<resources>
+    <color name="preview_surface">#1D1C1A</color>
+    <color name="preview_text">#EFEDE9</color>
+    <color name="preview_muted">#A6A29B</color>
+    <color name="preview_accent">#8AA6F5</color>
+    <color name="preview_soon">#EAAE62</color>
+    <color name="preview_edge">#3B3A36</color>
+</resources>
