@@ -284,6 +284,12 @@ async function placeWidget(width, height) {
   await sleep(2500);
 }
 const removeWidget = () => { startActivity('WidgetHostActivity', '-f', '0x10008000', '--ez', 'remove', 'true'); };
+// Widget dessiné par l'activité d'essai dans une image (l'image système « atd » n'affiche rien) : E2E_SHOTS/<nom>.png.
+async function widgetShot(name) {
+  if (!process.env.E2E_SHOTS) return;
+  startActivity('WidgetHostActivity', '--activity-reorder-to-front', '--ez', 'shot', 'true'); await sleep(1500);
+  writeFileSync(`${process.env.E2E_SHOTS}/${name}.png`, execFileSync('adb', ['-s', S, 'exec-out', 'run-as', PKG, 'cat', 'files/essai.png'], { maxBuffer: 64e6 }));
+}
 const showWidget = async () => { startActivity('WidgetHostActivity', '--activity-reorder-to-front'); await sleep(1500); };
 // Prochaines échéances d'après l'appli, par la règle de la carte du haut : ce que le widget doit montrer.
 const nextTitles = `fetch("/api/overview").then(r=>r.json()).then(o=>{const now=Date.now()/1000;
@@ -582,8 +588,9 @@ const CASES = {
           check(`${palette}, ${mode.toLowerCase()} : appliqué`, await p.js(look) === want, await p.js(look));
           p.close(); p = await launch(3500);
           check(`${palette}, ${mode.toLowerCase()} : gardé après un arrêt forcé`, await p.js(look) === want, await p.js(look));
-          shot(`theme-${palette}-${name}`);
-          await showWidget(); shot(`widget-${palette}-${name}`);
+          const bars = adb('shell', 'dumpsys', 'window', 'windows').split(/Window #\d+/).find((w) => w.includes(`${PKG}/io.github.sphyserx.ecampus.MainActivity`)) ?? '';
+          check(`${palette}, ${mode.toLowerCase()} : icônes des barres système lisibles`, /LIGHT_STATUS_BARS/.test(bars) === (name === 'light') && /LIGHT_NAVIGATION_BARS/.test(bars) === (name === 'light'), bars.match(/apr=[^\n}]*/)?.[0] ?? 'absentes');
+          await showWidget(); await widgetShot(`widget-${palette}-${name}`);
         }
       }
     } finally { removeWidget(); }
@@ -596,7 +603,7 @@ const CASES = {
     let p = await launch(); await settled(p);
     await syncNow(p);
     try {
-      await placeWidget(320, 260); shot('widget-grand');
+      await placeWidget(320, 260); await widgetShot('widget-grand');
       let shown = widgetNodes();
       const names = await p.js(nextTitles);
       check(`grand : les trois prochaines échéances (${names.join(' | ')})`, names.every((n) => shown.some((x) => x.text === n)), JSON.stringify(shown.map((x) => x.text || x.desc)));
@@ -608,7 +615,7 @@ const CASES = {
       const soon = new Date(Date.now() + 2 * 3600e3);
       const parts = Object.fromEntries(new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(soon).map((x) => [x.type, x.value]));
       p.close(); p = await launch();
-      await p.js(`fetch("/api/personal",{method:"POST",body:JSON.stringify({title:${JSON.stringify(title)},date:"${parts.year}-${parts.month}-${parts.day}",time:"${parts.hour}:${parts.minute}"})})`);
+      await p.js(`fetch("/api/tasks",{method:"POST",body:JSON.stringify({title:${JSON.stringify(title)},date:"${parts.year}-${parts.month}-${parts.day}",time:"${parts.hour}:${parts.minute}"})})`);
       await sleep(2000);
       await showWidget();
       shown = widgetNodes();
@@ -623,13 +630,13 @@ const CASES = {
       await sleep(2000);
       await showWidget();
       check('« Fait » : retirée du widget', !widgetNodes().some((x) => (x.desc || x.text).startsWith(title)), 'encore affichée');
-      await p.js(`fetch("/api/personal/${ref}",{method:"DELETE"})`);
+      await p.js(`fetch("/api/tasks/${ref}",{method:"DELETE"})`);
 
       // Petit : la prochaine seule ; la toucher ouvre le devoir.
-      await placeWidget(160, 160); shot('widget-petit');
+      await placeWidget(160, 160); await widgetShot('widget-petit');
       shown = widgetNodes();
       check('petit : la prochaine échéance seule, délai en grand', shown.some((x) => x.text === names[0]) && !shown.some((x) => x.text === names[1]) && shown.some((x) => /^\d+ (j|h|min)$/.test(x.text)), JSON.stringify(shown.map((x) => x.text)));
-      await placeWidget(320, 150); shot('widget-large');
+      await placeWidget(320, 150); await widgetShot('widget-large');
       shown = widgetNodes();
       check('large : les deux prochaines', names.slice(0, 2).every((n) => shown.some((x) => x.text === n)) && !shown.some((x) => x.text === names[2]), JSON.stringify(shown.map((x) => x.text)));
 
@@ -637,7 +644,7 @@ const CASES = {
       p.close(); p = await launch();
       await p.js('fetch("/api/auth/logout",{method:"POST"})');
       await sleep(2000);
-      await showWidget(); shot('widget-deconnecte');
+      await showWidget(); await widgetShot('widget-deconnecte');
       check('déconnexion : « Pas connecté »', widgetNodes().some((x) => x.text === 'Pas connecté'), JSON.stringify(widgetNodes().map((x) => x.text)));
     } finally { removeWidget(); }
     p.close();

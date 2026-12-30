@@ -4,14 +4,19 @@ import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import java.io.File
 
 /**
  * APK de test seulement : pose le widget à la taille demandée (dp), sans dépendre d'un lanceur, pour les essais sur
- * émulateur (après `appwidget grantbind`). `remove` le retire.
+ * émulateur (après `appwidget grantbind`). `remove` le retire ; `shot` le dessine dans files/essai.png.
  */
 class WidgetHostActivity : Activity() {
     private val host by lazy { AppWidgetHost(applicationContext, HOST) }
@@ -37,6 +42,15 @@ class WidgetHostActivity : Activity() {
         setContentView(frame)
         host.startListening()
         manager.updateAppWidgetOptions(id, options(width, height))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val view = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        if (!intent.getBooleanExtra("shot", false) || view.width == 0) return
+        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(image))
+        File(filesDir, "essai.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun options(width: Int, height: Int) = Bundle().apply {
