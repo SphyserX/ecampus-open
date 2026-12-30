@@ -1,11 +1,19 @@
 // Notes de version : CHANGELOG.md a une section « ## X.Y.Z » par version. Partagé par le serveur, l'interface et le script de release.
 // parseNotes produit une structure simple (titres, listes, paragraphes ; gras et liens https) : aucun HTML n'est interprété.
 
+import { parseVersion } from '../core/version.mjs';
+
 const MAX = 8000;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Texte de la section d'une version, sans son titre ; null si elle n'existe pas.
+// Texte de la section d'une version, sans son titre ; null si elle n'existe pas. Une version « X.Y.Z-dev.N » a les notes de la
+// version X.Y.Z qu'elle prépare.
 export function notesFor(markdown, version) {
+  const dev = parseVersion(version);
+  return section(markdown, version) ?? (dev?.dev ? section(markdown, dev.base) : null);
+}
+
+function section(markdown, version) {
   if (typeof markdown !== 'string' || typeof version !== 'string') return null;
   const v = version.replace(/^v/, '');
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');

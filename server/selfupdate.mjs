@@ -6,7 +6,7 @@ import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
 import { VERSION } from './version.mjs';
-import { isNewer } from './update.mjs';
+import { pendingUpdate } from './update.mjs';
 
 const MAX_BUNDLE = 25 * 1024 * 1024;
 const TIMEOUT_MS = 20000;
@@ -195,12 +195,13 @@ export async function applyUpdate() {
   if (!available()) fail('La mise à jour en un clic n\'existe que sur Cloudflare.');
   if (running) fail('Une mise à jour est déjà en cours.');
   running = true;
-  const latest = getMeta('update_latest');
+  const pending = pendingUpdate();
+  const latest = pending?.latest ?? null;
   try {
     const src = source();
     if (!src) fail('Aucun token Cloudflare : Réglages, « Mise à jour en un clic ».');
-    if (!latest || !isNewer(latest, VERSION)) fail('Cette installation est déjà à jour.');
-    const url = downloadUrl(getMeta('update_url'), latest);
+    if (!pending) fail('Cette installation est déjà à jour.');
+    const url = downloadUrl(pending.url, latest);
     if (!url) fail('Adresse de la release inconnue.');
     const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) fail(`Échec du téléchargement de la release (HTTP ${res.status}).`);
