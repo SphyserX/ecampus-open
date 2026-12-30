@@ -33,8 +33,9 @@ export const pickFiles = async (assignId) => (await Native.pickFiles({ assignId 
 
 // Mise à jour de l'appli : manifeste et APK lus par le natif à une adresse fixée à la construction ; l'installateur Android
 // demande confirmation. Erreurs : code none, busy, site, invalid, hash, rejected, permission, timeout, network, http.
-export const updateCheck = () => Native.updateCheck();
-export const updateInstall = () => Native.updateInstall();
+// channel : « stable » ou « dev » ; les adresses sont fixées dans le natif.
+export const updateCheck = (channel) => Native.updateCheck({ channel });
+export const updateInstall = (channel) => Native.updateInstall({ channel });
 
 let filesRoot = null;
 // À appeler au démarrage : dossier privé de l'appli, pour afficher les images téléchargées (miniatures).

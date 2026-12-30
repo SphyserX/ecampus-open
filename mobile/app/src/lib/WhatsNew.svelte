@@ -3,12 +3,12 @@
   import Sheet from '../../../../ui/Sheet.svelte';
   import NEWS from '../../../nouveautes.json';
   import { app, ui } from './store.svelte.js';
+  import { newsToShow } from './news.js';
 
   const KEY = 'version-vue';
   const read = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
   const write = (v) => { try { localStorage.setItem(KEY, v); } catch { /* stockage indisponible */ } };
-  const num = (v) => v.split('.').reduce((t, x) => t * 1000 + Number(x), 0);
-  const all = Object.entries(NEWS).sort((a, b) => num(b[0]) - num(a[0]));
+  const all = $derived(newsToShow(NEWS, app.data?.version, null));
 
   let shown = $state([]);
   let checked = false;
@@ -18,7 +18,7 @@
     checked = true;
     const seen = read();
     // Jamais noté : première installation (rien à annoncer), ou mise à jour depuis une version d'avant cet écran.
-    const list = seen ? all.filter(([v]) => num(v) > num(seen)) : app.data.setup.tokenSet ? all.slice(0, 1) : [];
+    const list = seen ? newsToShow(NEWS, version, seen) : app.data.setup.tokenSet ? all.slice(0, 1) : [];
     write(version);
     if (list.length) { shown = list.slice(0, 3); ui.whatsnew = true; }
   });

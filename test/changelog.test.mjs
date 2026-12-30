@@ -35,6 +35,14 @@ test('notesFor : version absente, ou préfixe d\'une autre (1.2.1 contre 1.2.10)
   assert.equal(notesFor(MD, '1.2.10'), '- Dix.');
 });
 
+test('notesFor : une version dev a les notes de la version qu\'elle prépare, sauf section à son nom', () => {
+  assert.equal(notesFor(MD, '1.3.0-dev.2'), '- Messages du projet.');
+  assert.equal(notesFor(MD, 'v1.3.0-dev.2'), '- Messages du projet.');
+  assert.equal(notesFor(`${MD}\n## 1.3.0-dev.2\n- essai\n`, '1.3.0-dev.2'), '- essai');
+  assert.equal(notesFor(MD, '1.3.0-beta'), null);
+  assert.equal(notesFor(MD, '9.9.9-dev.1'), null);
+});
+
 test('notesFor : texte trop long coupé, retours chariot Windows acceptés', () => {
   const long = `## 2.0.0\n${'- x\n'.repeat(5000)}`;
   assert.ok(notesFor(long, '2.0.0').length <= 8000);

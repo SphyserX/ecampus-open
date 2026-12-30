@@ -189,6 +189,19 @@ test('mise à jour : télécharge la release, envoie les fichiers manquants puis
   assert.deepEqual(JSON.parse(getMeta('selfupdate_last')).ok, true);
 });
 
+test('mise à jour vers une version dev : seulement sur le canal dev', async () => {
+  setup({ env: { UPDATE_CHECK: 'on' } });
+  await su.setUpdateToken({ token: cf.token, host: HOST });
+  setMeta('update_latest', '9.9.9-dev.2');
+  setMeta('update_url', 'https://github.com/SphyserX/ecampus-open/releases/tag/v9.9.9-dev.2');
+  bundleReply = bundle({ version: '9.9.9-dev.2' });
+  await assert.rejects(su.applyUpdate(), /déjà à jour/);
+  assert.equal(cf.deployed, null);
+  setMeta('update_channel', 'dev');
+  assert.deepEqual(await su.applyUpdate(), { ok: true, from: VERSION, to: '9.9.9-dev.2' });
+  assert.equal(su.downloadUrl('https://github.com/SphyserX/ecampus-open/releases/tag/v9.9.9-dev.2', '9.9.9-dev.2', {}), 'https://github.com/SphyserX/ecampus-open/releases/download/v9.9.9-dev.2/ecampus-worker.json');
+});
+
 test('mise à jour : tous les fichiers déjà connus, le jeton de session sert directement', async () => {
   setup();
   await su.setUpdateToken({ token: cf.token, host: HOST });

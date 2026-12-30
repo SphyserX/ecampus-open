@@ -61,7 +61,9 @@ const E2E_BUNDLE = {
   assets: [{ path: '/index.html', type: 'text/html', b64: Buffer.from('<!doctype html>99').toString('base64') }, { path: '/a.png', type: 'image/png', b64: Buffer.from([137, 80, 78, 71, 0, 255]).toString('base64') }],
 };
 createServer((req, res) => {
+  if (req.url.startsWith('/notes/v99.1.0-dev.1/')) { res.writeHead(404); return res.end(); }
   if (req.url === '/notes/v99.0.0/CHANGELOG.md') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('## 99.0.0\n- Note de l’e2e.\n'); }
+  if (req.url === '/web-dev/version.json') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end('{ "version": "99.1.0-dev.1" }'); }
   if (req.url === '/download/99.0.0.json') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end(JSON.stringify(E2E_BUNDLE)); }
   res.writeHead(200, { 'content-type': 'application/json' });
   if (req.url === '/announcements.json') {
@@ -109,7 +111,7 @@ createServer(async (req, res) => {
   reply(404, null);
 }).listen(CF_PORT, '127.0.0.1');
 
-writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nUPDATE_URL=http://127.0.0.1:${GH_PORT}/releases/latest\nBROADCAST_URL=http://127.0.0.1:${GH_PORT}/announcements.json\nUPDATE_NOTES_URL=http://127.0.0.1:${GH_PORT}/notes/v{version}/CHANGELOG.md\nUPDATE_DOWNLOAD_URL=http://127.0.0.1:${GH_PORT}/download/{version}.json\nCF_API_URL=http://127.0.0.1:${CF_PORT}/client/v4\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
+writeFileSync(join(tmp, '.dev.vars'), `APP_PASSWORD=${PASSWORD}\nECAMPUS_URL=${MOCK}\nUPDATE_URL=http://127.0.0.1:${GH_PORT}/releases/latest\nUPDATE_DEV_URL=http://127.0.0.1:${GH_PORT}/web-dev/version.json\nBROADCAST_URL=http://127.0.0.1:${GH_PORT}/announcements.json\nUPDATE_NOTES_URL=http://127.0.0.1:${GH_PORT}/notes/v{version}/CHANGELOG.md\nUPDATE_DOWNLOAD_URL=http://127.0.0.1:${GH_PORT}/download/{version}.json\nCF_API_URL=http://127.0.0.1:${CF_PORT}/client/v4\nPAUSE_MS=0\nALLOW_LOCAL_HTTP=1\nSCODOC_URL=${MOCK}/scodoc\n`);
 spawnLogged('node', ['scripts/mock-moodle.mjs'], { env: { ...process.env, MOCK_PORT: '8798', MOCK_COURSES: '15', MOCK_ASSIGN: '3' } });
 const wr = spawnLogged('npx', ['wrangler', 'dev', '--port', '8797', '--test-scheduled', '--persist-to', join(tmp, 'state'), '--env-file', join(tmp, '.dev.vars')]);
 
@@ -322,6 +324,17 @@ try {
     assert.equal(cfDeployed.metadata.assets.jwt, 'jwt-final');
     assert.deepEqual(cfDeployed.metadata.keep_bindings.sort(), ['json', 'plain_text', 'secret_key', 'secret_text']);
     assert.match(cfDeployed.module, /Response\("99"\)/);
+  });
+
+  await step('canal dev : version de développement proposée, puis retirée au retour en stable', async () => {
+    const dev = await jpost('/api/update/channel', { channel: 'dev' }, 'PUT');
+    assert.equal(dev.status, 200, await dev.clone().text());
+    assert.equal((await dev.json()).update.latest, '99.1.0-dev.1');
+    const ov = await (await api('/api/overview')).json();
+    assert.deepEqual([ov.updateChannel, ov.update.latest], [{ value: 'dev', available: true }, '99.1.0-dev.1']);
+    assert.equal((await jpost('/api/update/channel', { channel: 'beta' }, 'PUT')).status, 400);
+    assert.equal((await (await jpost('/api/update/channel', { channel: 'stable' }, 'PUT')).json()).update.latest, '99.0.0');
+    assert.deepEqual((await (await api('/api/overview')).json()).updateChannel, { value: 'stable', available: true });
   });
 
   await step('messages du projet : lus par le Durable Object, entrée invalide écartée, masquage enregistré', async () => {

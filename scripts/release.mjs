@@ -1,22 +1,28 @@
 #!/usr/bin/env node
-// Publier une version : `npm run release` (depuis main à jour, VERSION déjà changée, section dans CHANGELOG.md).
+// Publier une version : `npm run release` (VERSION déjà changée, section dans CHANGELOG.md), depuis main à jour pour une stable
+// « X.Y.Z », depuis dev à jour pour une version de développement « X.Y.Z-dev.N ».
 // Construit le front et le Worker (wrangler --dry-run, rien n'est déployé), fabrique ecampus-worker.json, le vérifie avec la
 // même fonction que l'appli, puis crée la release GitHub vX.Y.Z avec les notes de CHANGELOG.md et le paquet joint.
+// Une version dev est une préversion ; la release fixe « web-dev » (version.json) l'annonce ensuite au canal dev.
 //   --bundle <fichier>  fabrique et vérifie seulement le paquet (CI, essais)
 //   --prerelease        release marquée préversion : les installations ne la voient pas (essais)
+//   --essai             construit et vérifie tout, montre ce qui serait publié et ce qui l'empêcherait, n'écrit rien sur GitHub
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assembleBundle } from './release-lib.mjs';
+import { assembleBundle, releasePlan } from './release-lib.mjs';
 import { validateBundle } from '../server/selfupdate.mjs';
 import { notesFor } from '../server/changelog.mjs';
 import { VERSION } from '../server/version.mjs';
+import { parseVersion } from '../core/version.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const unknown = args.filter((a, i) => !['--bundle', '--prerelease', '--essai'].includes(a) && args[i - 1] !== '--bundle');
+if (unknown.length) { console.error(`Option inconnue : ${unknown.join(' ')}`); process.exit(1); }
 const run = (cmd, a, o = {}) => execFileSync(cmd, a, { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' }, ...o });
 const die = (msg) => { console.error(`\nArrêt : ${msg}\n`); process.exit(1); };
 
@@ -58,21 +64,42 @@ if (only) {
   process.exit(0);
 }
 
-if (run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim() !== 'main') die('il faut être sur main.');
-if (run('git', ['status', '--porcelain', '--untracked-files=all']).trim()) die('des fichiers sont modifiés ou non suivis : commite ou range-les.');
-if (run('git', ['ls-files', '--others', '--ignored', '--exclude-standard', 'web/public', 'core', 'ui', 'server', 'worker']).trim()) die('des fichiers ignorés par git dans web/public, core, ui, server ou worker partiraient dans le paquet : retire-les.');
-run('git', ['fetch', '-q', 'origin', 'main']);
+const essai = args.includes('--essai');
+const refuse = (msg) => { if (!essai) die(msg); console.log(`Empêcherait la publication : ${msg}`); };
+const base = parseVersion(VERSION)?.dev ? 'dev' : 'main';
+const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+const trial = args.includes('--prerelease');
+let plan;
+try { plan = releasePlan({ target: 'web', version: VERSION, branch, trial }); } catch (e) {
+  refuse(e.message);
+  plan = releasePlan({ target: 'web', version: VERSION, branch: base, trial });
+}
+if (run('git', ['status', '--porcelain', '--untracked-files=all']).trim()) refuse('des fichiers sont modifiés ou non suivis : commite ou range-les.');
+if (run('git', ['ls-files', '--others', '--ignored', '--exclude-standard', 'web/public', 'core', 'ui', 'server', 'worker']).trim()) refuse('des fichiers ignorés par git dans web/public, core, ui, server ou worker partiraient dans le paquet : retire-les.');
 const head = run('git', ['rev-parse', 'HEAD']).trim();
-if (head !== run('git', ['rev-parse', 'origin/main']).trim()) die('main n\'est pas identique à origin/main : pousse ou tire d\'abord.');
-try { run('gh', ['release', 'view', `v${VERSION}`], { stdio: 'ignore' }); die(`la release v${VERSION} existe déjà.`); } catch (e) { if (e.status === undefined) throw e; }
+let remote = null;
+try { run('git', ['fetch', '-q', 'origin', base]); remote = run('git', ['rev-parse', 'FETCH_HEAD']).trim(); } catch { refuse(`la branche ${base} n'existe pas sur origin.`); }
+if (remote && head !== remote) refuse(`${base} n'est pas identique à origin/${base} : pousse ou tire d'abord.`);
+const exists = (tag) => { try { run('gh', ['release', 'view', tag], { stdio: 'ignore' }); return true; } catch (e) { if (e.status === undefined || e.status === null) throw e; return false; } };
+if (exists(plan.tag)) refuse(`la release ${plan.tag} existe déjà.`);
 
+const publish = (a) => (essai ? console.log(`Serait lancé : gh ${a.map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(' ')}`) : run('gh', a, { stdio: 'inherit' }));
 const b = await buildBundle();
 const dir = mkdtempSync(join(tmpdir(), 'ecampus-release-'));
 const file = join(dir, 'ecampus-worker.json');
 const notesFile = join(dir, 'notes.md');
+const how = plan.channel === 'dev'
+  ? `Version de développement : proposée aux installations qui ont choisi le canal « Dev » dans les Réglages. Sur Docker, \`git fetch --tags\`, \`git checkout ${plan.tag}\` puis \`docker compose up -d --build\`.`
+  : 'Mise à jour : sur Cloudflare, bouton « Mettre à jour » du bandeau (token à donner une fois dans les Réglages) ou `git pull`, `npm install`, `npm run deploy` ; sur Docker, `git pull` puis `docker compose up -d --build`.';
 writeFileSync(file, JSON.stringify(b));
-writeFileSync(notesFile, `${notes}\n\nMise à jour : sur Cloudflare, bouton « Mettre à jour » du bandeau (token à donner une fois dans les Réglages) ou \`git pull\`, \`npm install\`, \`npm run deploy\` ; sur Docker, \`git pull\` puis \`docker compose up -d --build\`.\n`);
-const prerelease = args.includes('--prerelease');
-run('gh', ['release', 'create', `v${VERSION}`, file, '--target', head, '--title', `v${VERSION}`, '--notes-file', notesFile, ...(prerelease ? ['--prerelease'] : ['--latest'])], { stdio: 'inherit' });
+writeFileSync(notesFile, `${notes}\n\n${how}\n`);
+publish(['release', 'create', plan.tag, file, '--target', head, '--title', plan.tag, '--notes-file', notesFile, plan.prerelease ? '--prerelease' : '--latest']);
+// En dernier : une installation du canal dev ne lit ce numéro qu'une fois le paquet en ligne.
+if (plan.pointer) {
+  const versionFile = join(dir, 'version.json');
+  writeFileSync(versionFile, `${JSON.stringify({ version: VERSION })}\n`);
+  if (!exists(plan.pointer)) publish(['release', 'create', plan.pointer, '--target', head, '--prerelease', '--title', 'Canal dev (web)', '--notes', 'Fichier lu par les installations du canal « Dev » pour connaître la dernière version de développement. Rien à télécharger ici.']);
+  publish(['release', 'upload', plan.pointer, versionFile, '--clobber']);
+}
 rmSync(dir, { recursive: true, force: true });
-console.log(`\nRelease v${VERSION} publiée${prerelease ? ' (préversion)' : ''}, paquet joint (${b.assets.length} fichiers).`);
+console.log(essai ? `\nEssai terminé : rien n'a été publié (${b.assets.length} fichiers dans le paquet).` : `\nRelease ${plan.tag} publiée${plan.prerelease ? ' (préversion)' : ''}, paquet joint (${b.assets.length} fichiers).`);

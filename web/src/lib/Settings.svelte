@@ -1,5 +1,6 @@
 <script>
   import Sheet from '../../../ui/Sheet.svelte';
+  import ChannelRow from '../../../ui/ChannelRow.svelte';
   import { app, startSync, loadOverview } from './store.svelte.js';
   import { go } from '../../../ui/nav.svelte.js';
   import { push, togglePush } from './push.svelte.js';
@@ -39,6 +40,19 @@
       await loadOverview();
       searched = j.result === 'ok' ? (j.update ? '' : 'Appli à jour') : SEARCH[j.result] ?? SEARCH.error;
     } catch { searched = 'Serveur injoignable'; } finally { searching = false; }
+  }
+  // Canal de mise à jour : le serveur le garde et cherche aussitôt dans le nouveau canal.
+  let picked = $state(null); // choix en cours d'enregistrement
+  const channel = $derived(app.data?.updateChannel ?? null);
+  async function pickChannel(value) {
+    if (searching) return;
+    searching = true; searched = ''; picked = value;
+    try {
+      const r = await fetch('/api/update/channel', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: value }) });
+      const j = await r.json().catch(() => ({}));
+      await loadOverview();
+      searched = !r.ok ? (j.error ?? SEARCH.error) : j.result === 'ok' ? (j.update ? '' : 'Appli à jour') : SEARCH[j.result] ?? SEARCH.error;
+    } catch { searched = 'Serveur injoignable'; } finally { searching = false; picked = null; }
   }
   function showUpdate() {
     try { localStorage.removeItem('update-dismissed'); } catch { /* stockage refusé */ }
@@ -142,6 +156,7 @@
         <button class="tbtn" disabled={searching} onclick={searchUpdate}>Rechercher</button>
       {/if}
     </div>
+    {#if channel?.available}<ChannelRow value={picked ?? channel.value} version={app.data?.version} disabled={searching} onchange={pickChannel} />{/if}
     {#if app.data?.selfUpdate?.available}
       <div class="setrow">
         <span class="lb">Mise à jour en un clic<span class="hint" class:on={app.data.selfUpdate.configured}>{app.data.selfUpdate.configured ? `Activée · Worker ${app.data.selfUpdate.script}` : 'Désactivée : token Cloudflare à donner une fois'}</span></span>

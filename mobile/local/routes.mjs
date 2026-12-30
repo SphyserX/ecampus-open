@@ -3,7 +3,7 @@
 // tourne à part et met la base à jour.
 import { Hono } from 'hono';
 import { rt } from '../../core/runtime.mjs';
-import { getMeta } from '../../core/db.mjs';
+import { getMeta, setMeta } from '../../core/db.mjs';
 import { mountCore, err, body } from '../../core/api.mjs';
 import { runSync } from '../../core/sync.mjs';
 import { depositRoute } from '../../core/deposit.mjs';
@@ -44,7 +44,18 @@ export function createApi() {
     } catch (e) { return err(c, 400, e.message); }
   });
 
-  // Déconnexion : jeton effacé, puis toutes les tables vidées (rien de l'utilisateur ne reste sur le téléphone).
+  // Canal de mise à jour, « stable » ou « dev ». En base et non dans localStorage, que la WebView écrit en différé : un choix
+  // suivi d'une fermeture immédiate de l'appli serait perdu.
+  app.get('/api/update/channel', async (c) => c.json({ channel: (await getMeta('update_channel')) === 'dev' ? 'dev' : 'stable' }));
+  app.put('/api/update/channel', async (c) => {
+    const { channel } = await body(c);
+    if (channel !== 'stable' && channel !== 'dev') return err(c, 400, 'Canal de mise à jour inconnu.');
+    await setMeta('update_channel', channel);
+    return c.json({ channel });
+  });
+
+  // Déconnexion : jeton effacé, puis toutes les tables vidées (rien de l'utilisateur ne reste sur le téléphone, sauf le canal de
+  // mise à jour, qui suit la version installée).
   app.post('/api/auth/logout', async (c) => {
     await rt.net.clearToken();
     await rt.net.forgetCredentials().catch(() => {});
@@ -53,7 +64,7 @@ export function createApi() {
     await rt.db.tx(function* (t) {
       for (const table of ['submissions', 'notes', 'assignments', 'course_contents', 'calendar_events', 'announcements',
         'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc']) yield t.exec(`DELETE FROM ${table}`);
-      yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family') AND key NOT LIKE 'broadcast_%'");
+      yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family', 'update_channel') AND key NOT LIKE 'broadcast_%'");
     });
     return c.json({ ok: true });
   });

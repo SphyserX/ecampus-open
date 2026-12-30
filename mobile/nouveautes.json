@@ -2,6 +2,7 @@
   "1.1.0": [
     "Touche une note pour voir la plus basse, la moyenne et la plus haute de la promo, et son poids dans chaque compétence.",
     "« Voir la répartition » affiche un histogramme des notes de la promo, avec la tienne en bleu.",
+    "Tu peux choisir ton canal de mise à jour dans les Réglages : « Stable », ou « Dev » pour recevoir les nouveautés en avance, avec leurs bugs possibles. Tu restes en « Stable » si tu ne changes rien.",
     "Une matière dépliée ne se referme plus quand le bulletin est relu."
   ],
   "1.0.1": [

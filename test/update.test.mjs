@@ -10,7 +10,20 @@ let reply = { status: 200, body: {} };
 let notesReply = { status: 200, body: '' };
 const hits = [];
 const notesHits = [];
-const gh = createServer((req, res) => {
+let devReply = { status: 404, body: '' };
+let devWait = null; // promesse à attendre avant de répondre : version.json lent
+const devHits = [];
+const gh = createServer(async (req, res) => {
+  if (req.url === '/releases/download/web-dev/version.json') { // comme GitHub : redirection vers le fichier
+    devHits.push(req.headers);
+    res.writeHead(302, { location: '/fichiers/version.json' });
+    return res.end();
+  }
+  if (req.url === '/fichiers/version.json') {
+    await devWait;
+    res.writeHead(devReply.status, { 'content-type': 'application/octet-stream' });
+    return res.end(typeof devReply.body === 'string' ? devReply.body : JSON.stringify(devReply.body));
+  }
   if (req.url.endsWith('/CHANGELOG.md')) {
     notesHits.push(req.url);
     res.writeHead(notesReply.status, { 'content-type': 'text/plain' });
@@ -24,11 +37,12 @@ const gh = createServer((req, res) => {
 await new Promise((ok) => gh.listen(0, '127.0.0.1', ok));
 const UPDATE_URL = `http://127.0.0.1:${gh.address().port}/repos/x/y/releases/latest`;
 const UPDATE_NOTES_URL = `http://127.0.0.1:${gh.address().port}/raw/v{version}/CHANGELOG.md`;
+const UPDATE_DEV_URL = `http://127.0.0.1:${gh.address().port}/releases/download/web-dev/version.json`;
 const mock = await startMock({ courses: 1, assignmentsPerCourse: 1 });
 after(() => { gh.closeAllConnections(); gh.close(); mock.close(); });
 
 const { VERSION } = await import('../server/version.mjs');
-const { isNewer, parseTag, checkUpdate, searchUpdate, updateInfo } = await import('../server/update.mjs');
+const { isNewer, parseTag, checkUpdate, searchUpdate, updateInfo, getChannel, setChannel, channelAvailable } = await import('../server/update.mjs');
 const { getMeta, setMeta } = await import('../server/db.mjs');
 const { createApp } = await import('../server/app.mjs');
 const { tick } = await import('../server/planner.mjs');
@@ -39,7 +53,7 @@ const DAY = 86400;
 
 test('VERSION est celle de package.json', () => {
   assert.equal(VERSION, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
-  assert.match(VERSION, /^\d+\.\d+\.\d+$/);
+  assert.match(VERSION, /^\d+\.\d+\.\d+(-dev\.\d+)?$/);
 });
 
 test('parseTag : accepte v1.2.3, 1.2, 2 ; refuse le reste', () => {
@@ -56,6 +70,9 @@ test('isNewer : comparaison numérique, pas alphabétique', () => {
   assert.equal(isNewer('v1.0.0', '1.0.0'), false);
   assert.equal(isNewer('v0.9.0', '1.0.0'), false);
   assert.equal(isNewer('n-importe-quoi', '1.0.0'), false);
+  assert.equal(isNewer('1.7.0-dev.2', '1.7.0-dev.1'), true);
+  assert.equal(isNewer('1.7.0', '1.7.0-dev.2'), true, 'la stable remplace ses versions dev');
+  assert.equal(isNewer('1.6.9', '1.7.0-dev.1'), false, 'un correctif stable plus ancien n\'est pas proposé');
 });
 
 test('nouvelle release : mémorisée, et updateInfo la décrit', async () => {
@@ -437,4 +454,161 @@ test('notes de version : celles d\'une version précédente ne sont pas montrée
   await checkUpdate(1 + DAY);
   assert.equal(updateInfo().latest, '9.9.10');
   assert.equal(updateInfo().notes, undefined);
+});
+
+// ---- Canaux stable et dev ----
+const setupDev = (env = {}) => { devHits.length = 0; devReply = { status: 200, body: { version: '9.9.9-dev.2' } }; devWait = null; return setup({ UPDATE_DEV_URL, ...env }); };
+const devTag = (v) => `https://github.com/SphyserX/ecampus-open/releases/tag/v${v}`;
+
+test('canal : stable par défaut, version.json jamais demandé, version dev jamais proposée', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  assert.equal(getChannel(), 'stable');
+  await checkUpdate(1);
+  assert.equal(updateInfo().latest, '9.9.8');
+  assert.equal(devHits.length, 0);
+});
+
+test('canal dev : la version dev est proposée quand elle est plus haute que la stable, avec ses notes', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  notesReply = { status: 200, body: '## 9.9.9\n- en cours' };
+  const r = await setChannel('dev', 1);
+  assert.deepEqual(r, { channel: 'dev', result: 'ok', update: { current: VERSION, latest: '9.9.9-dev.2', url: devTag('9.9.9-dev.2'), notes: '- en cours' } });
+  assert.deepEqual(notesHits, ['/raw/v9.9.9-dev.2/CHANGELOG.md']);
+  assert.equal(devHits[0]['user-agent'], 'ecampus-open');
+  assert.equal(devHits[0].cookie, undefined);
+});
+
+test('canal dev : la stable passe devant ses versions dev', async () => {
+  setupDev();
+  assert.equal((await setChannel('dev', 1)).update.latest, '9.9.9');
+});
+
+test('canal dev sans version dev publiée (404) : la stable est proposée ; sans stable, la version dev l\'est', async () => {
+  setupDev();
+  devReply = { status: 404, body: '' };
+  assert.equal((await setChannel('dev', 1)).update.latest, '9.9.9');
+  setupDev();
+  reply = { status: 404, body: {} };
+  assert.equal((await setChannel('dev', 1)).update.latest, '9.9.9-dev.2');
+  setupDev();
+  reply = { status: 404, body: {} }; devReply = { status: 404, body: '' };
+  assert.equal((await setChannel('dev', 1)).update, null);
+});
+
+test('canal dev : version.json hostile ou cassé : rien n\'est mémorisé, nouvel essai dans l\'heure', async () => {
+  for (const body of ['{pas du json', '[]', 'null', { version: '9.9.9' }, { version: '9.9.9-beta.1' }, { version: '9.9.9-dev.1/../..' }, { version: 12 }, JSON.stringify({ version: '9.9.9-dev.1', x: 'a'.repeat(2000) })]) {
+    setupDev();
+    devReply = { status: 200, body };
+    const r = await setChannel('dev', 100000);
+    assert.deepEqual([r.result, r.update], ['error', null], JSON.stringify(body).slice(0, 60));
+    assert.equal(Number(getMeta('update_checked')), 100000 - DAY + 3600);
+  }
+});
+
+test('canal dev : panne ou limite de débit sur version.json : l\'annonce précédente reste', async () => {
+  setupDev();
+  await setChannel('dev', 1);
+  for (const [status, result] of [[500, 'error'], [429, 'limited']]) {
+    devReply = { status, body: '' };
+    reply.body = release('v9.9.7');
+    assert.equal(await checkUpdate(2, true), result);
+    assert.equal(updateInfo().latest, '9.9.9');
+  }
+});
+
+test('retour en stable : la version dev annoncée disparaît tout de suite, même si la recherche échoue', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  await setChannel('dev', 1);
+  reply = { status: 500, body: '' };
+  assert.deepEqual(await setChannel('stable', 2), { channel: 'stable', result: 'error', update: null });
+  setMeta('update_latest', '9.9.9-dev.2'); setMeta('update_url', devTag('9.9.9-dev.2')); // reste d'un ancien passage
+  assert.equal(updateInfo(), null);
+});
+
+test('canal changé pendant une recherche : le résultat de l\'ancien canal est jeté', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  await setChannel('dev', 1);
+  let go; devWait = new Promise((ok) => { go = ok; });
+  const old = checkUpdate(2, true);
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal((await setChannel('stable', 3)).result, 'busy');
+  go();
+  assert.equal(await old, 'busy');
+  assert.equal(getMeta('update_latest'), null, 'rien d\'écrit');
+  assert.equal(await checkUpdate(4), 'ok', 'la recherche suivante part sans attendre un jour');
+  assert.equal(updateInfo().latest, '9.9.8');
+});
+
+test('canal : valeur inconnue refusée ; indisponible avec UPDATE_URL seul ou UPDATE_CHECK=off', async () => {
+  setupDev();
+  for (const bad of ['beta', '', null, undefined, 1]) await assert.rejects(setChannel(bad), /canal/i);
+  setMeta('update_channel', 'n-importe-quoi');
+  assert.equal(getChannel(), 'stable');
+  for (const env of [{ UPDATE_DEV_URL: undefined }, { UPDATE_CHECK: 'off' }]) {
+    setupDev(env);
+    setMeta('update_channel', 'dev');
+    assert.equal(channelAvailable(), false);
+    assert.equal(getChannel(), 'stable');
+    await assert.rejects(setChannel('dev'), /canal/i);
+  }
+});
+
+test('par défaut : version.json est lu dans la release fixe web-dev ; un fork garde ses propres liens', async () => {
+  const handler = (url) => (url.endsWith('/version.json') ? Response.json({ version: '9.9.9-dev.3' }) : new Response('', { status: 404 }));
+  defaults();
+  let seen = await withFetch(handler, () => setChannel('dev', 1));
+  assert.ok(seen.some((x) => x.url === `${OFFICIAL}/releases/download/web-dev/version.json`));
+  assert.equal(updateInfo().url, `${OFFICIAL}/releases/tag/v9.9.9-dev.3`);
+  defaults().env.UPDATE_DEV_URL = 'https://github.com/moi/fork/releases/download/web-dev/version.json';
+  seen = await withFetch(handler, () => setChannel('dev', 1));
+  assert.equal(updateInfo().url, 'https://github.com/moi/fork/releases/tag/v9.9.9-dev.3');
+});
+
+test('PUT /api/update/channel : derrière le mot de passe, valeur vérifiée, choix visible dans /api/overview', async () => {
+  setupDev({ APP_PASSWORD: 'un-mot-de-passe-test' });
+  reply.body = release('v9.9.8');
+  const app = createApp();
+  const put = (body, cookie) => app.request('/api/update/channel', { method: 'PUT', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+  assert.equal((await put({ channel: 'dev' })).status, 401);
+  const login = await app.request('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'un-mot-de-passe-test' }) });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const ov = async () => (await (await app.request('/api/overview', { headers: { cookie } })).json());
+  assert.deepEqual((await ov()).updateChannel, { value: 'stable', available: true });
+  assert.equal((await put({ channel: 'beta' }, cookie)).status, 400);
+  assert.equal((await put({}, cookie)).status, 400);
+  const r = await put({ channel: 'dev' }, cookie);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).update.latest, '9.9.9-dev.2');
+  const o = await ov();
+  assert.deepEqual(o.updateChannel, { value: 'dev', available: true });
+  assert.equal(o.update.latest, '9.9.9-dev.2');
+});
+
+test('changement de canal en échec : « Rechercher » relance une vraie recherche tout de suite', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  assert.equal((await searchUpdate(5_000_000)).update.latest, '9.9.8');
+  devReply = { status: 500, body: '' };
+  assert.equal((await setChannel('dev', 5_000_010)).result, 'error');
+  devReply = { status: 200, body: { version: '9.9.9-dev.2' } };
+  assert.equal((await searchUpdate(5_000_020)).update?.latest, '9.9.9-dev.2');
+});
+
+test('canal dev : version.json absent le temps de son remplacement : nouvel essai dans l\'heure, pas le lendemain', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  await setChannel('dev', 100_000);
+  devReply = { status: 404, body: '' };
+  assert.equal(await checkUpdate(200_000), 'ok');
+  assert.equal(updateInfo().latest, '9.9.8');
+  devReply = { status: 200, body: { version: '9.9.9-dev.3' } };
+  assert.equal(await checkUpdate(200_000 + 3600), 'ok');
+  assert.equal(updateInfo().latest, '9.9.9-dev.3');
+  devReply = { status: 404, body: '' };
+  await checkUpdate(400_000); await checkUpdate(400_000 + 3600);
+  assert.equal(await checkUpdate(400_000 + 7200), 'skipped', 'version dev vraiment retirée : retour au rythme quotidien');
 });

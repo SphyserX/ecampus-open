@@ -2,6 +2,7 @@
   import Icon from '../../../ui/Icon.svelte';
   import NotesView from './NotesView.svelte';
   import { app, ui } from './store.svelte.js';
+  import { dockerSteps } from './docker-steps.js';
 
   // Une version écartée ne revient pas ; une version encore plus récente réaffiche le bandeau.
   const KEY = 'update-dismissed';
@@ -79,7 +80,7 @@
     {/if}
     {#if phase === 'idle'}<button class="iconbtn" aria-label="Masquer cette mise à jour" onclick={close}><Icon name="x" /></button>{/if}
     {#if showNotes && u.notes}<div class="update-notes"><NotesView text={u.notes} /></div>{/if}
-    {#if !su.available}<span class="update-cmd">Docker : <code>git pull</code> puis <code>docker compose up -d --build</code></span>{/if}
+    {#if !su.available}<span class="update-cmd">Docker : {#each dockerSteps(u.current, u.latest) as step, i}{i ? ', puis ' : ''}<code>{step}</code>{/each}</span>{/if}
     {#if phase === 'waiting' && slow}<span class="update-cmd">Cloudflare peut mettre jusqu'à cinq minutes à passer à la nouvelle version. La page se rechargera toute seule.</span>{/if}
     {#if error}<span class="update-err" role="alert">{error}</span>{/if}
   </div>
