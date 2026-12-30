@@ -11,6 +11,7 @@ Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version
 
 ### Corrections
 - **Notes.** Une matière dépliée ne se referme plus quand le bulletin est relu. Après un changement de mot de passe universitaire, l'ancien n'est plus envoyé plusieurs fois de suite par des lectures simultanées.
+- **Mot de passe gardé.** Si l'université le refuse, l'appli ne le renvoie plus, ni pour les notes ni pour renouveler le token, tant que tu ne l'as pas ressaisi. Cela évite les essais répétés, qui peuvent verrouiller ton compte.
 
 ## 1.6.1
 
