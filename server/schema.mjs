@@ -4,4 +4,15 @@
 // référencée par une clé étrangère (ON DELETE CASCADE vide les tables liées). Une instruction ne contient pas de « ; »
 // suivi d'un retour à la ligne ni de ligne commençant par « -- » (le Durable Object les découpe et les retire) : pas de déclencheur écrit sur plusieurs lignes.
 export { SCHEMA } from '../core/schema.mjs';
-export const MIGRATIONS = [];
+export const MIGRATIONS = [
+  // 2 : échéances effectives, « fait » et tests.
+  { version: 2, up: [
+    // Prolongation accordée à l'étudiant (0 : aucune, NULL : pas encore lue), retrait d'eCampus, dernière échéance effective connue
+    // des alertes (0 : aucune, NULL : pas encore notée).
+    'ALTER TABLE assignments ADD COLUMN extension INTEGER', 'ALTER TABLE assignments ADD COLUMN gone_at INTEGER', 'ALTER TABLE assignments ADD COLUMN due_known INTEGER',
+    // Éléments que l'utilisateur a marqués faits (core/done.mjs) : jamais touchés par la synchro.
+    'CREATE TABLE done_marks (kind TEXT NOT NULL, ref INTEGER NOT NULL, done_at INTEGER NOT NULL, PRIMARY KEY (kind, ref))',
+    // Tests qui ferment bientôt (core/quizzes.mjs) ; todo = 0 : plus à faire d'après eCampus.
+    'CREATE TABLE quizzes (cmid INTEGER PRIMARY KEY, course_id INTEGER, name TEXT NOT NULL, closes INTEGER NOT NULL, url TEXT, todo INTEGER NOT NULL DEFAULT 1, synced_at INTEGER NOT NULL)',
+  ] },
+];

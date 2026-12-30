@@ -8,6 +8,7 @@ import { refreshReminders, tokenExpiredNotice, clearTokenNotice } from './remind
 import { credentialsState, readBulletin, readNotes, scodocStatus } from './scodoc.mjs';
 import { renewToken } from './auth.mjs';
 import { overview } from './routes.mjs';
+import { pendingIds } from './deposit.mjs';
 
 export { rt };
 
@@ -28,6 +29,7 @@ export function initRuntime(opts) {
       enabled: () => !!rt.env.BROADCAST_URL,
       read: () => rt.net.get(rt.env.BROADCAST_URL, { timeoutMs: 10000 }),
     },
+    pendingDeposits: async () => new Set(await pendingIds()),
     async fileView() {
       const rows = await offlineRows(), known = await knownFiles();
       return (shown, files) => annotate(shown, files, rows, known);

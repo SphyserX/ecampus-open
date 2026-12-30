@@ -50,14 +50,14 @@ test('rappels : une fois par seuil, rien pour un devoir rendu', async () => {
   seed(4, now + 2 * D, 'submitted');
   await n.runNotifications(now);
   await n.runNotifications(now + 300);
-  const j3 = sent.filter((m) => m.title.startsWith('À rendre dans 3 jours'));
+  const j3 = sent.filter((m) => m.title.startsWith('À rendre dans 2 jours')); // seuil de 3 jours, vu 2 jours avant
   assert.equal(j3.length, 1);
   assert.match(j3[0].title, /Devoir 3/);
   assert.equal(sent.some((m) => /Devoir 4/.test(m.title)), false, 'devoir rendu : pas de rappel');
   sent.length = 0;
   await n.runNotifications(now + 2 * D - 2 * H); // le devoir 3 passe à H-2 : seuil h3, pas de j1 rattrapé
   const t = sent.map((m) => m.title).filter((x) => /Devoir 3/.test(x));
-  assert.deepEqual(t, ['À rendre dans 3 heures : Devoir 3']);
+  assert.deepEqual(t, ['À rendre dans 2 heures : Devoir 3']);
 });
 
 test('abonnement révoqué (410) : supprimé', async () => {
@@ -147,7 +147,7 @@ test('réglages : DS à plusieurs seuils, annonces coupées, rappel vide', async
   await n.runNotifications(t0 + 2 * D - 2 * H);
   const ex = sent.filter((m) => m.tag === 'exam-ds-multi').map((m) => m.title);
   assert.equal(ex.length, 2);
-  assert.match(ex[1], /^DS dans 3 heures : Electronique/);
+  assert.match(ex[1], /^DS dans 2 heures : Electronique/);
   db.prepare("INSERT INTO announcements(id,course_id,subject,message,created,modified) VALUES(77,1,'Coupée','',1,1)").run();
   seed(90, t0 + 5 * 3600, null);
   await n.runNotifications(t0 + 3 * D);

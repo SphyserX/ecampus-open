@@ -115,8 +115,8 @@
         </div>
       </div>
       <div class="setrow">
-        <span class="lb">Nouveaux devoirs</span>
-        <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs" onclick={() => save({ news: !prefs.news })}></button>
+        <span class="lb">Nouveaux devoirs et dates changées</span>
+        <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs et dates changées" onclick={() => save({ news: !prefs.news })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Annonces des professeurs</span>

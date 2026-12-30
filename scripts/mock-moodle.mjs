@@ -7,41 +7,68 @@ export const MOCK_TOKEN = '0123456789abcdef0123456789abcdef';
 export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
   const day = 86400;
   const now = () => Math.floor(Date.now() / 1000);
+  // Origine des échéances, fixée au premier appel : sur un vrai serveur, une échéance ne bouge pas d'une synchro à l'autre.
+  let origin = null;
+  const epoch = () => (origin ??= now());
   // Token en vigueur : /__rotate?to=<32 hex> le change (le token précédent devient invalide, la connexion rend le nouveau).
   let valid = token;
   const state = { calls: 0, byFunction: {}, saved: [], uploads: [], submitted: [] };
-  const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: now() + 200 * day });
+  const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: state.course.get(100 + i)?.enddate ?? now() + 200 * day });
+
+  // Ce que le prof change, par numéro : assign.get(id) = { duedate, extension (prolongation propre à l'étudiant), removed },
+  // course.get(id) = { enddate, warning (cours illisible : avertissement, absent de « courses »), empty (cours absent de la réponse, sans avertissement) }.
+  // quizzes : tests { cmid, course, name, closes, done } ; un test terminé (done) n'a plus d'évènement à action, comme sur Moodle.
+  state.assign = new Map(); state.course = new Map(); state.quizzes = [];
   const aid = (ci, k) => 1000 + ci * 10 + k;
   const assignments = (c, ci) => Array.from({ length: assignmentsPerCourse }, (_, k) => ({
     id: aid(ci, k), cmid: 5000 + ci * 10 + k, name: k === 2 ? `TP${ci} groupe A2` : `Devoir ${ci}.${k}`,
-    intro: `<p>Consigne du devoir ${ci}.${k}</p>`, introattachments: [], duedate: now() + (k + 1) * 2 * day, cutoffdate: 0, allowsubmissionsfromdate: 0,
+    intro: `<p>Consigne du devoir ${ci}.${k}</p>`, introattachments: [], duedate: state.assign.get(aid(ci, k))?.duedate ?? epoch() + (k + 1) * 2 * day, cutoffdate: 0, allowsubmissionsfromdate: 0,
     submissiondrafts: 0, requiresubmissionstatement: 0,
     configs: [
       { plugin: 'file', name: 'enabled', value: '1' }, { plugin: 'file', name: 'maxfilesubmissions', value: '3' },
       { plugin: 'file', name: 'maxsubmissionsizebytes', value: '10485760' }, { plugin: 'file', name: 'filetypeslist', value: '.pdf .zip' },
       { plugin: 'onlinetext', name: 'enabled', value: '0' },
     ],
-  }));
+  })).filter((a) => !state.assign.get(a.id)?.removed);
   // Calculée à chaque appel : sur un Worker, Date.now() vaut 0 tant qu'aucune requête n'a commencé.
   const getList = () => Array.from({ length: courses }, (_, i) => course(i + 1));
 
+  const quizEvents = () => state.quizzes.map((q) => ({ id: 800000 + q.cmid, name: `${q.name} se termine`, activityname: q.name, timestart: q.closes, timesort: q.closes, course: { id: q.course }, eventtype: 'close', modulename: 'quiz', instance: q.cmid, url: `${state.base}/mod/quiz/view.php?id=${q.cmid}`, overdue: false, done: !!q.done }));
+  // Une prolongation ajoute un évènement personnel (« extension ») ; celui de l'échéance d'origine reste.
+  const extensionEvents = () => getList().flatMap((c, i) => assignments(c, i + 1)).filter((a) => state.assign.get(a.id)?.extension).map((a) => ({ id: 900000 + a.id, name: `Prolongation pour ${a.name}`, activityname: a.name, timestart: state.assign.get(a.id).extension, eventtype: 'extension', modulename: 'assign', instance: a.cmid, url: `${state.base}/mod/assign/view.php?id=${a.cmid}`, overdue: false }));
   const fns = {
     core_webservice_get_site_info: () => ({ userid: 42, sitename: 'Faux eCampus', release: '4.5 (fictif)', functions: [] }),
     core_enrol_get_users_courses: () => getList(),
     core_group_get_course_user_groups: () => ({ groups: [{ name: 'Groupe B1' }] }),
-    mod_assign_get_assignments: () => ({ courses: getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })) }),
+    mod_assign_get_assignments: (p) => {
+      // Comme Moodle : un cours refusé manque dans « courses » et porte un avertissement.
+      const asked = Object.entries(p).filter(([k]) => k.startsWith('courseids[')).map(([, v]) => Number(v));
+      const list = getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })).filter((c) => !asked.length || asked.includes(c.id));
+      return {
+        courses: list.filter((c) => !state.course.get(c.id)?.warning && !state.course.get(c.id)?.empty),
+        warnings: list.filter((c) => state.course.get(c.id)?.warning).map((c) => ({ item: 'course', itemid: c.id, warningcode: '1', message: 'No access rights in course context' })),
+      };
+    },
     mod_assign_get_submission_status: (p) => {
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
       const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 14, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
-      return { lastattempt: { canedit: true, submission: { status: saved ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } } };
+      return { lastattempt: { canedit: true, extensionduedate: state.assign.get(Number(p.assignid))?.extension ?? 0, submission: { status: saved ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } } };
     },
     core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
       { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [] },
       { id: 9000 + Number(p.courseid), name: 'Support de cours', modname: 'resource', url: `${state.base}/mod/resource/view.php?id=${9000 + Number(p.courseid)}`, description: '',
         contents: [{ type: 'file', filename: 'support.pdf', filesize: 12, fileurl: `${state.base}/pluginfile.php/1/mod_resource/content/0/support.pdf`, timemodified: now() }] },
     ] }],
-    core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: Number(p.month) === new Date().getUTCMonth() + 1
-      ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: now() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : [] }] }] }),
+    core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: [...(Number(p.month) === new Date().getUTCMonth() + 1
+      ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: epoch() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : []), ...quizEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month)), ...extensionEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month))] }] }] }),
+    // Évènements qui demandent encore une action, triés par échéance ; 50 au plus par réponse.
+    core_calendar_get_action_events_by_timesort: (p) => {
+      if (Number(p.limitnum ?? 20) < 1 || Number(p.limitnum ?? 20) > 50) return { exception: 'moodle_exception', errorcode: 'error', message: 'Limit must be between 1 and 50 (inclusive)' };
+      let list = quizEvents().filter((e) => !e.done && e.timesort > now() && e.timesort >= Number(p.timesortfrom ?? 0) && e.timesort <= Number(p.timesortto ?? Infinity)).sort((a, b) => a.timesort - b.timesort || a.id - b.id);
+      if (Number(p.aftereventid)) list = list.slice(list.findIndex((e) => e.id === Number(p.aftereventid)) + 1);
+      list = list.slice(0, Number(p.limitnum ?? 20)).map(({ done, ...e }) => ({ ...e, action: { name: 'Faire le test', url: e.url, itemcount: 1, actionable: true, showitemcount: false } }));
+      return { events: list, firstid: list[0]?.id ?? null, lastid: list.at(-1)?.id ?? null };
+    },
     gradereport_user_get_grade_items: () => ({ usergrades: [{ gradeitems: [] }] }),
     mod_forum_get_forums_by_courses: () => getList().slice(0, 2).map((c) => ({ id: 300 + c.id, type: 'news', numdiscussions: 1, course: c.id })),
     mod_forum_get_forum_discussions: (p) => ({ discussions: [{ discussion: 900 + Number(p.forumid), name: 'Annonce fictive', message: '<p>Bonjour</p>', userfullname: 'Prof Fictif', created: now(), timemodified: now() }] }),

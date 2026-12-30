@@ -35,6 +35,16 @@ export const MIGRATIONS = [
   { version: 4, up: ['DROP TABLE IF EXISTS push_subs', 'DROP TABLE IF EXISTS scodoc', 'DROP TABLE IF EXISTS grades'] },
   // 5 : bulletin ScoDoc, notes seules (core/scodoc.mjs), écrit aussi par le natif appli fermée (Grades.kt).
   { version: 5, up: ['CREATE TABLE IF NOT EXISTS scodoc (semestre TEXT PRIMARY KEY, json TEXT NOT NULL, synced_at INTEGER NOT NULL)'] },
+  // 6 : échéances effectives, « fait » et tests, écrits et relus aussi par le natif appli fermée (Deadlines.kt).
+  { version: 6, up: [
+    // Prolongation accordée à l'étudiant (0 : aucune, NULL : pas encore lue), retrait d'eCampus, dernière échéance effective connue
+    // des alertes (0 : aucune, NULL : pas encore notée).
+    'ALTER TABLE assignments ADD COLUMN extension INTEGER', 'ALTER TABLE assignments ADD COLUMN gone_at INTEGER', 'ALTER TABLE assignments ADD COLUMN due_known INTEGER',
+    // Éléments que l'utilisateur a marqués faits (core/done.mjs) : jamais touchés par la synchro.
+    'CREATE TABLE done_marks (kind TEXT NOT NULL, ref INTEGER NOT NULL, done_at INTEGER NOT NULL, PRIMARY KEY (kind, ref))',
+    // Tests qui ferment bientôt (core/quizzes.mjs) ; todo = 0 : plus à faire d'après eCampus.
+    'CREATE TABLE quizzes (cmid INTEGER PRIMARY KEY, course_id INTEGER, name TEXT NOT NULL, closes INTEGER NOT NULL, url TEXT, todo INTEGER NOT NULL DEFAULT 1, synced_at INTEGER NOT NULL)',
+  ] },
 ];
 
 export const ensureSchema = (db, migrations = MIGRATIONS) => apply(db, { family: 'mobile', migrations });
