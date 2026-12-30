@@ -57,11 +57,13 @@ export const displayCode = (c) => String(c).replace(/^RT(\d)R(\d+)$/, 'R$1.$2').
 // `extra(code, évaluation)` : champs ajoutés à une évaluation (voir evaluationExtra).
 export function normalizeReleve(r, extra = null) {
   if (!r || typeof r !== 'object') return null;
+  // Poids d'une évaluation dans chaque compétence, par code d'UE chez ScoDoc ; 0 : elle n'y compte pas.
+  const poids = (p) => Object.entries(p ?? {}).map(([code, v]) => ({ code, titre: r.ues?.[code]?.titre ?? code, value: num(v) })).filter((x) => x.value > 0);
   const modules = (kind, src) => Object.entries(src ?? {}).map(([code, m]) => {
     const evaluations = (m.evaluations ?? []).map((e) => {
       const row = {
         id: e.id, description: e.description || 'Évaluation', date: e.date ?? e.date_debut ?? null,
-        coef: num(e.coef), note: num(e.note), moy: num(e.note?.moy),
+        coef: num(e.coef), note: num(e.note), moy: num(e.note?.moy), min: num(e.note?.min), max: num(e.note?.max), poids: poids(e.poids),
         mark: markOf(e), // « ABS », « EXC »… tels quels
       };
       return extra ? { ...row, ...extra(code, e) } : row;
@@ -110,6 +112,23 @@ export async function bulletin(id = null) {
     if (c) m.titre = label(c.id, c.fullname);
   }
   return { id: pick.id, titre: pick.semestre?.titre_num ?? pick.semestre?.titre ?? null, synced: pick.synced, ...b };
+}
+
+// ---- Répartition des notes de la promo ----
+const FEW = 6; // en dessous, les notes d'une évaluation ne sont plus anonymes (même seuil que la passerelle)
+// Notes sur 20 rangées en tranches d'un point (20 compte dans la dernière) : { counts, total }, ou { few: true }.
+export function spread(list) {
+  const notes = list.map(num).filter((n) => n != null && n >= 0 && n <= 20);
+  if (notes.length < FEW) return { few: true };
+  const counts = new Array(20).fill(0);
+  for (const n of notes) counts[Math.min(19, Math.floor(n))]++;
+  return { counts, total: notes.length };
+}
+// Répartition d'une évaluation du bulletin rangé, lue à la demande ; null si l'évaluation n'y est pas.
+export async function gradeSpread(id) {
+  const evals = (await storedSemesters()).flatMap((s) => ['ressources', 'saes'].flatMap((g) => Object.values(s.releve?.[g] ?? {}).flatMap((m) => m.evaluations ?? [])));
+  if (!/^\d+$/.test(id) || !evals.some((e) => String(e.id) === id)) return null;
+  return spread(await rt.bulletin.notes(id));
 }
 
 // ---- Notes nouvelles ----

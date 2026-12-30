@@ -115,8 +115,8 @@ export async function query(q, params = {}, creds = null) {
     const res = await s.request(url);
     let json;
     try { json = JSON.parse(res.text); } catch { throw new Error(`ScoDoc : réponse illisible (HTTP ${res.status})`); }
-    if (json.redirect) { if (session === s) session = null; continue; }
-    if (json.erreur) throw new Error(`ScoDoc : ${json.erreur}`);
+    if (json?.redirect) { if (session === s) session = null; continue; }
+    if (json?.erreur) throw new Error(`ScoDoc : ${json.erreur}`);
     // Session acceptée par le site : l'hôte de connexion est retenu.
     if (s.loginHost) { setMeta('scodoc_host', s.loginHost); setMeta('scodoc_base', BASE()); s.loginHost = null; }
     return json;
@@ -129,9 +129,16 @@ export async function query(q, params = {}, creds = null) {
 const blockKey = ({ user, password }) => fingerprint(BASE(), user, password);
 const isOldBlock = async (value, { user, password }) => value === await fingerprint(user, password);
 
-// Port rt.bulletin.read : semestres du bulletin, null si les identifiants sont bloqués. Un refus ou un changement d'hôte bloque les
-// nouvelles tentatives tant que les identifiants ne sont pas ressaisis ou changés.
-export async function readBulletin() {
+// Exécute une lecture du site des bulletins, null si les identifiants sont bloqués. Un refus ou un changement d'hôte bloque les
+// nouvelles tentatives tant que les identifiants ne sont pas ressaisis ou changés. `failed` reçoit le message des autres pannes.
+// Une lecture à la fois : la suivante voit le blocage de la précédente, un mot de passe refusé ne part donc qu'une fois.
+let last = Promise.resolve();
+function guarded(run, failed) {
+  const turn = last.then(() => attempt(run, failed));
+  last = turn.catch(() => {});
+  return turn;
+}
+async function attempt(run, failed) {
   let creds;
   try {
     try { creds = await credentials(); } catch {
@@ -145,22 +152,40 @@ export async function readBulletin() {
       if (await isOldBlock(blocked, creds)) { setMeta('scodoc_blocked', await encryptSecret(await blockKey(creds))); return null; }
       if (known === null) setMeta('scodoc_blocked', ''); // valeur illisible : effacée, un nouvel essai a lieu
     }
-    const sems = await query('semestresEtudiant');
-    const list = Array.isArray(sems) ? sems : [];
-    setMeta('scodoc_blocked', '');
-    const out = [];
-    for (const semestre of list) {
-      const id = String(semestre.formsemestre_id ?? '');
-      if (/^\d+$/.test(id)) out.push({ id, semestre, releve: keepGrades((await query('relevéEtudiant', { semestre: id }))['relevé']) });
-    }
-    return out;
+    return await run();
   } catch (e) {
     if (e instanceof CredentialsRefused || e instanceof HostChanged) {
       if (creds) setMeta('scodoc_blocked', await encryptSecret(await blockKey(creds)));
       setMeta('scodoc_error', e instanceof HostChanged ? e.message : 'Identifiant ou mot de passe refusé : ressaisis-les dans Réglages, Notes.');
-    } else if (e.message !== 'identifiants illisibles') setMeta('scodoc_error', e.message);
+    } else if (e.message !== 'identifiants illisibles') failed(e.message);
     throw e;
   }
+}
+
+// Port rt.bulletin.read : semestres du bulletin, null si les identifiants sont bloqués.
+export const readBulletin = () => guarded(async () => {
+  const sems = await query('semestresEtudiant');
+  const list = Array.isArray(sems) ? sems : [];
+  setMeta('scodoc_blocked', '');
+  const out = [];
+  for (const semestre of list) {
+    const id = String(semestre.formsemestre_id ?? '');
+    if (/^\d+$/.test(id)) out.push({ id, semestre, releve: keepGrades((await query('relevéEtudiant', { semestre: id }))['relevé']) });
+  }
+  return out;
+}, (message) => setMeta('scodoc_error', message));
+
+// Port rt.bulletin.notes : notes de la promo à une évaluation, sans nom. Une panne ici ne concerne pas le bulletin rangé.
+export async function readNotes(id) {
+  let list;
+  try { list = await guarded(() => query('listeNotes', { eval: id }), () => {}); } catch (e) {
+    if (/histogramme/i.test(e.message)) throw new Error('Le site des bulletins a désactivé la répartition des notes.');
+    if (e instanceof CredentialsRefused || e instanceof HostChanged || e.message === 'identifiants illisibles') throw new Error(getMeta('scodoc_error'));
+    console.warn(`répartition : ${e.message}`);
+    throw new Error('Le site des bulletins ne répond pas pour le moment. Réessaie plus tard.');
+  }
+  if (Array.isArray(list)) return list;
+  throw new Error(getMeta('scodoc_blocked') ? getMeta('scodoc_error') : 'Le site des bulletins ne donne pas la répartition des notes.');
 }
 
 export const scodocStatus = () => ({ configured: notesEnabled(), synced: Number(getMeta('scodoc_synced')) || null, error: getMeta('scodoc_error') || null });

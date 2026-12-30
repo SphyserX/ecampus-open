@@ -6,6 +6,7 @@
   import { route } from './nav.svelte.js';
   import { pull } from './pull.js';
   import { dayLabel, time } from './format.js';
+  import GradeSpread from './GradeSpread.svelte';
 
   let data = $state(null);
   let error = $state('');
@@ -13,6 +14,8 @@
   let busy = $state(false);
   let pulled = $state(0);
   let refreshError = $state('');
+  // Matières dépliées ou repliées à la main : gardées quand le bulletin est relu.
+  let unfolded = $state({});
 
   $effect(() => {
     ui.rev; ui.sync;
@@ -33,6 +36,8 @@
 
   const b = $derived(data?.bulletin ?? null);
   const fmt = (n) => (n == null ? '–' : n.toFixed(2).replace('.', ','));
+  // Coefficients et poids : 1, 0,5, 0,33.
+  const short = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
   const fDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short' });
   const date = (d) => { const t = d ? Date.parse(d) : NaN; return Number.isNaN(t) ? '' : fDate.format(new Date(t)); };
   // Sous 10 seulement : rouge, toujours avec la mention écrite (jamais la couleur seule).
@@ -54,6 +59,15 @@
     return () => clearTimeout(t);
   });
 </script>
+
+{#snippet line(e)}
+  <div class="main"><span>{e.description}{#if e.fresh}<span class="chipx new sm">Nouveau</span>{/if}</span><small>{[date(e.date), e.coef != null ? `coef. ${short(e.coef)}` : ''].filter(Boolean).join(' · ')}</small></div>
+  {#if e.mark}
+    <span class="chipx">{e.mark}</span>
+  {:else}
+    <div class="when {tone(e.note)}"><b class:none={e.note == null}>{e.note == null ? 'Pas de note' : fmt(e.note)}</b>{#if e.moy != null}<small>promo {fmt(e.moy)}</small>{/if}</div>
+  {/if}
+{/snippet}
 
 <main class="screen page-inner" aria-label="Notes" use:pull={{ onrefresh: refresh, indicator: (v) => (pulled = v) }} style="--pull:{pulled}">
   <header class="appbar"><div class="grow"><h1>Notes</h1>{#if sub}<div class="sub">{sub}</div>{/if}</div><SettingsButton /></header>
@@ -101,7 +115,7 @@
         <div class="group">
           {#each b.ues as u (u.code)}
             <div class="item">
-              <div class="main"><span class="t">{u.titre}</span>{#if u.rang?.value || u.ects != null || tone(u.moyenne)}<span class="s">{[tone(u.moyenne) ? 'Sous 10' : '', u.rang?.value ? `Rang ${rank(u.rang)}${u.rang.total ? ` sur ${u.rang.total}` : ''}` : '', u.ects != null ? `${fmt(u.ects).replace(/,00$/, '')} ECTS` : ''].filter(Boolean).join(' · ')}</span>{/if}</div>
+              <div class="main"><span class="t">{u.titre}</span>{#if u.rang?.value || u.ects != null || tone(u.moyenne)}<span class="s">{[tone(u.moyenne) ? 'Sous 10' : '', u.rang?.value ? `Rang ${rank(u.rang)}${u.rang.total ? ` sur ${u.rang.total}` : ''}` : '', u.ects != null ? `${short(u.ects)} ECTS` : ''].filter(Boolean).join(' · ')}</span>{/if}</div>
               <div class="when {tone(u.moyenne)}"><b>{fmt(u.moyenne)}</b>{#if u.stats?.moy != null}<small>promo {fmt(u.stats.moy)}</small>{/if}</div>
             </div>
           {/each}
@@ -112,19 +126,36 @@
         <h2 class="grp">{g.label} <span class="n">{g.rows.length}</span></h2>
         <div class="group">
           {#each g.rows as m (m.raw)}
-            <details class="gmod" open={m.fresh}>
+            <details class="gmod" open={unfolded[m.raw] ?? m.fresh} ontoggle={(ev) => (unfolded[m.raw] = ev.currentTarget.open)}>
               <summary class="item chev">
                 <div class="main"><span class="t">{m.code} · {m.titre}{#if m.fresh}<span class="chipx new sm">Nouveau</span>{/if}</span><span class="s">{[graded(m) ? `${graded(m)} résultat${graded(m) > 1 ? 's' : ''} sur ${m.evaluations.length}` : m.evaluations.length ? 'Pas encore de note' : 'Aucune évaluation', m.computed ? 'moyenne indicative' : ''].filter(Boolean).join(' · ')}</span></div>
                 <div class="when {tone(m.moyenne)}"><b class:none={m.moyenne == null}>{fmt(m.moyenne)}</b>{#if m.stats?.moy != null}<small>promo {fmt(m.stats.moy)}</small>{/if}</div>
                 <Icon name="chev" />
               </summary>
               {#each m.evaluations as e (e.id)}
-                <div class="geval">
-                  <div class="main"><span>{e.description}{#if e.fresh}<span class="chipx new sm">Nouveau</span>{/if}</span><small>{[date(e.date), e.coef != null ? `coef. ${fmt(e.coef).replace(/,00$/, '')}` : ''].filter(Boolean).join(' · ')}</small></div>
-                  {#if e.mark}
-                    <span class="chipx">{e.mark}</span>
+                <div class="gev">
+                  {#if e.max != null || e.poids?.length}
+                    <details>
+                      <summary class="geval">{@render line(e)}<Icon name="chev" /></summary>
+                      <div class="gdet">
+                        {#if e.max != null}
+                          <dl class="gstat">
+                            <div><dt>Plus basse</dt><dd>{fmt(e.min)}</dd></div>
+                            <div><dt>Moyenne</dt><dd>{fmt(e.moy)}</dd></div>
+                            <div><dt>Plus haute</dt><dd>{fmt(e.max)}</dd></div>
+                          </dl>
+                          <GradeSpread id={e.id} note={e.note} rev={[e.note, e.min, e.moy, e.max].join()} />
+                        {/if}
+                        {#if e.poids?.length}
+                          <h3>Poids par compétence</h3>
+                          <dl class="gpoids">
+                            {#each e.poids as p (p.code)}<div><dt>{p.titre}</dt><dd>{short(p.value)}</dd></div>{/each}
+                          </dl>
+                        {/if}
+                      </div>
+                    </details>
                   {:else}
-                    <div class="when {tone(e.note)}"><b class:none={e.note == null}>{e.note == null ? 'Pas de note' : fmt(e.note)}</b>{#if e.moy != null}<small>promo {fmt(e.moy)}</small>{/if}</div>
+                    <div class="geval">{@render line(e)}</div>
                   {/if}
                 </div>
               {:else}

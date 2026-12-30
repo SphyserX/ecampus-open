@@ -227,6 +227,12 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       if (!scLogged) return Response.json({ redirect: 'login' });
       const q = url.searchParams.get('q');
       if (q === 'semestresEtudiant') return Response.json([{ formsemestre_id: 101, titre_num: 'Semestre 1 (fictif)', date_debut: '2026-09-01' }]);
+      // Notes de la promo à une évaluation, sans nom : « too low » sous 6 notes ; l'IUT peut fermer cette lecture.
+      if (q === 'listeNotes') {
+        state.spreads = (state.spreads ?? 0) + 1;
+        const list = { 1: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 2: [2, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 3: ['too low'], 5: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18] }[url.searchParams.get('eval')];
+        return Response.json(list ?? { erreur: "L'histogramme n'est pas activé" });
+      }
       return Response.json({ 'relevé': { etudiant: { nom: 'FICTIF-NOM', code_ine: 'INE-FICTIF', date_naissance: '01/01/2000' }, publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' }, rang: { value: '7', total: '28' }, etudiant_ine: 'INE-FICTIF' },
         ues: {
           'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90', rang: '4', total: '28' }, ECTS: { acquis: 5 } },
@@ -234,12 +240,12 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
           'UE 1.3': { titre: 'Programmer (fictif)', moyenne: { value: '9.60', moy: '10.80', rang: '19', total: '28' }, ECTS: { acquis: 0 } },
         },
         ressources: {
-          R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', moy: '12.10' } },
-            ...(state.extraGrade ? [{ id: 2, description: 'Partiel fictif', date: '2026-12-16', coef: '2', note: { value: '9.00', moy: '10.40' } }] : [])] },
-          R102: { titre: 'Cours fictif 2', moyenne: {}, evaluations: [{ id: 3, description: 'TP noté', date: '2026-11-12', coef: '1', note: { value: 'ABS' } }, { id: 4, description: 'Examen', coef: '2', note: { value: '~' } }] },
+          R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5, 'UE 1.3': 0 } },
+            ...(state.extraGrade ? [{ id: 2, description: 'Partiel fictif', date: '2026-12-16', coef: '2', note: { value: '9.00', min: '02.00', max: '16.50', moy: '10.40' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0, 'UE 1.3': 0 } }] : [])] },
+          R102: { titre: 'Cours fictif 2', moyenne: {}, evaluations: [{ id: 3, description: 'TP noté', date: '2026-11-12', coef: '1', note: { value: 'ABS', min: '06.00', max: '17.00', moy: '11.80' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1, 'UE 1.3': 0 } }, { id: 4, description: 'Examen', coef: '2', note: { value: '~', min: '~', max: '~', moy: '~' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1, 'UE 1.3': 0 } }, { id: 6, description: 'Évaluation bloquée', coef: '1', note: {}, poids: {} }] },
           R103: { titre: 'Cours fictif 3', moyenne: {}, evaluations: [] },
         },
-        saes: { SAE11: { titre: 'Projet fictif', moyenne: {}, evaluations: [{ id: 5, description: 'Soutenance', date: '2026-12-02', coef: '1', note: { value: '11.50', moy: '12.00' } }] } } } });
+        saes: { SAE11: { titre: 'Projet fictif', moyenne: {}, evaluations: [{ id: 5, description: 'Soutenance', date: '2026-12-02', coef: '1', note: { value: '11.50', min: '07.00', max: '15.50', moy: '12.00' }, poids: { 'UE 1.1': 0.3, 'UE 1.2': 0.3, 'UE 1.3': 0.4 } }] } } } });
     }
     // ---- Faux flux iCal de classe (DS, soutenance et TD à venir) ----
     if (url.pathname === '/cal/ical/G1-FICTIF/schedule.ics') {

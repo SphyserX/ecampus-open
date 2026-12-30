@@ -22,7 +22,8 @@ export function nodeDriver(path = ':memory:') {
 }
 
 // Client ScoDoc des tests, même déroulé que Scodoc.java : doAuth.php, formulaire du CAS, ticket, puis data.php.
-async function scodocFetch(fetchImpl, base, creds) {
+// `evaluation` : notes de la promo à cette évaluation au lieu du bulletin.
+async function scodocFetch(fetchImpl, base, creds, evaluation = null) {
   const jar = new Map();
   const req = async (url, init = {}) => {
     const u = new URL(url);
@@ -53,6 +54,11 @@ async function scodocFetch(fetchImpl, base, creds) {
   if (!loc?.includes('ticket=')) throw Object.assign(new Error('refusé'), { code: /type="password"/.test(await post.text()) ? 'refused' : 'cas' });
   await follow(new URL(loc, target).href);
   const query = async (q, params = {}) => JSON.parse((await follow(`${base}/services/data.php?${new URLSearchParams({ q, ...params })}`)).text);
+  if (evaluation != null) {
+    const notes = await query('listeNotes', { eval: evaluation });
+    if (!Array.isArray(notes)) throw Object.assign(new Error('scodoc'), { code: 'scodoc' });
+    return { notes };
+  }
   const out = [];
   for (const s of await query('semestresEtudiant')) {
     const id = String(s.formsemestre_id);
@@ -112,10 +118,11 @@ export function nodeNet({ fetchImpl = fetch, login = null, root = null, net = { 
     forgetCredentials: async () => { creds = null; blocked = false; },
     // Pour les tests : identifiants posés ou changés directement.
     setCredentials: (c) => { creds = c; blocked = false; },
-    async scodoc() {
+    scodocNotes(id) { return this.scodoc(id); },
+    async scodoc(evaluation = null) {
       if (!creds) throw Object.assign(new Error('nocreds'), { code: 'nocreds' });
       if (blocked) throw Object.assign(new Error('blocked'), { code: 'blocked' });
-      try { return await scodocFetch(fetchImpl, scodocBase, creds); } catch (e) {
+      try { return await scodocFetch(fetchImpl, scodocBase, creds, evaluation); } catch (e) {
         if (e.code === 'refused') blocked = true;
         throw Object.assign(new Error(e.code ?? 'network'), { code: e.code ?? 'network' });
       }

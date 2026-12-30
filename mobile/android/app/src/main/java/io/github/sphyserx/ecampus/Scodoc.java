@@ -236,8 +236,8 @@ final class Scodoc {
         return s;
     }
 
-    private static Object query(Context c, Credentials.Creds creds, String q, String semestre) throws Failure {
-        String url = base() + "/services/data.php?q=" + enc(q) + (semestre == null ? "" : "&semestre=" + enc(semestre));
+    private static Object query(Context c, Credentials.Creds creds, String q, String name, String value) throws Failure {
+        String url = base() + "/services/data.php?q=" + enc(q) + (name == null ? "" : "&" + name + "=" + enc(value));
         for (int attempt = 0; attempt < 2; attempt++) {
             if (cached == null) cached = login(c, creds);
             Resp r = cached.follow(url);
@@ -279,14 +279,14 @@ final class Scodoc {
         Credentials.Creds creds = Credentials.get(c);
         if (creds == null) throw new Failure("nocreds");
         try {
-            Object sems = query(c, creds, "semestresEtudiant", null);
+            Object sems = query(c, creds, "semestresEtudiant", null, null);
             JSONArray list = sems instanceof JSONArray ? (JSONArray) sems : new JSONArray();
             JSONArray out = new JSONArray();
             for (int i = 0; i < list.length(); i++) {
                 JSONObject s = list.optJSONObject(i);
                 String id = s == null ? "" : s.optString("formsemestre_id", "");
                 if (!id.matches("\\d+")) continue;
-                Object rel = query(c, creds, "relevéEtudiant", id);
+                Object rel = query(c, creds, "relevéEtudiant", "semestre", id);
                 JSONObject releve = rel instanceof JSONObject ? ((JSONObject) rel).optJSONObject("relevé") : null;
                 JSONObject sem = new JSONObject();
                 copy(s, sem, "formsemestre_id", "titre_num", "titre", "date_debut", "date_fin", "annee_scolaire");
@@ -295,6 +295,25 @@ final class Scodoc {
             return out;
         } catch (Failure f) {
             if (!"network".equals(f.code) && !"timeout".equals(f.code)) cached = null;
+            throw f;
+        } catch (Exception e) {
+            cached = null;
+            throw new Failure("format", e);
+        }
+    }
+
+    /** Notes de la promo à une évaluation, sans nom. Mêmes codes d'échec que fetch ; « scodoc » : le site ne les donne pas. */
+    static synchronized JSONArray notes(Context c, String id) throws Failure {
+        if (id == null || !id.matches("\\d+")) throw new Failure("format");
+        if (Credentials.blocked(c)) throw new Failure("blocked");
+        Credentials.Creds creds = Credentials.get(c);
+        if (creds == null) throw new Failure("nocreds");
+        try {
+            Object list = query(c, creds, "listeNotes", "eval", id);
+            if (!(list instanceof JSONArray)) throw new Failure("scodoc");
+            return (JSONArray) list;
+        } catch (Failure f) {
+            if (!"network".equals(f.code) && !"timeout".equals(f.code) && !"scodoc".equals(f.code)) cached = null;
             throw f;
         } catch (Exception e) {
             cached = null;

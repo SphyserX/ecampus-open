@@ -278,7 +278,7 @@ Pleins et francs, 48px de haut, rayon 14px, graisse 650 ; le texte peut passer s
 Filtres de cours (visibles pendant la recherche) : pilule blanche de 40px avec filet ; actif en encre pleine, texte béton, sans point de couleur. Pastilles d'état : 28px, rayon 8px, fond teinté et texte de la couleur d'état ; brouillon en contour ambre.
 
 ### Cards / Containers
-Le groupe est une carte blanche à 18px de rayon qui contient des lignes séparées par un filet décalé. Le panneau de fiche est une carte blanche à 16px de remplissage. Pas de carte imbriquée dans une carte. Le bulletin ScoDoc suit la même règle : compétences, ressources et SAÉ sont des groupes ; une ressource se déplie sur ses évaluations, sur fond relevé.
+Le groupe est une carte blanche à 18px de rayon qui contient des lignes séparées par un filet décalé. Le panneau de fiche est une carte blanche à 16px de remplissage. Pas de carte imbriquée dans une carte. Le bulletin ScoDoc suit la même règle : compétences, ressources et SAÉ sont des groupes ; une ressource se déplie sur ses évaluations, sur fond relevé, et une évaluation sur son détail (plus basse, moyenne, plus haute, poids par compétence). La répartition de la promo s'y ouvre à la demande : une barre grise par point, celle de l'utilisateur en bleu avec la mention « Toi ».
 
 ### Row Items
 Ligne de 64px minimum : titre 600 sur 2 lignes maximum, sous-titre gris, échéance à droite (rouge ou ambre selon l'état), chevron gris ; la ligne courante prend la teinte bleue.
