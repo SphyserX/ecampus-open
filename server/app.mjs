@@ -183,7 +183,7 @@ export function createApp() {
     recordFailure(nowSec(), 'sso_fail');
     let token, info;
     try { token = await tokenFromCredentials({ username: user, password, expectedHost, stored: fromStore, accept: async (t) => { info = await siteInfo(t); } }); } catch (e) {
-      if (!(e instanceof SsoRefusedError)) releaseFailure('sso_fail');
+      if (!(e instanceof SsoRefusedError) || e.unsent) releaseFailure('sso_fail');
       if (e instanceof SsoError) return err(c, 400, e.message);
       return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie plus tard.');
     }
@@ -217,7 +217,8 @@ export function createApp() {
     try {
       await scodocQuery('semestresEtudiant', {}, { user, password, stored: fromStore });
     } catch (e) {
-      // Seul un vrai refus du CAS compte dans le blocage ; une page de maintenance ou d'erreur est un problème passager.
+      // Seul un refus du CAS après envoi compte dans le blocage ; une page de maintenance ou d'erreur est un problème passager.
+      if (e.unsent) releaseFailure('scodoc_fail');
       if (e instanceof CredentialsRefused) return err(c, 400, b.useStored === true ? 'Les identifiants gardés sont refusés : ressaisis-les.' : 'Identifiant ou mot de passe refusé.');
       releaseFailure('scodoc_fail');
       if (e instanceof HostChanged) return err(c, 400, e.message);
