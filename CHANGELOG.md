@@ -2,6 +2,11 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.7.0
+
+### Nouveautés
+- **Canal stable ou dev.** Réglages, Appli, « Canal de mise à jour » : « Dev » propose les versions de développement en avance, avec leurs bugs possibles. « Stable » reste le choix par défaut. Au retour en « Stable », tu gardes ta version jusqu'à la prochaine version stable.
+
 ## 1.6.1
 
 ### Nouveautés

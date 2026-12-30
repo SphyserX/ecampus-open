@@ -1,4 +1,7 @@
 {
+  "1.1.0": [
+    "Tu peux choisir ton canal de mise à jour dans les Réglages : « Stable », ou « Dev » pour recevoir les nouveautés en avance, avec leurs bugs possibles. Tu restes en « Stable » si tu ne changes rien."
+  ],
   "1.0.1": [
     "Un cours dont le titre contient « Contrôle » (« Contrôle de gestion » par exemple) n'est plus pris pour un examen.",
     "Quand tu ajoutes un fichier à un dépôt, ceux que tu gardes sont contrôlés avant l'envoi. Si eCampus répond mal, rien n'est modifié."

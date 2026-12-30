@@ -42,6 +42,8 @@ Il te faut un téléphone ou une tablette sous **Android 8 ou plus récent**. Il
 
 **Mises à jour :** l'appli te prévient quand une nouvelle version sort. Tu peux aussi chercher toi-même dans **Réglages → Mise à jour**. Android te demande toujours confirmation avant d'installer. Les nouveautés s'affichent une fois à l'ouverture suivante.
 
+**Canal stable ou dev :** dans **Réglages → Canal de mise à jour**, « Stable » (par défaut) ne propose que les versions testées. « Dev » propose aussi les versions de développement : nouveautés en avance, bugs possibles. Si tu reviens à « Stable », tu gardes ta version de développement jusqu'à la prochaine version stable : Android n'installe pas une version plus ancienne par-dessus une plus récente.
+
 **Messages :** en cas de panne connue ou d'information importante, l'appli peut afficher un message et envoyer une notification, une seule fois. Tu peux couper ces notifications dans **Réglages → Messages sur l'appli**.
 
 ## Pourquoi garder mes identifiants ?
@@ -113,7 +115,11 @@ L'APK de test s'installe à côté de la vraie appli. Il cherche le faux eCampus
 
 **Publier un message** à tous les utilisateurs : `node tools/annonce.mjs "Titre" "Texte"` montre le résultat, `--publier` l'envoie. Options : `--lien`, `--bouton`, `--jusqu AAAA-MM-JJ`, `--sans-notif`, `--liste`, `--retirer <id>`. Le script modifie `annonces.json` sur la branche `main`, que chaque appli installée relit d'elle-même ; il n'y a pas de serveur d'envoi.
 
-**Publier une version** : monter les numéros de version, décrire les changements dans `nouveautes.json`, puis `bash tools/release.sh`. L'APK est déposé dans la release [`android`](https://github.com/SphyserX/ecampus-open/releases/tag/android), dont l'étiquette ne change jamais : c'est là que les applis installées cherchent leurs mises à jour. Elle n'est jamais marquée « latest », place réservée à la version web.
+**Publier une version** : monter les numéros de version, décrire les changements dans `nouveautes.json`, puis `bash tools/release.sh`. L'APK est déposé dans la release [`android`](https://github.com/SphyserX/ecampus-open/releases/tag/android), dont l'étiquette ne change jamais : c'est là que les applis installées cherchent leurs mises à jour. Elle n'est jamais marquée « latest », place réservée à la version web. `bash tools/release.sh --essai` construit et vérifie tout, puis montre ce qui serait publié, sans rien écrire sur GitHub.
+
+Le `versionCode` d'Android est calculé depuis `versionName` : `1.1.0-dev.2` donne 1010002, `1.1.0` donne 1010099.
+
+**Publier une version de développement** (`X.Y.Z-dev.N`, N de 1 à 98) : même procédure depuis la branche `dev`. L'APK va dans la release [`android-dev`](https://github.com/SphyserX/ecampus-open/releases/tag/android-dev), que seul le canal dev regarde. Les notes sont celles de la version préparée (`X.Y.Z` dans `nouveautes.json`), complétées au fil des versions. Les règles du [README principal](../README.md) valent aussi ici : correctifs de `main` fusionnés dans `dev`, migrations déjà publiées jamais modifiées.
 
 Une correction ou une idée ? Ouvre d'abord un ticket. Une demande de fusion doit passer les tests, lancés automatiquement par GitHub, et ne contenir aucune donnée personnelle.
 
