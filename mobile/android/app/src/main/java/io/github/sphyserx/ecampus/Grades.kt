@@ -62,7 +62,7 @@ object Grades {
 
     private fun graded(db: SQLiteDatabase): Set<String> = gradedWithLabels(db).keys
 
-    /** Évaluations notées : clé « semestre/module/id » -> « R1.01 · Contrôle : 14,00 ». */
+    /** Évaluations notées : clé « semestre/module/id » -> « R1.01 · Contrôle » (sans la note : écran verrouillé). */
     private fun gradedWithLabels(db: SQLiteDatabase): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         db.rawQuery("SELECT semestre, json FROM scodoc", null).use { cur ->
@@ -76,10 +76,9 @@ object Grades {
                         for (i in 0 until evals.length()) {
                             val e = evals.optJSONObject(i) ?: continue
                             val note = e.opt("note").let { if (it is JSONObject) it.opt("value") else it }
-                            val n = note?.toString()?.replace(',', '.')?.toDoubleOrNull() ?: continue
+                            if (note?.toString()?.replace(',', '.')?.toDoubleOrNull() == null) continue
                             val desc = e.optString("description").ifBlank { "Évaluation" }
-                            val shown = String.format(java.util.Locale.FRANCE, "%.2f", n)
-                            out["$sem/$code/${e.opt("id")}"] = "${displayCode(code)} · $desc : $shown"
+                            out["$sem/$code/${e.opt("id")}"] = "${displayCode(code)} · $desc"
                         }
                     }
                 }
