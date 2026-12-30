@@ -196,7 +196,7 @@ export async function tokenFromCredentials({ username, password, expectedHost = 
       const action = new URL(cas.action || '', page.url);
       if (!action.search) action.search = new URL(page.url).search;
       checkLoginHost(action, site, expected);
-      if (stored && await wasRefused(action.host, username, password)) throw new SsoRefusedError('Les identifiants gardés sont refusés : ressaisis-les.');
+      if (stored && await wasRefused(action.host, username, password)) throw Object.assign(new SsoRefusedError('Les identifiants gardés sont refusés : ressaisis-les.'), { unsent: true });
       loginHost = action.host;
       const body = new URLSearchParams({ ...cas.fields, username, password, _eventId: 'submit' });
       sent = true;

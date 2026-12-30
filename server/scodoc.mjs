@@ -81,7 +81,7 @@ async function login(creds, expected, typed) {
   const target = new URL(action.replace(/&amp;/g, '&'), form.url);
   if (!target.search) target.search = new URL(form.url).search;
   try { checkLoginHost(target, BASE(), expected); } catch (e) { throw new HostChanged(e.message); }
-  if (!typed && await wasRefused(target.host, creds.user, creds.password)) throw new CredentialsRefused('identifiants UVSQ refusés');
+  if (!typed && await wasRefused(target.host, creds.user, creds.password)) throw Object.assign(new CredentialsRefused('identifiants UVSQ refusés'), { unsent: true });
   const loginUrl = target.href;
   const body = new URLSearchParams({ username: creds.user, password: creds.password, execution, _eventId: 'submit', geolocation: '' }).toString();
   const res = await s.request(loginUrl, { method: 'POST', body });

@@ -277,6 +277,19 @@ test('identifiants gardés refusés, puis ressaisis : tout repart, même s’ils
   assert.equal(w.sent.length, 4);
 });
 
+test('refus déjà retenu, rien ne part vers le CAS : l’appui ne compte pas dans « Trop d’essais »', async () => {
+  for (const button of ['notes', 'renew']) {
+    const w = await refusedWorld();
+    const path = button === 'notes' ? '/api/settings/scodoc' : '/api/settings/renew';
+    for (let i = 0; i < 8; i++) assert.deepEqual(await w[button](), [400, STORED], `${button}, appui ${i + 1}`);
+    assert.equal(w.sent.length, 1, button);
+    // Le seul envoi refusé compte encore : il reste quatre saisies fausses avant le verrou.
+    for (let i = 0; i < 4; i++) assert.equal((await w.put(path, { enabled: true, username: 'etudiant', password: 'faux' }))[0], 400, `${button}, saisie ${i + 1}`);
+    assert.equal((await w.put(path, { enabled: true, username: 'etudiant', password: PW }))[0], 429, button);
+    assert.equal(w.sent.length, 5, button);
+  }
+});
+
 test('identifiants tapés et refusés : ceux qui sont gardés servent toujours', async () => {
   const w = await refusedWorld();
   for (const path of ['/api/settings/scodoc', '/api/settings/renew']) {
