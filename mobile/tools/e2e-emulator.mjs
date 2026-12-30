@@ -384,12 +384,14 @@ const CASES = {
     tryAdb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'allow');
     let p = await launch(); await settled(p);
     await syncNow(p);
-    const ids = await p.js('fetch("/api/overview").then(r=>r.json()).then(o=>o.assignments.filter(a=>a.state!=="rendu").map(a=>a.id))');
-    const [rendu, ouvert, equipe] = ids;
-    // Trois rappels dans 40 s : un devoir qui sera rendu ailleurs entre-temps, un rendu en équipe par un camarade (remise du
-    // groupe, lue par le Worker dans teamsubmission), et un qui reste à rendre.
-    const at = Math.floor(Date.now() / 1000) + 40;
-    await p.js(`Capacitor.Plugins.Ecampus.setReminders({items:[{id:901,at:${at},title:"Test rendu",body:"x",route:"#/a/${rendu}",assignId:${rendu}},{id:902,at:${at},title:"Test ouvert",body:"x",route:"#/a/${ouvert}",assignId:${ouvert}},{id:903,at:${at},title:"Test equipe",body:"x",route:"#/a/${equipe}",assignId:${equipe}}]})`);
+    // Trois devoirs dont le rappel « 3 h avant » tombe dans trois minutes : un sera rendu ailleurs entre-temps, un rendu en équipe
+    // par un camarade (remise du groupe, lue par le Worker dans teamsubmission), un reste à rendre. Le Worker refait leurs rappels.
+    const trio = await p.js('fetch("/api/overview").then(r=>r.json()).then(o=>o.assignments.filter(a=>a.state==="non_rendu"&&a.duedate>Date.now()/1000).slice(0,3).map(a=>({id:a.id,name:a.name,due:a.duedate})))');
+    const [rendu, ouvert, equipe] = trio.map((a) => a.id);
+    const at = Math.floor(Date.now() / 1000) + 180;
+    const setDue = (id, ts) => fetch(`${MOCK}/__prof?assign=${id}&due=${(ts - Math.floor(Date.now() / 1000)) / 3600}`);
+    for (const a of trio) await setDue(a.id, at + 3 * 3600);
+    await syncNow(p);
     await fetch(`${MOCK}/__setsub?assign=${rendu}&files=rendu-sur-le-site.pdf`);
     await fetch(`${MOCK}/__assignopts?assign=${equipe}&team=1`);
     await fetch(`${MOCK}/__setsub?assign=${equipe}&files=rendu-en-equipe.pdf`);
@@ -407,18 +409,40 @@ const CASES = {
     const after = (await (await fetch(`${MOCK}/__stats`)).json()).calls;
     check(`le Worker a interrogé eCampus appli fermée (${after - before} appels)`, after > before, `${before} -> ${after}`);
     check('alerte « Nouveau devoir » envoyée par le Worker', newCount(notes) > n0 && /à rendre le/.test(notes), 'absente');
-    // Les deux rappels sonnent 40 s après leur programmation : relevé 10 s après.
+    // Relevé 10 s après l'heure des rappels.
     await sleep(Math.max(0, (at + 10) * 1000 - Date.now()));
     const fired = adb('shell', 'dumpsys', 'notification', '--noredact');
-    check('rappel du devoir non rendu affiché', fired.includes('Test ouvert'), 'absent');
-    check('rappel du devoir rendu entre-temps NON affiché', !fired.includes('Test rendu'), 'affiché à tort');
-    check('rappel du devoir rendu en équipe par un camarade NON affiché', !fired.includes('Test equipe'), 'affiché à tort');
+    const rang = (id) => fired.includes(`À rendre dans 3 heures : ${trio.find((a) => a.id === id).name}`);
+    check('rappel du devoir non rendu affiché', rang(ouvert), 'absent');
+    check('rappel du devoir rendu entre-temps NON affiché', !rang(rendu), 'affiché à tort');
+    check('rappel du devoir rendu en équipe par un camarade NON affiché', !rang(equipe), 'affiché à tort');
     p = await launch(5000);
     const ov = await p.js(`fetch("/api/overview").then(r=>r.json()).then(o=>({etat:o.assignments.find(a=>a.id===${rendu})?.state, bg:o.sync.background}))`);
     check(`l'appli rouverte voit le dépôt fait ailleurs (${JSON.stringify(ov)})`, ov.etat === 'rendu' && ov.bg > 0, JSON.stringify(ov));
     p.close();
     await fetch(`${MOCK}/__assignopts?assign=${equipe}`);
     await fetch(`${MOCK}/__setsub?assign=${equipe}`);
+    for (const a of trio) await setDue(a.id, a.due);
+  },
+  // Sans « Rappels à l'heure exacte », Android sonne en retard : une synchro qui refait les rappels entre l'heure prévue et la
+  // sonnerie ne doit pas perdre celui qui attend.
+  async rappeltardif() {
+    console.log('== Rappel en retard (alarme inexacte) et rappels refaits pendant l\'attente');
+    tryAdb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS');
+    adb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'deny');
+    try {
+      const p = await launch(); await settled(p);
+      const title = `Rappel tardif ${Date.now()}`;
+      const at = Math.floor(Date.now() / 1000) + 60;
+      const shown = () => adb('shell', 'dumpsys', 'notification', '--noredact').includes(title);
+      await p.js(`Capacitor.Plugins.Ecampus.setReminders({items:[{id:904,at:${at},title:${JSON.stringify(title)},body:"x",route:"#/"}]})`);
+      await sleep((at + 3) * 1000 - Date.now());
+      check('heure passée, rappel pas encore sonné', !shown(), 'déjà sonné : retard non provoqué');
+      await p.js('Capacitor.Plugins.Ecampus.setReminders({items:[]})');
+      for (let i = 0; i < 45 && !shown(); i++) await sleep(2000);
+      check('rappel en retard affiché malgré les rappels refaits', shown(), 'perdu');
+      p.close();
+    } finally { adb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'allow'); }
   },
   async depot() {
     console.log('== Étape 5 : dépôt préparé hors ligne, envoyé en natif, vérifié');
@@ -1234,7 +1258,7 @@ const CASES = {
     console.log('-- détail d\'une évaluation et répartition de la promo (lue par le natif)');
     const text = (css) => p.js(`((${sel(css)})?.innerText ?? "").replace(/\\s+/g, " ")`);
     await p.tap(sel('.gev summary')); await sleep(500);
-    const stat = await text('.gstat'), poids = await text('.gpoids');
+    const stat = await text('.gev .gstat'), poids = await text('.gpoids');
     check(`plus basse, moyenne, plus haute (${stat})`, /4,50.*12,10.*18,00/.test(stat), stat || 'absentes');
     check(`poids par compétence (${poids})`, /Administrer les réseaux \(fictif\) 1 Connecter les entreprises \(fictif\) 0,5/.test(poids), poids || 'absents');
     await p.tap(button('/^Voir la répartition$/'));
@@ -1277,8 +1301,9 @@ const CASES = {
     adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
     let notes = '';
     for (let i = 0; i < 45 && !notes.includes('Partiel fictif'); i++) { await sleep(2000); notes = adb('shell', 'dumpsys', 'notification', '--noredact'); }
-    check('alerte « Nouvelle note » : Partiel fictif 9,00', /Nouvelle note/.test(notes) && /Partiel fictif : 9,00/.test(notes), 'absente');
-    check('ancienne note non signalée à nouveau', !/Contrôle : 14,00/.test(notes), 'signalée');
+    check('alerte « Nouvelle note » : Partiel fictif', /Nouvelle note/.test(notes) && /Partiel fictif/.test(notes), 'absente');
+    check('note absente de l\'alerte (écran verrouillé)', !/Partiel fictif[^\n]*9,00/.test(notes), 'affichée');
+    check('ancienne note non signalée à nouveau', !/· Contrôle/.test(notes), 'signalée');
 
     p = await launch(5000);
     check('Réglages ouverts', await openSettings(p), 'feuille fermée');

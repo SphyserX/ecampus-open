@@ -51,11 +51,16 @@ object Reminders {
         return PendingIntent.getBroadcast(c, item.getInt("id"), i, FLAGS)
     }
 
-    /** Remplace tous les rappels programmés par cette liste (forme : planReminders, mobile/local/reminders.mjs). */
+    /**
+     * Remplace tous les rappels programmés par cette liste (forme : planReminders, mobile/local/reminders.mjs).
+     * Un rappel dont l'heure est passée n'est pas annulé : sans alarme exacte, Android peut le sonner plusieurs minutes
+     * plus tard, et il se revérifie à ce moment-là.
+     */
     fun replace(c: Context, items: JSONArray) {
         val am = c.getSystemService(AlarmManager::class.java)
-        val old = JSONArray(prefs(c).getString("items", "[]"))
-        for (k in 0 until old.length()) am.cancel(alarmIntent(c, old.getJSONObject(k)))
+        val now = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
+        val old = JSONArray(prefs(c).getString("items", "[]")).objects()
+        for (item in old.filter { it.getLong("at") > now }) am.cancel(alarmIntent(c, item))
         prefs(c).edit { putString("items", items.toString()) }
         arm(c)
     }
