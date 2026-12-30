@@ -1,0 +1,4 @@
+# Réglages de detekt, par-dessus ses règles par défaut (tools/detekt.sh). Objectif : aucun problème et aucune ligne de base.
+# Une règle n'est coupée ou assouplie ici qu'avec sa raison en commentaire. Aucune ne l'est aujourd'hui.
+build:
+  maxIssues: 0
