@@ -2,7 +2,7 @@
   import Sheet from '../../../../ui/Sheet.svelte';
   import ChannelRow from '../../../../ui/ChannelRow.svelte';
   import { app, startSync, loadOverview } from './store.svelte.js';
-  import { theme, setTheme } from '../../../../ui/theme.svelte.js';
+  import ThemeRows from '../../../../ui/ThemeRows.svelte';
   import { ui } from './store.svelte.js';
   import { syncAgo, bytes, importSummary } from '../../../../ui/format.js';
   import { toast } from './toast.js';
@@ -11,7 +11,6 @@
   import { update, checkUpdate, installUpdate, setChannel } from './update.svelte.js';
 
   let { open = false, onclose } = $props();
-  const MODES = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']];
   const build = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(__BUILD__)).replace(':', 'h');
   const expired = $derived(/invalidtoken/.test(app.data?.sync?.error ?? ''));
   let confirmOut = $state(false);
@@ -194,12 +193,7 @@
 
   <h3 class="setlabel">Affichage</h3>
   <div class="group set">
-    <div class="setrow">
-      <span class="lb">Thème</span>
-      <div class="seg" role="group" aria-label="Thème" style="--n:{MODES.length}; --i:{Math.max(0, MODES.findIndex(([k]) => k === theme.pref))}">
-        {#each MODES as [k, label]}<button aria-pressed={theme.pref === k} onclick={() => setTheme(k)}>{label}</button>{/each}
-      </div>
-    </div>
+    <ThemeRows />
   </div>
 
   <h3 class="setlabel">Appli</h3>

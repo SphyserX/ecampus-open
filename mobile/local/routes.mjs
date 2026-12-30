@@ -54,7 +54,7 @@ export function createApi() {
   });
 
   // Déconnexion : jeton effacé, puis toutes les tables vidées (rien de l'utilisateur ne reste sur le téléphone, sauf le canal de
-  // mise à jour, qui suit la version installée).
+  // mise à jour, qui suit la version installée, et le thème choisi).
   app.post('/api/auth/logout', async (c) => {
     await rt.net.clearToken();
     await rt.net.forgetCredentials().catch(() => {});
@@ -63,7 +63,7 @@ export function createApi() {
     await rt.db.tx(function* (t) {
       for (const table of ['submissions', 'notes', 'assignments', 'course_contents', 'calendar_events', 'announcements',
         'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc', 'quizzes', 'done_marks']) yield t.exec(`DELETE FROM ${table}`);
-      yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family', 'update_channel') AND key NOT LIKE 'broadcast_%'");
+      yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family', 'update_channel', 'theme_mode', 'theme_palette') AND key NOT LIKE 'broadcast_%'");
     });
     return c.json({ ok: true });
   });

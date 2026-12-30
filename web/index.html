@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr" data-theme="dark">
+<html lang="fr" data-theme="dark" data-palette="beton">
 <head>
 <meta charset="utf-8">
 <!-- L'empreinte sha256 est celle du script de thème ci-dessous (test/csp.test.mjs). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jFvpdMcrQirCJMP7H2DMKbviGWu67FRvC04DmPnclAQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jsOPTbKQ87UzDFanJT9KEOpxUH3cgDb0TRpq+XobWek='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eceae6">
 <meta name="color-scheme" content="dark light">
@@ -11,7 +11,7 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <title>eCampus</title>
-<script>try{var p=localStorage.getItem('theme')||'auto';var d=p==='auto'?matchMedia('(prefers-color-scheme: dark)').matches:p!=='light';document.documentElement.dataset.theme=d?'dark':'light';document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#121211':'#eceae6')}catch(e){}</script>
+<script>try{var s=localStorage,p=s.getItem('theme'),c=s.getItem('palette');var d=p==='dark'||p!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches;var B={beton:['#eceae6','#121211'],lagon:['#e3ecee','#0d1416'],lavande:['#ebe8f2','#13111a'],rose:['#f3e8ec','#171114'],encre:['#f2f2f2','#000000']};if(!/^(lagon|lavande|rose|encre)$/.test(c))c='beton';var h=document.documentElement;h.dataset.theme=d?'dark':'light';h.dataset.palette=c;document.querySelector('meta[name=theme-color]').setAttribute('content',B[c][+d])}catch(e){}</script>
 </head>
 <body><div id="app" style="display:contents"></div><script type="module" src="/src/main.js"></script></body>
 </html>

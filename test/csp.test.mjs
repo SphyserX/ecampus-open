@@ -16,8 +16,11 @@ test('politique de sécurité déclarée avant tout contenu chargé', () => {
   assert.deepEqual(directive('form-action'), ["'self'"]);
 });
 
-test('empreinte du script en ligne (thème) à jour', () => {
-  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
-  assert.equal(inline.length, 1);
-  assert.deepEqual(directive('script-src'), ["'self'", ...inline]);
-});
+for (const file of ['../web/index.html', '../mobile/app/index.html']) {
+  test(`empreinte du script en ligne (thème) à jour : ${file.slice(3)}`, () => {
+    const page = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+    assert.equal(inline.length, 1);
+    assert.deepEqual(page.match(/script-src ([^;"]*)/)?.[1].trim().split(/\s+/), ["'self'", ...inline]);
+  });
+}
