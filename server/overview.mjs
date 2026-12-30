@@ -6,7 +6,7 @@ import { updateStatus } from './selfupdate.mjs';
 import { notesEnabled, notesSource, hasStoredCredentials } from './scodoc.mjs';
 import { renewState } from './renew.mjs';
 
-export const syncMinutes = () => Math.max(15, Number(rt.env.SYNC_MINUTES) || 45);
+const syncMinutes = () => Math.max(15, Number(rt.env.SYNC_MINUTES) || 45);
 export const overview = async () => ({
   version: VERSION,
   update: updateInfo(),

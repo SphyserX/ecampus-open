@@ -6,7 +6,7 @@ import { stateOf, OLD } from './assignments.mjs';
 import { parisToEpoch } from './ical.mjs';
 import { newUid } from './uid.mjs';
 
-export const MAX_TITLE = 200;
+const MAX_TITLE = 200;
 const MAX_DUE = 4102444800; // 2100-01-01
 const END_OF_DAY = [23, 59];
 
@@ -15,7 +15,7 @@ export const isUid = (s) => typeof s === 'string' && /^[\w-]{8,64}$/.test(s);
 export const validDue = (v) => Number.isSafeInteger(v) && v > 0 && v < MAX_DUE;
 
 // Échéance d'après les champs saisis, à l'heure de Paris. Sans date : null ; sans heure : la fin de la journée.
-export function dueOf(date, time) {
+function dueOf(date, time) {
   if (!date) {
     if (time) throw new Error('Ajoute une date, ou efface l\'heure.');
     return null;

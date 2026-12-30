@@ -150,7 +150,7 @@ export async function sendDeposit(id, { seen }) {
 
 // Vérification : ce qu'eCampus contient vraiment. Si c'est exactement le dépôt prévu, le dépôt préparé est effacé du
 // téléphone ; sinon il est gardé, avec l'écart signalé.
-export async function verifyDeposit(id, expected) {
+async function verifyDeposit(id, expected) {
   const r = await verify(id, expected);
   if (r.ok) await cancelDeposit(id);
   else await rt.db.run("UPDATE pending_deposits SET state = 'ecart', error = ?, updated_at = ? WHERE assign_id = ?", `eCampus contient : ${r.actual.map((f) => f.name).join(', ') || 'aucun fichier'}.`, nowSec(), id);

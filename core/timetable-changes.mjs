@@ -50,7 +50,7 @@ function match(before, after) {
 
 // Rend { short } si le nouveau calendrier ressemble à une panne, sinon { changes }. `before` : la référence, `after` : le
 // calendrier lu, `isExam` : séance qui est une épreuve.
-export function compareTimetables(before, after, now, isExam) {
+function compareTimetables(before, after, now, isExam) {
   const old = before.filter((e) => e.start > now);
   const upcoming = after.filter((e) => e.start > now).length;
   if (old.length - upcoming >= 5 && upcoming < old.length * 0.7) return { short: true, changes: [] };

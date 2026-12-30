@@ -26,7 +26,7 @@ export async function knownFiles() {
 }
 
 // État hors ligne d'un fichier : null (pas téléchargé), 'ok', ou 'modified' (changé sur eCampus depuis le téléchargement).
-export function offlineState(row, known) {
+function offlineState(row, known) {
   if (!row) return null;
   if (!known) return 'ok';
   const changedTime = known.time && row.remote_time && known.time > row.remote_time;
@@ -86,7 +86,7 @@ export async function fetchFile(url, { force = false } = {}) {
 
 // Téléchargement de tout un cours, fichier par fichier, en tâche de fond. Un seul à la fois ; l'état se lit avec courseState.
 const runs = new Map();
-export async function courseFiles(courseId) {
+async function courseFiles(courseId) {
   return [...(await knownFiles()).values()].filter((f) => f.course_id === courseId);
 }
 export async function courseState(courseId) {

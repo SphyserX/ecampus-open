@@ -378,7 +378,7 @@ const MAX_COMMENT = 200000;
 
 // Retour du professeur (bloc « feedback ») : note telle qu'eCampus l'affiche, date, commentaire (HTML brut) et fichiers
 // rendus annotés. null quand il n'y a rien à montrer. SyncWorker.kt écrit la même forme.
-export function feedbackOf(st) {
+function feedbackOf(st) {
   const f = st.feedback;
   if (!f) return null;
   const plug = (t) => pluginOf(f, t);

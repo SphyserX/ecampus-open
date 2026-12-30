@@ -8,7 +8,7 @@ import { myAssignments } from '../../core/assignments.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 // Au plus tant de rappels programmés à la fois (Android limite le nombre d'alarmes d'une appli) : les plus proches.
-export const MAX_SCHEDULED = 64;
+const MAX_SCHEDULED = 64;
 
 // Identifiant numérique stable d'une notification (Android en veut un entier positif sur 31 bits).
 export function notifId(key) {

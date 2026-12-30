@@ -7,7 +7,7 @@ import { rt } from './runtime.mjs';
 import { cleanAlias } from './names.mjs';
 import { cleanTitle, isUid, validDue } from './personal.mjs';
 
-export const NOTES_FORMAT = 'ecampus-notes';
+const NOTES_FORMAT = 'ecampus-notes';
 const MAX_NOTES = 5000;
 const MAX_ALIASES = 500;
 const MAX_TASKS = 5000;

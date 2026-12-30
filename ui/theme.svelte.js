@@ -22,7 +22,7 @@ function paint() {
   document.documentElement.dataset.palette = theme.palette;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', background());
 }
-export function applyTheme() { paint(); tell(); }
+function applyTheme() { paint(); tell(); }
 // Fondu d'un thème ou d'un mode à l'autre : pas de saut de luminosité. Le choix est gardé tout de suite : le fondu peut attendre une
 // image, et l'appli être fermée entre-temps.
 function change() {

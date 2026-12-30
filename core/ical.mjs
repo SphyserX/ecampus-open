@@ -152,7 +152,7 @@ export async function syncTimetable() {
 export const EXAM_TYPES = ['DS', 'Examen', 'Soutenance'];
 
 // « R1.04 » correspond au cours « …(RT1R04) », « SAE 1.01 » à « …(RT1SA01) » pour le préfixe de département RT.
-export function courseCodeOf(code, prefix) {
+function courseCodeOf(code, prefix) {
   const m = String(code ?? '').match(/^(R|SAE)\s?(\d+)\.(\d+)$/i);
   if (!m) return null;
   return `${prefix}${m[2]}${m[1].toUpperCase() === 'SAE' ? 'SA' : 'R'}${m[3].padStart(2, '0')}`;
