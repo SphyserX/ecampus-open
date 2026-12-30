@@ -6,6 +6,7 @@ import { siteUrl } from '../core/moodle.mjs';
 import { extractToken } from '../core/token.mjs';
 import { createSession } from './http-session.mjs';
 import { getMeta, setMeta } from './db.mjs';
+import { encryptSecret, decryptSecret, fingerprint } from './secret.mjs';
 
 export class SsoError extends Error {}
 // Le CAS a refusé l'identifiant ou le mot de passe (et seulement cela : une page d'erreur quelconque n'en est pas un).
@@ -21,6 +22,20 @@ export function checkLoginHost(target, base, expected) {
   }
   if (expected && target.host !== expected) {
     throw new SsoHostError(`La page de connexion est passée de ${expected} à ${target.host} : mot de passe non envoyé. Ne le ressaisis dans les réglages que si tu reconnais cette nouvelle adresse.`);
+  }
+}
+
+// Identifiants gardés qu'un CAS a refusés : ils ne repartent plus vers cet hôte, quel que soit le déclencheur, tant qu'ils n'ont pas été
+// ressaisis. En base, la liste chiffrée des empreintes (hôte, identifiant, mot de passe), effacée quand les identifiants changent.
+const refusals = async (value) => (value ? (await decryptSecret(value).catch(() => '')).split(' ').filter(Boolean) : []);
+export const wasRefused = async (host, user, password) => (await refusals(getMeta('cas_refused'))).includes(await fingerprint(host, user, password));
+export async function rememberRefusal(host, user, password) {
+  const key = await fingerprint(host, user, password);
+  // Écrit seulement si la valeur lue est toujours là : un autre refus ou une ressaisie a pu passer pendant le chiffrement.
+  for (;;) {
+    const before = getMeta('cas_refused');
+    const next = await encryptSecret([...new Set(await refusals(before)).add(key)].join(' '));
+    if (getMeta('cas_refused') === before) { setMeta('cas_refused', next); return; }
   }
 }
 
@@ -143,8 +158,9 @@ function diagnostic(history, page) {
 // Hôte où le mot de passe a été envoyé à la dernière connexion réussie. Oublié si ECAMPUS_URL a changé depuis : l'adresse vient de
 // la configuration du serveur, pas d'eCampus.
 // `expectedHost` vide : les identifiants viennent d'être saisis, l'hôte rencontré est appris.
+// `stored` : identifiants gardés, jamais renvoyés à un CAS qui les a déjà refusés.
 // `accept(token)` vérifie le token auprès d'eCampus : s'il lève une erreur, l'hôte n'est pas retenu.
-export async function tokenFromCredentials({ username, password, expectedHost = null, accept = null }) {
+export async function tokenFromCredentials({ username, password, expectedHost = null, stored = false, accept = null }) {
   const site = siteUrl();
   if (!site) throw new SsoError('ECAMPUS_URL manquant.');
   if (!username || !password) throw new SsoError('Identifiant et mot de passe requis.');
@@ -173,10 +189,14 @@ export async function tokenFromCredentials({ username, password, expectedHost = 
     const cas = forms.find((f) => 'execution' in f.fields && 'password' in f.fields);
     if (cas) {
       // Le formulaire revient après l'envoi : le CAS a refusé les identifiants.
-      if (sent) throw new SsoRefusedError('Identifiant ou mot de passe refusé.');
+      if (sent) {
+        if (stored) await rememberRefusal(loginHost, username, password);
+        throw new SsoRefusedError(stored ? 'Les identifiants gardés sont refusés : ressaisis-les.' : 'Identifiant ou mot de passe refusé.');
+      }
       const action = new URL(cas.action || '', page.url);
       if (!action.search) action.search = new URL(page.url).search;
       checkLoginHost(action, site, expected);
+      if (stored && await wasRefused(action.host, username, password)) throw new SsoRefusedError('Les identifiants gardés sont refusés : ressaisis-les.');
       loginHost = action.host;
       const body = new URLSearchParams({ ...cas.fields, username, password, _eventId: 'submit' });
       sent = true;

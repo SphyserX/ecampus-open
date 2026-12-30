@@ -4,8 +4,8 @@ import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { keepGrades } from '../core/scodoc.mjs';
 import { createSession } from './http-session.mjs';
-import { formsOf, checkLoginHost } from './sso.mjs';
-import { encryptSecret, decryptSecret } from './secret.mjs';
+import { formsOf, checkLoginHost, wasRefused, rememberRefusal } from './sso.mjs';
+import { encryptSecret, decryptSecret, fingerprint } from './secret.mjs';
 
 const BASE = () => String(rt.env.SCODOC_URL || 'https://bulletins.iut-velizy.uvsq.fr').replace(/\/$/, '');
 
@@ -32,12 +32,13 @@ export async function credentials() {
 export async function saveCredentials(user, password) {
   setMeta('scodoc_user', user);
   setMeta('scodoc_pass', await encryptSecret(password));
-  setMeta('scodoc_blocked', ''); // identifiants saisis (et vérifiés par l'appelant) : on réessaie, même s'ils sont identiques aux précédents
+  // identifiants saisis (et vérifiés par l'appelant) : on réessaie, même s'ils sont identiques aux précédents
+  setMeta('scodoc_blocked', ''); setMeta('cas_refused', '');
   session = null;
 }
 // Efface l'identifiant, le mot de passe et les hôtes de connexion retenus.
 export function clearCredentials() {
-  setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_blocked', '');
+  setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_blocked', ''); setMeta('cas_refused', '');
   for (const k of ['sso_host', 'sso_base', 'scodoc_host', 'scodoc_base']) setMeta(k, '');
   session = null;
 }
@@ -61,7 +62,7 @@ const knownHost = () => {
   return base && base !== BASE() ? null : getMeta('scodoc_host');
 };
 
-async function login(creds, expected) {
+async function login(creds, expected, typed) {
   const s = createSession({ label: 'ScoDoc' });
   // doAuth.php renvoie vers le formulaire du CAS ; on le remplit, le CAS renvoie le ticket à doAuth.php.
   const form = await s.follow(`${BASE()}/services/doAuth.php`);
@@ -80,12 +81,16 @@ async function login(creds, expected) {
   const target = new URL(action.replace(/&amp;/g, '&'), form.url);
   if (!target.search) target.search = new URL(form.url).search;
   try { checkLoginHost(target, BASE(), expected); } catch (e) { throw new HostChanged(e.message); }
+  if (!typed && await wasRefused(target.host, creds.user, creds.password)) throw new CredentialsRefused('identifiants UVSQ refusés');
   const loginUrl = target.href;
   const body = new URLSearchParams({ username: creds.user, password: creds.password, execution, _eventId: 'submit', geolocation: '' }).toString();
   const res = await s.request(loginUrl, { method: 'POST', body });
   if (!res.location || !/ticket=/.test(res.location)) {
     // Refus seulement si le CAS renvoie son formulaire de connexion : une page de maintenance ou d'erreur n'en est pas un.
-    if (formsOf(res.text).some((f) => 'execution' in f.fields && 'password' in f.fields)) throw new CredentialsRefused('identifiants UVSQ refusés');
+    if (formsOf(res.text).some((f) => 'execution' in f.fields && 'password' in f.fields)) {
+      if (!typed) await rememberRefusal(target.host, creds.user, creds.password);
+      throw new CredentialsRefused('identifiants UVSQ refusés');
+    }
     throw new AuthError(`ScoDoc : connexion CAS refusée (HTTP ${res.status})`);
   }
   await s.follow(res.location);
@@ -103,7 +108,7 @@ export async function query(q, params = {}, creds = null) {
   let host = typed ? null : knownHost();
   for (let attempt = 0; attempt < 2; attempt++) {
     // Gardée à part : les réglages peuvent oublier ou remplacer la session pendant l'attente d'une réponse.
-    const s = session ?? await login(creds, host);
+    const s = session ?? await login(creds, host, typed);
     session = s;
     host = s.loginHost ?? host; // une reconnexion dans le même appel reste sur l'hôte de la première
     const url = `${BASE()}/services/data.php?${new URLSearchParams({ q, ...params })}`;
@@ -121,9 +126,8 @@ export async function query(q, params = {}, creds = null) {
 
 // Identifiants bloqués après un échec : une empreinte, gardée chiffrée (seule, elle se casse vite), avec l'adresse du site pour
 // reconnaître « les mêmes ». Jusqu'à la 1.4.1 elle était en clair et sans l'adresse : reconnue une dernière fois, puis remplacée.
-const sha256 = async (text) => [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const blockKey = ({ user, password }) => sha256(`${BASE()}\0${user}\0${password}`);
-const isOldBlock = async (value, { user, password }) => value === await sha256(`${user}\0${password}`);
+const blockKey = ({ user, password }) => fingerprint(BASE(), user, password);
+const isOldBlock = async (value, { user, password }) => value === await fingerprint(user, password);
 
 // Port rt.bulletin.read : semestres du bulletin, null si les identifiants sont bloqués. Un refus ou un changement d'hôte bloque les
 // nouvelles tentatives tant que les identifiants ne sont pas ressaisis ou changés.
