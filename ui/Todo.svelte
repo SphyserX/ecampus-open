@@ -182,7 +182,7 @@
           {:else}
             {@const urg = a.state === 'rendu' ? '' : urgency(a.duedate, app.now)}
             <button class="item" class:done={a.state === 'rendu'} aria-current={a.id === selected ? 'true' : undefined} onclick={() => go(`#/a/${a.id}`)}>
-              <span class="main"><span class="t">{a.name}{#if a.pending}<span class="chipx sm late">Pas envoyé</span>{:else if STATE[a.state]}<span class="chipx sm {a.state === 'rendu' ? 'ok' : 'dr'}">{STATE[a.state]}</span>{/if}</span><span class="s">{courseName[a.courseId]}</span></span>
+              <span class="main"><span class="t">{a.name}{#if a.pending}<span class="chipx sm late">Pas envoyé</span>{:else if a.state === 'rendu' && a.grade}<span class="chipx sm ok"><span class="sr">Rendu, note : </span>{a.grade}</span>{:else if STATE[a.state]}<span class="chipx sm {a.state === 'rendu' ? 'ok' : 'dr'}">{STATE[a.state]}</span>{/if}</span><span class="s">{courseName[a.courseId]}</span></span>
               <span class="when {urg}">{#if a.duedate}<b>{urg === 'late' ? shortCountdown(a.duedate, app.now) : dayShort(a.duedate)}</b><small>{time(a.duedate)}</small>{:else}<small>Sans date</small>{/if}</span>
             </button>
           {/if}

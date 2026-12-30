@@ -69,7 +69,7 @@ export function mountCore(app) {
 
   app.get('/api/overview', async (c) => {
     const now = nowSec();
-    const rows = await rt.db.all(`SELECT a.id, a.name, a.duedate, a.course_id, a.direct, s.status AS sub_status, s.modified, s.files_json
+    const rows = await rt.db.all(`SELECT a.id, a.name, a.duedate, a.course_id, a.direct, s.status AS sub_status, s.modified, s.files_json, s.feedback_json
       FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id
       WHERE a.mine = 1 AND (a.duedate IS NULL OR a.duedate > ? - 30*86400 OR s.status IS NOT NULL AND s.status != 'submitted')
       ORDER BY a.duedate IS NULL, a.duedate`, now);
@@ -91,7 +91,7 @@ export function mountCore(app) {
       courses,
       assignments: rows.map((r) => ({
         id: r.id, name: r.name, duedate: r.duedate, courseId: r.course_id, direct: !!r.direct,
-        state: stateOf(r, now), filesCount: JSON.parse(r.files_json || '[]').length, modified: r.modified,
+        state: stateOf(r, now), filesCount: JSON.parse(r.files_json || '[]').length, modified: r.modified, grade: JSON.parse(r.feedback_json || 'null')?.grade ?? null,
         ...extra.assignment?.(r.id),
       })),
       exams: (await upcomingExams(now)).map((e) => ({
@@ -103,11 +103,12 @@ export function mountCore(app) {
 
   app.get('/api/assignments/:id', async (c) => {
     const now = nowSec();
-    const a = await rt.db.get(`SELECT a.*, c.fullname AS course, s.status AS sub_status, s.can_edit, s.modified, s.files_json, s.onlinetext, n.body AS note
+    const a = await rt.db.get(`SELECT a.*, c.fullname AS course, s.status AS sub_status, s.can_edit, s.modified, s.files_json, s.onlinetext, s.feedback_json, n.body AS note
       FROM assignments a JOIN courses c ON c.id = a.course_id LEFT JOIN submissions s ON s.assign_id = a.id LEFT JOIN notes n ON n.assign_id = a.id
       WHERE a.id = ?`, Number(c.req.param('id')));
     if (!a) return err(c, 404, 'devoir inconnu');
     const files = await filesFor();
+    const fb = JSON.parse(a.feedback_json || 'null');
     return c.json({
       id: a.id, name: a.name, course: await courseLabel(a.course_id, a.course), courseId: a.course_id, state: stateOf(a, now),
       allowfrom: a.allowfrom, duedate: a.duedate, cutoff: a.cutoff, direct: !!a.direct,
@@ -116,6 +117,8 @@ export function mountCore(app) {
       rules: { maxFiles: a.max_files, maxBytes: a.max_bytes, fileTypes: a.filetypes, files: !!a.file_enabled, text: !!a.text_enabled },
       // canEdit : null tant que l'état du dépôt n'a pas été relu sur eCampus (il l'est juste avant tout envoi).
       submission: { status: a.sub_status ?? null, canEdit: a.can_edit == null ? null : !!a.can_edit, modified: a.modified, files: files(JSON.parse(a.files_json || '[]')), text: a.onlinetext ? cleanHtml(a.onlinetext) : null },
+      // Retour du professeur, null tant que le devoir n'est ni noté ni commenté.
+      feedback: fb && { grade: fb.grade, date: fb.date, comment: fb.comment ? cleanHtml(fb.comment) : null, files: files(fb.files) },
       note: a.note ?? '',
     });
   });

@@ -50,7 +50,8 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 
 - **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. Les DS et soutenances de l'emploi du temps y figurent aussi.
 - **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
-- **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs et des annonces.
+- **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs, des nouvelles notes et des annonces.
+- **Note et commentaire du prof** sur chaque devoir, avec ses fichiers annotés.
 - **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir.
 - **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.
 - **Un seul utilisateur par installation** : chacun déploie la sienne (Cloudflare ou Docker), avec son propre token.
@@ -271,7 +272,7 @@ L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes pa
 
 ## Notifications
 
-Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs et d'annonces. Une notification n'est jamais envoyée deux fois, et un devoir rendu ne déclenche plus de rappel. Par défaut : devoirs à 3 jours, 1 jour et 3 heures ; DS à 2 jours.
+Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs, de nouvelles notes (devoir noté, bulletin) et d'annonces. Les alertes de notes ne donnent jamais la note, qui se lirait sur un écran verrouillé. Une note mise sur un devoir arrive à la synchro suivante, ou dans la journée pour un devoir échu depuis plus de 30 jours ; elle n'arrive plus une fois le cours terminé. Une notification n'est jamais envoyée deux fois, et un devoir rendu ne déclenche plus de rappel. Par défaut : devoirs à 3 jours, 1 jour et 3 heures ; DS à 2 jours.
 
 - **Android** : installe l'appli depuis Chrome (menu, « Installer l'application »), ouvre Réglages et active le bouton Notifications. Dans Samsung Internet, la demande d'autorisation peut ne pas s'afficher : utilise Chrome.
 - **iPhone** (iOS 16.4 ou plus) : seulement depuis l'appli ajoutée à l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), ouverte depuis son icône. **Non testé sur un vrai iPhone** : si ça ne marche pas, ouvre une issue avec la version d'iOS.

@@ -8,8 +8,8 @@ import { isMine, myGroups } from '../../core/groups.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-// Tous les fichiers connus par la synchro : contenus des cours (modules visibles pour mes groupes), pièces jointes et
-// fichiers déposés des devoirs. url -> { url, name, size, time, course_id, assign_id }
+// Tous les fichiers connus par la synchro : contenus des cours (modules visibles pour mes groupes), pièces jointes,
+// fichiers déposés et retours annotés des devoirs. url -> { url, name, size, time, course_id, assign_id }
 export async function knownFiles() {
   const out = new Map();
   const add = (f, course_id, assign_id = null) => { if (f?.url && isEcampusFile(f.url)) out.set(f.url, { url: f.url, name: f.name, size: f.size ?? null, time: f.time ?? null, course_id, assign_id }); };
@@ -17,9 +17,10 @@ export async function knownFiles() {
   for (const r of await rt.db.all('SELECT course_id, json FROM course_contents')) {
     for (const s of JSON.parse(r.json || '[]')) for (const m of s.modules) if (isMine(m.name, g)) for (const f of m.files) add(f, r.course_id);
   }
-  for (const a of await rt.db.all('SELECT a.id, a.course_id, a.attachments_json, s.files_json FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.mine = 1')) {
+  for (const a of await rt.db.all('SELECT a.id, a.course_id, a.attachments_json, s.files_json, s.feedback_json FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.mine = 1')) {
     for (const f of JSON.parse(a.attachments_json || '[]')) add(f, a.course_id, a.id);
     for (const f of JSON.parse(a.files_json || '[]')) add(f, a.course_id, a.id);
+    for (const f of JSON.parse(a.feedback_json || 'null')?.files ?? []) add(f, a.course_id, a.id);
   }
   return out;
 }

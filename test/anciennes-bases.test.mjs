@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { openDb } from '../node/db.mjs';
 import { ensureSchema, getMeta, setMeta } from '../server/db.mjs';
+import { MIGRATIONS as WEB } from '../server/schema.mjs';
 import { initRuntime, rt } from '../server/runtime.mjs';
 import { createApp } from '../server/app.mjs';
 import { syncAll } from '../server/planner.mjs';
@@ -13,7 +14,7 @@ import { storedCredentials } from '../server/scodoc.mjs';
 import { checkSession, issueSession } from '../server/auth.mjs';
 import { createDb, createSyncDb } from '../core/db.mjs';
 import { getPrefs } from '../core/reminders.mjs';
-import { ensureSchema as ensureMobile } from '../mobile/local/schema.mjs';
+import { ensureSchema as ensureMobile, MIGRATIONS as MOBILE } from '../mobile/local/schema.mjs';
 import { initRuntime as initMobile } from '../mobile/local/runtime.mjs';
 import { createApi } from '../mobile/local/routes.mjs';
 import { refreshReminders } from '../mobile/local/reminders.mjs';
@@ -26,20 +27,21 @@ const NOTE = 'Ma note : l’énoncé, page 3 ; « revoir »\n- point 1';
 const load = (name) => { const sql = openDb(':memory:'); sql.exec(readFileSync(new URL(`./bases/${name}.sql`, import.meta.url), 'utf8')); return sql; };
 // Lignes ajoutées par la mise à jour du schéma : tout le reste doit être identique.
 const without = (dump) => dump.split('\n').filter((l) => !/VALUES\('schema_(version|family)'/.test(l)).join('\n');
+// La même base avec les seules évolutions du schéma posées à la main : la mise à jour ne doit rien changer d'autre.
+const evolved = (name, migrations) => { const sql = load(name); for (const m of migrations) for (const q of m.up) sql.exec(q); return without(dumpSql(sql)); };
 
 for (const version of ['1.0.0', '1.1.0', '1.5.0']) {
   test(`web ${version} : mise à jour sans rien perdre, secrets, réglages et abonnements compris`, async () => {
     const sql = load(`web-${version}`);
-    const before = without(dumpSql(sql));
     ensureSchema(sql);
     ensureSchema(sql); // redémarrage
-    assert.equal(without(dumpSql(sql)), before);
+    assert.equal(without(dumpSql(sql)), evolved(`web-${version}`, WEB));
     const mock = await startMock({ courses: 3, assignmentsPerCourse: 3 });
     try {
       initRuntime({ env: { ECAMPUS_URL: mock.url, APP_PASSWORD: PASSWORD, PAUSE_MS: '0', UPDATE_CHECK: 'off', BROADCAST_CHECK: 'off', ALLOW_LOCAL_HTTP: '1', SCODOC_URL: `${mock.url}/scodoc` }, sql });
       assert.equal(getMeta('schema_family'), 'web');
       assert.deepEqual(await storedCredentials(), { user: 'etudiant', password: 'mot-de-passe-fictif' }, 'identifiants chiffrés relus');
-      assert.deepEqual(await getPrefs(), { assign: ['2d', '3h'], exam: ['7d'], news: false, ann: true, msg: true });
+      assert.deepEqual(await getPrefs(), { assign: ['2d', '3h'], exam: ['7d'], news: false, grades: true, ann: true, msg: true });
       assert.equal(getMeta('renew_token'), '1');
       const vapid = getMeta('vapid');
       assert.equal(JSON.stringify(await getVapid()), vapid, 'clés Web Push gardées');
@@ -87,19 +89,19 @@ test('web : une synchro laissée en plan par la version 1.5.0 est reprise par la
     // Forme de l'état écrit par la 1.5.0 après la tâche « assignments ».
     setMeta('sync_state', JSON.stringify({ t0: Math.floor(Date.now() / 1000) - 60, reason: 'planifiée', queue: ['status:1010', 'contents:101', 'calendar:0', 'calendar_commit', 'grades:101', 'forums', 'notifs', 'scodoc', 'finish'], userid: 4321, courses, groups: { 101: ['B1'] }, events: [], calErrors: 0, stats: { courses: 3, assignments: 9, mine: 6, statuses: 0, contents: 0, timetable: 0, events: 0, grades: 0, announcements: 0, notifications: 0, errors: 0 } }));
     const stats = await syncAll();
-    assert.deepEqual([stats.reason, stats.errors, stats.grades, stats.statuses], ['planifiée', 0, 1, 1], JSON.stringify(stats));
+    assert.deepEqual([stats.reason, stats.errors, stats.statuses], ['planifiée', 0, 1], JSON.stringify(stats));
+    assert.equal(mock.state.byFunction.gradereport_user_get_grade_items, undefined, 'tâche de l’ancienne file, sans appel');
   } finally { mock.close(); }
 });
 
-test('mobile 0.9.0 : ouverte telle quelle (schéma 5), dépôt préparé, fichiers hors ligne et clés du natif gardés', async () => {
+test('mobile 0.9.0 : mise à jour depuis le schéma 5, dépôt préparé, fichiers hors ligne et clés du natif gardés', async () => {
   const sql = load('mobile-0.9.0');
-  const before = without(dumpSql(sql));
   const raw = { exec: async (q) => sql.exec(q), run: async (q, p) => sql.prepare(q).run(...p), all: async (q, p) => sql.prepare(q).all(...p), begin: async () => sql.exec('BEGIN'), commit: async () => sql.exec('COMMIT'), rollback: async () => sql.exec('ROLLBACK') };
   const db = createDb(raw);
   await ensureMobile(db);
   await ensureMobile(db);
-  assert.equal(without(dumpSql(sql)), before);
-  assert.deepEqual(sql.prepare("SELECT value FROM meta WHERE key LIKE 'schema_%' ORDER BY key").all().map((r) => r.value), ['mobile', '5']);
+  assert.equal(without(dumpSql(sql)), evolved('mobile-0.9.0', MOBILE.filter((m) => m.version > 5)));
+  assert.deepEqual(sql.prepare("SELECT value FROM meta WHERE key LIKE 'schema_%' ORDER BY key").all().map((r) => r.value), ['mobile', String(MOBILE.at(-1).version)]);
   initMobile({ env: { ECAMPUS_URL: 'https://ecampus.test', PAUSE_MS: 0, BROADCAST_URL: 'https://ecampus.test/annonces.json' }, db, net: nodeNet({ fetchImpl: async () => { throw new Error('hors ligne'); } }) });
   const api = createApi();
   const get = async (path) => (await api.fetch(new Request(`http://app${path}`))).json();

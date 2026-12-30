@@ -133,17 +133,18 @@ export async function gradeSpread(id) {
 
 // ---- Notes nouvelles ----
 // Notes vues sur l'écran Notes (meta grades_seen) : clés « semestre/module/évaluation » des évaluations notées.
-async function gradedKeys() {
-  const keys = [];
+async function gradedEntries() {
+  const out = [];
   for (const r of await storedSemesters()) {
     for (const group of ['ressources', 'saes']) {
       for (const [code, m] of Object.entries(r.releve?.[group] ?? {})) {
-        for (const e of m.evaluations ?? []) if (isGraded(e)) keys.push(`${r.id}/${code}/${e.id}`);
+        for (const e of m.evaluations ?? []) if (isGraded(e)) out.push({ key: `${r.id}/${code}/${e.id}`, label: `${displayCode(code)} · ${e.description || 'Évaluation'}` });
       }
     }
   }
-  return keys;
+  return out;
 }
+const gradedKeys = async () => (await gradedEntries()).map((g) => g.key);
 // null : aucune lecture encore faite.
 async function seenKeys() {
   const raw = await getMeta('grades_seen');
@@ -155,6 +156,22 @@ export async function newCount() {
   const seen = await seenKeys();
   return seen ? (await gradedKeys()).filter((k) => !seen.has(k)).length : 0;
 }
+// Alertes « Nouvelle note » (web ; sur Android, Grades.kt) : une par évaluation notée jamais vue à l'écran, sans la note. Au-delà
+// de trois, une seule pour toutes. La toute première lecture du bulletin n'en donne aucune (elle marque tout comme vu), ni le
+// premier passage après une mise à jour (meta notif_baseline_scodoc). `claim` réserve une clé dans notif_log.
+export async function* bulletinNotices(claim, wanted) {
+  const seen = await seenKeys();
+  if (!seen) return;
+  const armed = await getMeta('notif_baseline_scodoc');
+  const fresh = [];
+  for (const g of await gradedEntries()) if (await claim(`note:${g.key}`) && armed && !seen.has(g.key)) fresh.push(g);
+  if (!armed) await setMeta('notif_baseline_scodoc', '1');
+  if (!wanted || !fresh.length) return;
+  const notice = (key, title, body) => ({ key, title, body, route: '#/grades' });
+  if (fresh.length <= 3) for (const g of fresh) yield notice(`note:${g.key}`, 'Nouvelle note', g.label);
+  else yield notice('note:lot', `${fresh.length} nouvelles notes`, fresh.slice(0, 3).map((g) => g.label).join(' · '));
+}
+
 // Évaluation notée pas encore vue, et mention en toutes lettres (« ABS » devient « Absent »).
 const MARKS = { ABS: 'Absent', EXC: 'Excusé', ATT: 'En attente', DEM: 'Démission', DEF: 'Défaillant', NA: 'Non acquis' };
 async function evaluationExtra(semester) {

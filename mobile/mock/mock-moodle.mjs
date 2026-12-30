@@ -29,6 +29,28 @@ function slowBody({ kb, kbps }) {
   return new Response(stream, { headers: { 'content-type': 'application/pdf', 'content-length': String(kb * 1024) } });
 }
 
+// Retour du professeur tel que mod_assign_get_submission_status le renvoie (Moodle 4.5, bloc « feedback ») : note mise en
+// forme, date, commentaire (plugin « comments »), fichiers de retour (« file ») et PDF annoté (« editpdf », zone « download » ;
+// ses autres zones sont des fichiers de travail, dont les images de chaque page). f : { grade, comment, files }.
+function feedbackBlock(base, id, f) {
+  const at = f.date ?? Math.floor(Date.now() / 1000);
+  const file = (component, area, filename) => ({ filename, filepath: '/', filesize: 14, mimetype: 'application/pdf', isexternalfile: false,
+    fileurl: `${base}/webservice/pluginfile.php/1/${component}/${area}/${id}/${filename}`, timemodified: at });
+  const area = (component, name, files) => ({ area: name, files: files.map((n) => file(component, name, n)) });
+  return {
+    ...(f.grade == null ? {} : { grade: { id: 800 + id, assignment: id, userid: 42, attemptnumber: f.attempt ?? 0, timecreated: at, timemodified: at, grader: -1, grade: '14.00000' } }),
+    gradefordisplay: f.grade?.replace(' / ', '&nbsp;/&nbsp;') ?? null,
+    gradeddate: f.grade == null ? null : at,
+    plugins: [
+      { type: 'comments', name: 'Feedback comments', fileareas: [area('assignfeedback_comments', 'feedback', [])],
+        editorfields: [{ name: 'comments', description: 'Feedback comments', text: f.comment ?? '', format: 1 }] },
+      { type: 'file', name: 'Feedback files', fileareas: [area('assignfeedback_file', 'feedback_files', f.files ? ['corrige.pdf'] : [])] },
+      { type: 'editpdf', name: 'Annotate PDF', fileareas: [area('assignfeedback_editpdf', 'download', f.files ? ['annote.pdf'] : []),
+        area('assignfeedback_editpdf', 'pages', f.files ? ['image_page0.png'] : [])] },
+    ],
+  };
+}
+
 export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
   const day = 86400;
   const now = () => Math.floor(Date.now() / 1000);
@@ -39,7 +61,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
   // Token en vigueur : /__rotate?to=<32 hex> le change (le token précédent devient invalide, la connexion rend le nouveau).
   let valid = token;
   // fileTime / fileBody : version du support de cours ; /__touch en publie une nouvelle (fichier modifié sur eCampus).
-  const state = { calls: 0, byFunction: {}, saved: [], drafts: new Map(), submitted: [], invalid: [], fileTime: 1798000000, fileBody: 'contenu fictif', extraAssign: 0, opts: new Map() };
+  const state = { calls: 0, byFunction: {}, saved: [], drafts: new Map(), submitted: [], invalid: [], fileTime: 1798000000, fileBody: 'contenu fictif', extraAssign: 0, opts: new Map(), feedback: new Map() };
   const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: now() + 200 * day });
   // Devoirs ajoutés par /__newassign : numéros propres à ce lancement du faux eCampus, jamais déjà vus par l'appli.
   const extraBase = 20000 + (Date.now() % 100000) * 10;
@@ -68,7 +90,6 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     mod_assign_get_submission_status: { required: [['assignid', 'i']], optional: [['userid', 'i'], ['groupid', 'i']] },
     core_course_get_contents: { required: [['courseid', 'i']], optional: [[/^options\[\d+\]\[(name|value)\]$/, 's']] },
     core_calendar_get_calendar_monthly_view: { required: [['year', 'i'], ['month', 'i']], optional: [['courseid', 'i'], ['categoryid', 'i'], ['includenavigation', 'b'], ['mini', 'b'], ['day', 'i'], ['view', 's']] },
-    gradereport_user_get_grade_items: { required: [['courseid', 'i']], optional: [['userid', 'i'], ['groupid', 'i']] },
     mod_forum_get_forums_by_courses: { optional: [[/^courseids\[\d+\]$/, 'i']] },
     mod_forum_get_forum_discussions: { required: [['forumid', 'i']], optional: [['sortorder', 'i'], ['page', 'i'], ['perpage', 'i'], ['groupid', 'i']] },
     message_popup_get_popup_notifications: { required: [['useridto', 'i']], optional: [['newestfirst', 'b'], ['limit', 'i'], ['offset', 'i']] },
@@ -106,9 +127,11 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const plugins = [{ type: 'file', name: 'File submissions', fileareas: [{ area: 'submission_files', files }] }];
       if (a?.configs.some((c) => c.plugin === 'onlinetext' && c.value === '1')) plugins.push({ type: 'onlinetext', name: 'Online text', editorfields: [{ name: 'onlinetext', text: saved?.text ?? '', format: 1 }] });
       const submission = { status, timemodified: now(), plugins };
+      const fb = state.feedback.get(Number(p.assignid));
+      const feedback = fb ? { feedback: feedbackBlock(state.base, Number(p.assignid), fb) } : {};
       // Devoir d'équipe, comme Moodle : la remise du groupe est dans teamsubmission ; celle de l'étudiant reste vide.
-      if (a?.teamsubmission) return { lastattempt: { canedit: !closed, cansubmit: false, submissiongroup: 1, submission: { status: 'new', timemodified: now(), plugins: [] }, teamsubmission: submission } };
-      return { lastattempt: { canedit: !closed, cansubmit: status === 'draft', submission } };
+      if (a?.teamsubmission) return { lastattempt: { canedit: !closed, cansubmit: false, submissiongroup: 1, submission: { status: 'new', timemodified: now(), plugins: [] }, teamsubmission: submission }, ...feedback };
+      return { lastattempt: { canedit: !closed, cansubmit: status === 'draft', submission }, ...feedback };
     },
     core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
       { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [] },
@@ -117,7 +140,6 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     ] }],
     core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: Number(p.month) === new Date().getUTCMonth() + 1
       ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: epoch() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : [] }] }] }),
-    gradereport_user_get_grade_items: () => ({ usergrades: [{ gradeitems: [] }] }),
     mod_forum_get_forums_by_courses: () => getList().slice(0, 2).map((c) => ({ id: 300 + c.id, type: 'news', numdiscussions: 1, course: c.id })),
     mod_forum_get_forum_discussions: (p) => ({ discussions: [{ discussion: 900 + Number(p.forumid), name: 'Annonce fictive', message: state.evil ? EVIL : '<p>Bonjour</p>', userfullname: 'Prof Fictif', created: now(), timemodified: now() }] }),
     message_popup_get_popup_notifications: () => ({ notifications: [] }),
@@ -299,6 +321,12 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     if (url.pathname === '/__annoncer') { const id = url.searchParams.get('id'); state.annonces = id ? [{ id, title: url.searchParams.get('title'), body: url.searchParams.get('body'), notify: true }] : []; return Response.json({ ok: true }); }
     // Note ajoutée au faux bulletin (alerte « Nouvelle note » du Worker) ; ?on=0 la retire.
     if (url.pathname === '/__grade') { state.extraGrade = url.searchParams.get('on') !== '0'; return Response.json({ ok: true, extraGrade: state.extraGrade }); }
+    // /__feedback?assign=ID : le professeur note le devoir (avec commentaire et fichiers) ; &on=0 retire le retour.
+    if (url.pathname === '/__feedback') {
+      const id = Number(url.searchParams.get('assign'));
+      if (url.searchParams.get('on') === '0') state.feedback.delete(id); else state.feedback.set(id, { grade: '14,00 / 20,00', comment: '<p>Bon travail, <b>revois</b> la conclusion.</p>', files: true });
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/__newassign') { state.extraAssign++; return Response.json({ ok: true }); }
     if (url.pathname === '/__touch') { state.fileTime += 3600; state.fileBody += ' (v2)'; return Response.json({ ok: true, fileTime: state.fileTime }); }
     if (url.pathname === '/__slow') { state.delay = Number(url.searchParams.get('ms')) || 0; return Response.json({ ok: true, delay: state.delay }); }

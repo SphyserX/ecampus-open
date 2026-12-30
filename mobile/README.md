@@ -26,6 +26,7 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 - **Cours** : contenu de tes matières, fichiers à garder hors ligne.
 - **Agenda** : tes échéances et ton emploi du temps, à partir d'un lien iCal (Celcat, ADE, Hyperplanning).
 - **Notes** : ton bulletin ScoDoc, avec une alerte à chaque nouvelle note. *IUT de Vélizy seulement pour l'instant.*
+- **Retour des profs** : note, commentaire et fichiers annotés sur chaque devoir, avec une alerte quand il est noté (appli fermée : seulement pour un devoir sans échéance ou pas encore échu, sinon à l'ouverture).
 - **Rappels** réglables, de 7 jours à 1 heure avant une échéance ou un DS.
 - **Annonces** des profs, et **notes perso** sur chaque devoir.
 

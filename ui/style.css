@@ -209,6 +209,9 @@ a.btn { text-decoration: none; display: flex; align-items: center; justify-conte
 .panel .muted { font-size: 14px; color: var(--mu); }
 .panel.due .v::first-letter { text-transform: uppercase; }
 .panel.due .left { font-size: 19px; font-weight: 750; letter-spacing: -.015em; }
+.panel.result { margin: 0; } .panel.result .v { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.panel.result + .prose { margin-top: 12px; } .panel.result + .file, .prose.comment + .file { margin-top: 12px; }
+.item .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chipx { display: inline-flex; align-items: center; height: 28px; padding: 0 11px; border-radius: 8px; font-size: 13px; font-weight: 650; background: var(--raise); color: var(--tx); white-space: nowrap; }
 .chipx.late { background: var(--latebg); color: var(--late); } .chipx.soon { background: var(--soonbg); color: var(--soon); } .chipx.ok { background: var(--okbg); color: var(--ok); }
 .chipx.exam { background: var(--exambg); color: var(--exam); }

@@ -6,6 +6,7 @@ import { getMeta, setMeta } from './db.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabels } from './names.mjs';
 import { upcomingExams } from './ical.mjs';
+import { bulletinNotices } from './scodoc.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -25,7 +26,7 @@ export function parseReminders(spec) {
 }
 
 // Réglages de rappels, modifiables dans l'appli (meta « notif_prefs », lue aussi par le natif Android). Sans réglage enregistré :
-// REMINDERS (serveur) ou 3d,1d,3h pour les devoirs, 2d pour les épreuves, nouveaux devoirs, annonces et messages activés.
+// REMINDERS (serveur) ou 3d,1d,3h pour les devoirs, 2d pour les épreuves, nouveaux devoirs, notes, annonces et messages activés.
 export const PRESETS = { assign: ['7d', '3d', '2d', '1d', '12h', '6h', '3h', '1h'], exam: ['7d', '3d', '2d', '1d', '12h', '3h', '1h'] };
 const MAX_LEAD = 60 * 86400;
 const DEFAULT = '3d,1d,3h';
@@ -38,7 +39,7 @@ export async function getPrefs() {
   return {
     assign: chosen(saved.assign, fromEnv.length ? fromEnv : parseReminders(DEFAULT)),
     exam: chosen(saved.exam, parseReminders('2d')),
-    news: saved.news !== false, ann: saved.ann !== false, msg: saved.msg !== false,
+    news: saved.news !== false, grades: saved.grades !== false, ann: saved.ann !== false, msg: saved.msg !== false,
   };
 }
 export async function setPrefs(p) {
@@ -51,7 +52,7 @@ export async function setPrefs(p) {
     return [...new Set(parsed.map((t) => t.token))];
   };
   const flag = (key) => (typeof p[key] === 'boolean' ? p[key] : cur[key]);
-  const next = { assign: norm(p.assign, 'assign'), exam: norm(p.exam, 'exam'), news: flag('news'), ann: flag('ann'), msg: flag('msg') };
+  const next = { assign: norm(p.assign, 'assign'), exam: norm(p.exam, 'exam'), news: flag('news'), grades: flag('grades'), ann: flag('ann'), msg: flag('msg') };
   await setMeta('notif_prefs', JSON.stringify(next));
   return next;
 }
@@ -86,7 +87,10 @@ export async function upcoming(now = nowSec()) {
   return out;
 }
 
-// Annonces et devoirs apparus depuis la dernière fois : { key, title, body, route }. Chacun est réservé (table notif_log) juste avant
+// Une alerte « Devoir noté » par note : une nouvelle tentative notée en est une autre (clé aussi écrite par SyncWorker.kt).
+export const gradeKey = (assignId, feedback) => `grade:${assignId}:${feedback.attempt}`;
+
+// Annonces, devoirs et notes apparus depuis la dernière fois : { key, title, body, route }. Chacun est réservé (table notif_log) juste avant
 // d'être rendu, donc jamais signalé deux fois, même si une autre synchro (Android, appli fermée) tourne en même temps. La première
 // fois, tout ce qui existe déjà est noté comme connu, sans alerte.
 export async function* freshNotices(now = nowSec()) {
@@ -106,4 +110,13 @@ export async function* freshNotices(now = nowSec()) {
     if (await claim(`ann:${a.id}`) && baselineAnn && prefs.ann) yield { key: `ann:${a.id}`, title: `Annonce : ${a.subject}`, body: label(a.course_id, a.fullname), route: '#/news' };
   }
   if (!baselineAnn) await setMeta('notif_baseline_ann', now);
+  // Le texte ne donne jamais la note : il se lirait sur un écran verrouillé.
+  for (const a of await rt.db.all(`SELECT a.id, a.name, a.course_id, c.fullname, s.feedback_json FROM assignments a JOIN courses c ON c.id = a.course_id
+    JOIN submissions s ON s.assign_id = a.id WHERE a.mine = 1 AND s.feedback_json IS NOT NULL`)) {
+    const f = JSON.parse(a.feedback_json);
+    if (!f?.grade) continue;
+    const key = gradeKey(a.id, f);
+    if (await claim(key) && baseline && prefs.grades) yield { key, title: 'Devoir noté', body: `${a.name} · ${label(a.course_id, a.fullname)}`, route: `#/a/${a.id}` };
+  }
+  if (rt.options.bulletinAlerts) yield* bulletinNotices(claim, prefs.grades);
 }

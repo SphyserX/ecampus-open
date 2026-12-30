@@ -7,6 +7,7 @@ import { call, sleep } from './moodle.mjs';
 import { groupTokens, isMine } from './groups.mjs';
 import { syncTimetable } from './ical.mjs';
 import { syncScodoc } from './scodoc.mjs';
+import { gradeKey } from './reminders.mjs';
 
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
@@ -38,7 +39,7 @@ const READ = "SELECT value FROM meta WHERE key = 'sync_state'";
 const loadState = async () => parseState(await getMeta('sync_state'));
 const newState = (reason, queue) => ({
   t0: nowSec(), reason, queue, userid: null, courses: [], groups: {}, events: [], calErrors: 0,
-  stats: { courses: 0, assignments: 0, mine: 0, statuses: 0, contents: 0, events: 0, grades: 0, announcements: 0, notifications: 0, timetable: 0, errors: 0 },
+  stats: { courses: 0, assignments: 0, mine: 0, statuses: 0, contents: 0, events: 0, announcements: 0, notifications: 0, timetable: 0, errors: 0 },
 });
 
 // Enregistre l'état après une tâche ; rend false si la synchro a été close entre-temps (rien n'est alors ressuscité).
@@ -88,7 +89,7 @@ const TASKS = {
     st.queue.push(
       ...courses.map((c) => `groups:${c.id}`), 'assignments',
       ...courses.map((c) => `contents:${c.id}`), 'calendar:0', 'calendar:1', 'calendar:2', 'calendar_commit',
-      ...(rt.options.moodleGrades ? courses.map((c) => `grades:${c.id}`) : []), 'forums', 'notifs', 'ical', 'scodoc', 'finish',
+      'forums', 'notifs', 'ical', 'scodoc', 'finish',
     );
   },
 
@@ -196,18 +197,8 @@ const TASKS = {
     st.events = [];
   },
 
-  // Notes de Moodle (option) : éléments notés du cours, avec le commentaire du professeur.
-  async grades(st, id) {
-    const g = await call('gradereport_user_get_grade_items', { courseid: Number(id), userid: st.userid });
-    const all = g.usergrades?.[0]?.gradeitems ?? [];
-    const row = (i) => ({
-      name: decode(i.itemname) || 'Total du cours', grade: i.gradeformatted, max: i.grademax, pct: i.percentageformatted,
-      weight: i.weightformatted, feedback: text(i.feedback), graded: i.gradedategraded || null, hidden: !!i.gradeishidden,
-    });
-    await rt.db.run('INSERT INTO grades(course_id,json,synced_at) VALUES(?,?,?) ON CONFLICT(course_id) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at',
-      Number(id), JSON.stringify({ items: all.filter((i) => i.itemtype !== 'course').map(row), total: all.filter((i) => i.itemtype === 'course').map(row)[0] ?? null }), st.t0);
-    st.stats.grades = (st.stats.grades ?? 0) + 1;
-  },
+  // Tâche d'une file enregistrée par la version 1.7.0 ou avant : plus rien à faire.
+  async grades() {},
 
   // Annonces : forums « news » qui ont des discussions.
   async forums(st) {
@@ -331,6 +322,24 @@ export function runSync(reason) {
 export const submissionOf = (st) => st.lastattempt?.teamsubmission ?? st.lastattempt?.submission;
 export const pluginOf = (sub, type) => sub?.plugins?.find((p) => p.type === type);
 
+// Retour du professeur (bloc « feedback ») : note telle qu'eCampus l'affiche, date, commentaire (HTML brut) et fichiers
+// rendus annotés. null quand il n'y a rien à montrer. SyncWorker.kt écrit la même forme.
+export function feedbackOf(st) {
+  const f = st.feedback;
+  if (!f) return null;
+  const plug = (t) => pluginOf(f, t);
+  const shown = text(f.gradefordisplay);
+  const grade = shown && shown !== '-' ? shown : null;
+  const raw = plug('comments')?.editorfields?.find((e) => e.name === 'comments')?.text ?? '';
+  const comment = text(raw) || /<img/i.test(raw) ? raw : null;
+  // editpdf range aussi ses images de pages dans ses autres zones : seul le PDF annoté (« download ») est à montrer.
+  const files = [['file', 'feedback_files'], ['editpdf', 'download']]
+    .flatMap(([t, area]) => plug(t)?.fileareas?.find((a) => a.area === area)?.files ?? [])
+    .map((x) => ({ name: x.filename, size: x.filesize, url: x.fileurl, time: x.timemodified }));
+  if (!grade && !comment && !files.length) return null;
+  return { grade, date: f.gradeddate || f.grade?.timemodified || null, attempt: f.grade?.attemptnumber ?? 0, comment, files };
+}
+
 // Relit un seul devoir (utilisé aussi avant et après un dépôt).
 export async function syncSubmission(assignId, now = nowSec()) {
   const st = await call('mod_assign_get_submission_status', { assignid: assignId });
@@ -338,10 +347,15 @@ export async function syncSubmission(assignId, now = nowSec()) {
   const plug = (t) => pluginOf(sub, t);
   const files = (plug('file')?.fileareas?.[0]?.files || []).map((f) => ({ name: f.filename, size: f.filesize, url: f.fileurl, time: f.timemodified }));
   const txt = plug('onlinetext')?.editorfields?.[0]?.text ?? null;
-  await rt.db.run(`INSERT INTO submissions(assign_id,status,can_edit,modified,files_json,onlinetext,synced_at) VALUES(?,?,?,?,?,?,?)
+  const feedback = feedbackOf(st);
+  // Première lecture du retour (ligne neuve, ou base d'avant cette colonne) : la note déjà là est notée comme connue, sans alerte.
+  if (feedback?.grade && (await rt.db.get('SELECT feedback_json FROM submissions WHERE assign_id = ?', assignId))?.feedback_json == null) {
+    await rt.db.run('INSERT OR IGNORE INTO notif_log(key, sent_at) VALUES(?,?)', gradeKey(assignId, feedback), now);
+  }
+  await rt.db.run(`INSERT INTO submissions(assign_id,status,can_edit,modified,files_json,onlinetext,synced_at,feedback_json) VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT(assign_id) DO UPDATE SET status=excluded.status, can_edit=excluded.can_edit, modified=excluded.modified,
-      files_json=excluded.files_json, onlinetext=excluded.onlinetext, synced_at=excluded.synced_at`,
-  assignId, sub?.status ?? 'new', st.lastattempt?.canedit ? 1 : 0, sub?.timemodified ?? null, JSON.stringify(files), txt, now);
+      files_json=excluded.files_json, onlinetext=excluded.onlinetext, synced_at=excluded.synced_at, feedback_json=excluded.feedback_json`,
+  assignId, sub?.status ?? 'new', st.lastattempt?.canedit ? 1 : 0, sub?.timemodified ?? null, JSON.stringify(files), txt, now, JSON.stringify(feedback));
 }
 
 export const lastSync = async () => ({ finished: Number(await getMeta('sync_finished')) || null, error: (await getMeta('sync_error')) || null });

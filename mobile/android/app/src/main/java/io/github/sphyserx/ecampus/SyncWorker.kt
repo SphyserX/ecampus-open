@@ -2,6 +2,7 @@ package io.github.sphyserx.ecampus
 
 import android.content.ContentValues
 import android.content.Context
+import android.text.Html
 import android.util.Log
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
@@ -25,9 +26,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Synchro en arrière-plan, appli fermée (le JS ne tourne pas) : devoirs de mes cours et état de mes dépôts, écrits dans
- * la même base que l'appli, et bulletin ScoDoc si les identifiants sont gardés (Grades). Signale les nouveaux devoirs, les
- * nouvelles notes et l'expiration de la session. Le reste (contenus des cours,
- * agenda, annonces, rappels des nouveaux devoirs) est relu à la prochaine ouverture de l'appli.
+ * la même base que l'appli, et bulletin ScoDoc si les identifiants sont gardés (Grades). Signale les nouveaux devoirs,
+ * les devoirs notés (parmi ceux dont l'état est relu ici), les nouvelles notes du bulletin et l'expiration de la
+ * session. Le reste (contenus des cours, agenda, annonces, rappels des nouveaux devoirs) est relu à la prochaine
+ * ouverture de l'appli.
  * Ne tourne pas pendant que l'appli est ouverte : c'est alors le JS qui synchronise.
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -76,7 +78,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val res = ws.call("mod_assign_get_assignments", ids)
         val (toStatus, fresh) = SyncStore.saveAssignments(c, res, courses, now)
         // État de mes dépôts à venir : un devoir rendu (sur le site par exemple) ne sonnera plus.
-        for (id in toStatus.take(MAX_STATUSES)) {
+        val graded = toStatus.take(MAX_STATUSES).mapNotNull { id ->
             val status = ws.call("mod_assign_get_submission_status", mapOf("assignid" to id.toString()))
             SyncStore.saveSubmission(c, id, status, now)
         }
@@ -86,6 +88,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             Db.setMeta(db, "token_alert", "0")
         }
         notifyNew(c, fresh)
+        notifyGraded(c, graded)
+    }
+
+    /** Le texte ne donne pas la note : il se lirait sur l'écran verrouillé. */
+    private fun notifyGraded(c: Context, graded: List<Graded>) {
+        for ((id, name) in graded) Reminders.show(c, "grade:$id".hashCode(), "Devoir noté", name, "#/a/$id")
     }
 
     private fun sessionExpired(c: Context) {
@@ -153,6 +161,58 @@ private class SyncFailed(why: String) : Exception(why)
 private data class Course(val id: Long, val groups: Set<String>)
 
 private data class NewAssignment(val id: Long, val name: String, val due: Long)
+
+private data class Graded(val id: Long, val name: String)
+
+/** Retour du professeur d'un devoir, sous la forme qu'écrit le JS (feedbackOf, core/sync.mjs). */
+private object Feedback {
+    private val SHOWN_FILES = listOf("file" to "feedback_files", "editpdf" to "download")
+
+    private fun text(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
+        .replace('\u00A0', ' ').replace("\uFFFC", "").replace(Regex("\\s+"), " ").trim()
+
+    private fun JSONObject.find(array: String, key: String, value: String): JSONObject? {
+        val list = optJSONArray(array) ?: return null
+        return (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull { it.optString(key) == value }
+    }
+
+    /** null quand il n'y a rien à montrer. */
+    fun of(status: JSONObject): JSONObject? {
+        val f = status.optJSONObject("feedback") ?: return null
+        val shown = if (f.isNull("gradefordisplay")) "" else text(f.optString("gradefordisplay"))
+        val grade = shown.takeIf { it.isNotEmpty() && it != "-" }
+        val comment = comment(f)
+        val files = files(f)
+        val empty = grade == null && comment == null && files.length() == 0
+        val graded = f.optJSONObject("grade")
+        val date = f.optLong("gradeddate").takeIf { it > 0 } ?: graded?.optLong("timemodified")?.takeIf { it > 0 }
+        return JSONObject()
+            .put("grade", grade ?: JSONObject.NULL)
+            .put("date", date ?: JSONObject.NULL)
+            .put("attempt", graded?.optInt("attemptnumber") ?: 0)
+            .put("comment", comment ?: JSONObject.NULL)
+            .put("files", files)
+            .takeUnless { empty }
+    }
+
+    private fun comment(f: JSONObject): String? {
+        val raw = f.find("plugins", "type", "comments")?.find("editorfields", "name", "comments")?.optString("text")
+        return raw?.takeIf { text(it).isNotEmpty() || it.contains("<img", ignoreCase = true) }
+    }
+
+    private fun files(f: JSONObject): JSONArray {
+        val out = JSONArray()
+        for ((type, area) in SHOWN_FILES) {
+            val list = f.find("plugins", "type", type)?.find("fileareas", "area", area)?.optJSONArray("files")
+            for (i in 0 until (list?.length() ?: 0)) out.put(fileRow(list!!.getJSONObject(i)))
+        }
+        return out
+    }
+}
+
+/** Fichier d'eCampus sous la forme que le JS enregistre. */
+private fun fileRow(f: JSONObject): JSONObject = JSONObject().put("name", f.optString("filename"))
+    .put("size", f.optLong("filesize")).put("url", f.optString("fileurl")).put("time", f.optLong("timemodified"))
 
 /** Appels web service vers le site lié au jeton (POST, jeton dans le corps), 20 s au plus chacun. */
 private class MoodleWs(private val site: String, private val token: String) {
@@ -247,7 +307,7 @@ private object SyncStore {
                         upsertAssignment(db, a, co.getLong("id"), mine, now)
                         val due = a.optLong("duedate", 0)
                         if (mine && (due == 0L || due > now - ONE_DAY_S)) toStatus += id
-                        val firstSeen = mine && logNew(db, id, now)
+                        val firstSeen = mine && claim(db, "new:$id", now)
                         if (firstSeen && alert) fresh += NewAssignment(id, a.getString("name"), due)
                     }
                 }
@@ -256,15 +316,16 @@ private object SyncStore {
         return toStatus to fresh
     }
 
-    /** Note le devoir comme déjà vu ; vrai s'il ne l'était pas (journal partagé avec le JS : une seule alerte). */
-    private fun logNew(db: SQLiteDatabase, id: Long, now: Long): Boolean =
+    /** Réserve une alerte ; vrai si elle ne l'était pas (journal partagé avec le JS : une seule alerte). */
+    private fun claim(db: SQLiteDatabase, key: String, now: Long): Boolean =
         db.compileStatement("INSERT OR IGNORE INTO notif_log(key, sent_at) VALUES(?, ?)").use {
-            it.bindString(1, "new:$id")
+            it.bindString(1, key)
             it.bindLong(2, now)
             it.executeUpdateDelete() > 0
         }
 
-    fun saveSubmission(c: Context, id: Long, st: JSONObject, now: Long) {
+    /** Enregistre l'état du dépôt ; rend le devoir s'il faut le signaler comme noté. */
+    fun saveSubmission(c: Context, id: Long, st: JSONObject, now: Long): Graded? {
         // Devoir rendu en équipe : la remise du groupe (teamsubmission), comme submissionOf côté JS.
         val last = st.optJSONObject("lastattempt")
         val sub = last?.optJSONObject("teamsubmission") ?: last?.optJSONObject("submission")
@@ -277,7 +338,41 @@ private object SyncStore {
             put("files_json", submissionFiles(sub).toString())
             put("synced_at", now)
         }
-        Db.use(c) { db -> Db.upsert(db, "submissions", "assign_id", row) }
+        return Db.use(c) { db ->
+            // Colonne posée à l'ouverture de l'appli : absente après une mise à jour pas encore ouverte.
+            val graded = if (hasFeedback(db)) putFeedback(db, id, st, row, now) else null
+            Db.upsert(db, "submissions", "assign_id", row)
+            graded
+        }
+    }
+
+    private fun hasFeedback(db: SQLiteDatabase): Boolean =
+        db.rawQuery("PRAGMA table_info(submissions)", null).use { cur ->
+            generateSequence { if (cur.moveToNext()) cur.getString(1) else null }.any { it == "feedback_json" }
+        }
+
+    private fun putFeedback(db: SQLiteDatabase, id: Long, st: JSONObject, row: ContentValues, now: Long): Graded? {
+        val feedback = Feedback.of(st)
+        row.put("feedback_json", feedback?.toString() ?: "null")
+        val graded = feedback?.takeUnless { it.isNull("grade") } ?: return null
+        return newGrade(db, id, graded.getInt("attempt"), now)
+    }
+
+    /**
+     * Même règle que core/sync.mjs : la note déjà là à la première lecture du retour est notée comme connue. À appeler
+     * avant d'écrire la ligne.
+     */
+    private fun newGrade(db: SQLiteDatabase, id: Long, attempt: Int, now: Long): Graded? {
+        val readBefore = db.rawQuery(
+            "SELECT 1 FROM submissions WHERE assign_id = ? AND feedback_json IS NOT NULL",
+            arrayOf(id.toString()),
+        ).use { it.moveToFirst() }
+        val unknown = claim(db, "grade:$id:$attempt", now)
+        // Pas d'alerte avant la première synchro complète de l'appli, ni réglage coupé.
+        val wanted = Db.meta(db, "notif_baseline") != null && Db.gradeAlerts(db)
+        if (!unknown || !readBefore || !wanted) return null
+        return db.rawQuery("SELECT name FROM assignments WHERE id = ? AND mine = 1", arrayOf(id.toString()))
+            .use { if (it.moveToFirst()) Graded(id, it.getString(0)) else null }
     }
 
     /** Fichiers déposés, sous la forme que le JS enregistre (syncSubmission). */
@@ -288,13 +383,7 @@ private object SyncStore {
             val p = plugins.getJSONObject(k)
             if (p.optString("type") != "file") continue
             val files = p.optJSONArray("fileareas")?.optJSONObject(0)?.optJSONArray("files") ?: JSONArray()
-            for (m in 0 until files.length()) {
-                val f = files.getJSONObject(m)
-                out.put(
-                    JSONObject().put("name", f.optString("filename")).put("size", f.optLong("filesize"))
-                        .put("url", f.optString("fileurl")).put("time", f.optLong("timemodified")),
-                )
-            }
+            for (m in 0 until files.length()) out.put(fileRow(files.getJSONObject(m)))
         }
         return out
     }

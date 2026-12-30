@@ -35,6 +35,8 @@ export const MIGRATIONS = [
   { version: 4, up: ['DROP TABLE IF EXISTS push_subs', 'DROP TABLE IF EXISTS scodoc', 'DROP TABLE IF EXISTS grades'] },
   // 5 : bulletin ScoDoc, notes seules (core/scodoc.mjs), écrit aussi par le natif appli fermée (Grades.kt).
   { version: 5, up: ['CREATE TABLE IF NOT EXISTS scodoc (semestre TEXT PRIMARY KEY, json TEXT NOT NULL, synced_at INTEGER NOT NULL)'] },
+  // 6 : retour du professeur sur la remise (core/sync.mjs, écrit aussi par SyncWorker.kt). NULL : pas encore lu.
+  { version: 6, up: ['ALTER TABLE submissions ADD COLUMN feedback_json TEXT'] },
 ];
 
 export const ensureSchema = (db, migrations = MIGRATIONS) => apply(db, { family: 'mobile', migrations });

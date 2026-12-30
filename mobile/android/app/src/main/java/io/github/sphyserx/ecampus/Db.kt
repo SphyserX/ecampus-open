@@ -3,6 +3,7 @@ package io.github.sphyserx.ecampus
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONObject
 
 /**
  * Accès natif à la base de l'appli (la même que celle du JS, fichier du plugin SQLite). Utilisé quand le JS ne tourne
@@ -46,6 +47,10 @@ object Db {
         val updated = db.update(table, row, "$key = ?", arrayOf(row.getAsString(key)))
         if (updated == 0) db.insertOrThrow(table, null, ContentValues(row).apply { putAll(onInsert) })
     }
+
+    /** Réglage « Nouvelles notes » (meta notif_prefs, core/reminders.mjs) : activé tant qu'il n'est pas coupé. */
+    fun gradeAlerts(db: SQLiteDatabase): Boolean =
+        runCatching { JSONObject(meta(db, "notif_prefs") ?: "{}") }.getOrNull()?.optBoolean("grades", true) ?: true
 
     /** Le devoir est-il rendu, d'après la dernière lecture d'eCampus (synchro de l'appli ou en arrière-plan) ? */
     fun isSubmitted(context: Context, assignId: Long): Boolean =

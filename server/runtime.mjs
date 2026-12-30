@@ -34,7 +34,7 @@ export function initRuntime(opts) {
     // Adresse du client (verrou de connexion par adresse) : (contexte Hono) -> chaîne ou null.
     clientIp: null,
     net: serverNet,
-    options: { ...base.options, moodleGrades: true, allowHttp: (u) => rt.env.ALLOW_LOCAL_HTTP === '1' && u.protocol === 'http:' && LOCAL.includes(u.hostname) },
+    options: { ...base.options, bulletinAlerts: true, allowHttp: (u) => rt.env.ALLOW_LOCAL_HTTP === '1' && u.protocol === 'http:' && LOCAL.includes(u.hostname) },
     // Sans token, la synchro démarre quand même si le renouvellement automatique peut en obtenir un.
     auth: { canStart: async () => !!getToken() || renewEnabled(), canRenew: async () => renewEnabled(), renew: renewToken },
     hooks: {

@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Bulletin ScoDoc relu appli fermée (SyncWorker) : même table `scodoc` et mêmes clés meta que le JS (core/scodoc.mjs).
- * Signale chaque note apparue depuis la lecture précédente ; la toute première lecture ne signale rien.
+ * Signale chaque note apparue depuis la lecture précédente, sauf réglage coupé ; la toute première ne signale rien.
  */
 object Grades {
     /** Codes d'échec gardés dans meta scodoc_error (le JS les traduit). Réseau et délai : simplement retentés plus tard. */
@@ -24,7 +24,9 @@ object Grades {
             return
         }
         val fresh = mutableListOf<String>()
+        var alerts = true
         Db.use(c) { db ->
+            alerts = Db.gradeAlerts(db)
             val before = graded(db)
             db.transaction {
                 for (i in 0 until list.length()) {
@@ -44,7 +46,7 @@ object Grades {
                 for ((key, label) in after) if (key !in before) fresh.add(label)
             }
         }
-        notify(c, fresh)
+        if (alerts) notify(c, fresh)
     }
 
     private fun notify(c: Context, fresh: List<String>) {

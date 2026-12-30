@@ -16,8 +16,8 @@ export function ports() {
     options: {
       // Pause entre deux tâches de la synchro, délai maximal d'un appel à eCampus.
       pauseMs: 300, callTimeoutMs: 30000,
-      // Relève aussi les notes de Moodle, cours par cours (table grades).
-      moodleGrades: false,
+      // Alertes « Nouvelle note » du bulletin (sur Android, le natif les donne : Grades.kt).
+      bulletinAlerts: false,
       // Devoirs et annonces déjà connus notés en une fois (notif_baseline), et non chacun de leur côté.
       oneBaseline: false,
       // Relectures demandées après un réglage (emploi du temps, bulletin) : par la file de la synchro, en tranches.

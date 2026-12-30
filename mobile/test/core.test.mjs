@@ -16,6 +16,7 @@ import { extractToken, checkSignature } from '../../core/token.mjs';
 import { md5 } from '../../core/md5.mjs';
 import { planReminders, refreshReminders, notifId } from '../local/reminders.mjs';
 import { cleanHtml } from '../../core/html.mjs';
+import { knownFiles } from '../local/offline.mjs';
 import { parseIcs, matchCourse, examKind, syncTimetable } from '../../core/ical.mjs';
 import { markdown } from '../../ui/markdown.js';
 import { typeAllowed } from '../../core/moodlefile.mjs';
@@ -387,6 +388,37 @@ test('étape 4 : nouveau devoir signalé une seule fois', async () => {
   assert.equal(r1.shown.filter((n) => n.title === 'Nouveau devoir').length, 1);
   const r2 = await refreshReminders();
   assert.equal(r2.shown.length, 0);
+});
+
+test('note d\'un devoir : fiche, fichiers connus hors ligne, une alerte « Devoir noté » sans la note, bulletin laissé au natif', async () => {
+  await send('/api/token/login', { keep: true });
+  await runSync('test');
+  await refreshReminders();
+  mock.state.feedback.set(1010, { grade: '14,00 / 20,00', comment: '<p>Bien</p>', files: true });
+  mock.state.extraGrade = true;
+  await rt.db.run('UPDATE submissions SET synced_at = 0');
+  await runSync('test');
+  const d = await get('/api/assignments/1010');
+  assert.equal(d.feedback.grade, '14,00 / 20,00');
+  assert.deepEqual(d.feedback.files.map((f) => [f.name, f.offline]), [['corrige.pdf', null], ['annote.pdf', null]]);
+  const fb = JSON.parse((await rt.db.get('SELECT feedback_json FROM submissions WHERE assign_id = 1010')).feedback_json);
+  assert.deepEqual((await knownFiles()).get(fb.files[0].url).assign_id, 1010);
+  // Les nouveautés montrées par la synchro elle-même sont relues dans le journal : une réservation par note.
+  assert.equal((await rt.db.all("SELECT key FROM notif_log WHERE key = 'grade:1010:0'")).length, 1);
+  assert.equal((await rt.db.all("SELECT key FROM notif_log WHERE key LIKE 'note:%'")).length, 0);
+});
+
+test('note d\'un devoir : l\'alerte du téléphone', async () => {
+  await connect(); await runSync('test'); await refreshReminders();
+  const shown = [];
+  rt.notify = { cancel: async () => {}, schedule: async () => {}, show: async (items) => shown.push(...items) };
+  mock.state.feedback.set(1010, { grade: '14,00 / 20,00' });
+  await rt.db.run('UPDATE submissions SET synced_at = 0');
+  await runSync('test');
+  await refreshReminders();
+  rt.notify = null;
+  assert.deepEqual(shown.map((n) => [n.title, n.route]), [['Devoir noté', '#/a/1010']]);
+  assert.match(shown[0].body, /^Devoir 1\.0 · /);
 });
 
 // Fichier « choisi » par l'utilisateur : copié dans le dossier de l'appli, comme le ferait le sélecteur natif.
@@ -836,7 +868,7 @@ test('migration 5 : table du bulletin recréée, données gardées', async () =>
   await ensureSchema(db);
   const tables = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name);
   assert.ok(tables.includes('scodoc'));
-  assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, '5');
+  assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, String(MIGRATIONS.at(-1).version));
   assert.equal((await db.get('SELECT alias FROM course_alias WHERE course_id = 7')).alias, 'Réseaux');
 });
 

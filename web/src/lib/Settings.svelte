@@ -20,7 +20,7 @@
     const prev = prefs;
     prefs = { ...prefs, ...patch };
     try {
-      const r = await fetch('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, ann: prefs.ann, msg: prefs.msg }) });
+      const r = await fetch('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, grades: prefs.grades, ann: prefs.ann, msg: prefs.msg }) });
       if (!r.ok) throw new Error(String(r.status));
       prefs = await r.json();
     } catch { prefs = prev; }
@@ -96,6 +96,10 @@
       <div class="setrow">
         <span class="lb">Nouveaux devoirs</span>
         <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs" onclick={() => save({ news: !prefs.news })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Nouvelles notes<span class="hint">Devoir noté ou bulletin</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.grades} aria-label="Nouvelles notes" onclick={() => save({ grades: !prefs.grades })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Annonces des professeurs</span>

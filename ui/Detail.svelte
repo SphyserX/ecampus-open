@@ -79,6 +79,19 @@
         {#if d.allowfrom}<span class="muted">Ouvert le {shortDate(d.allowfrom).split(',')[0]}</span>{/if}
       </section>
 
+      {#if d.feedback}
+        <h2 class="sec">Retour du professeur</h2>
+        {#if d.feedback.grade}
+          <div class="panel result">
+            <div><span class="v">{d.feedback.grade}</span><span class="l">{d.feedback.date ? `Noté le ${shortDate(d.feedback.date).split(',')[0]}` : 'Note'}</span></div>
+          </div>
+        {/if}
+        {#if d.feedback.comment}<div class="prose comment">{@html d.feedback.comment}</div>{/if}
+        {#each d.feedback.files as f}
+          <a class="file" href={f.url} target="_blank" rel="noopener"><FileIcon name={f.name} url={vignette(f)} /><span class="nm">{f.name}<small>{bytes(f.size)}{#if f.offline} · <span class="offl" class:mod={f.offline === 'modified'}>{offLabel(f)}</span>{/if}</small></span></a>
+        {/each}
+      {/if}
+
       {#if d.intro}
         <h2 class="sec">Consignes</h2>
         <div class="prose" class:clamp={longIntro && !more}>{@html d.intro}</div>

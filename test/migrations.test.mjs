@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { openDb } from '../node/db.mjs';
 import { SCHEMA, MIGRATIONS } from '../server/schema.mjs';
 import { ensureSchema, schemaVersion, SCHEMA_VERSION } from '../server/db.mjs';
+import { createSyncDb } from '../core/db.mjs';
+import { ensureSchema as ensureMobile } from '../mobile/local/schema.mjs';
 
 const cols = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 const version = (db) => db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value;
@@ -167,4 +169,16 @@ test('le refus suit la vraie découpe du Worker : ligne « -- », « ; » + reto
     assert.throws(() => ensureSchema(db, [{ version: 2, up: [bad] }]), /Worker/, JSON.stringify(bad));
     assert.equal(version(db), undefined);
   }
+});
+
+test('retour du professeur : la colonne arrive sur une base existante (web et mobile), les dépôts sont gardés', async () => {
+  const web = legacyDb();
+  web.prepare("INSERT INTO courses(id, fullname) VALUES (1, 'C')").run();
+  web.prepare("INSERT INTO assignments(id, course_id, name, first_seen, synced_at) VALUES (1, 1, 'D', 0, 0)").run();
+  web.prepare("INSERT INTO submissions(assign_id, status, synced_at) VALUES (1, 'submitted', 0)").run();
+  ensureSchema(web);
+  assert.deepEqual({ ...web.prepare('SELECT status, feedback_json FROM submissions').get() }, { status: 'submitted', feedback_json: null });
+  const mobile = openDb(':memory:');
+  await ensureMobile(createSyncDb(mobile));
+  assert.ok(cols(mobile, 'submissions').includes('feedback_json'));
 });
