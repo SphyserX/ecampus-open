@@ -71,6 +71,8 @@ export function normalizeReleve(r, extra = null) {
         id: e.id, description: e.description || 'Évaluation', date: e.date ?? e.date_debut ?? null,
         coef: num(e.coef), note: num(e.note), moy: num(e.note?.moy), min: num(e.note?.min), max: num(e.note?.max), poids: poids(e.poids),
         mark: markOf(e), // « ABS », « EXC »… tels quels
+        // Pour le simulateur : 0 normale, 1 rattrapage, 2 session 2, 3 bonus ; ABS compte zéro.
+        type: num(e.evaluation_type) ?? 0, zero: markOf(e)?.toUpperCase() === 'ABS',
       };
       return extra ? { ...row, ...extra(code, e) } : row;
     });
@@ -87,6 +89,9 @@ export function normalizeReleve(r, extra = null) {
   const ues = Object.entries(r.ues ?? {}).map(([code, u]) => ({
     code, titre: u.titre ?? code, moyenne: num(u.moyenne), stats: stats(u.moyenne), ects: num(u.ECTS?.acquis ?? u.ects), color: u.color ?? null,
     rang: u.moyenne?.rang ? { value: u.moyenne.rang, total: u.moyenne.total ?? null } : null,
+    // Pour le simulateur : coefficient et moyenne de chaque ressource ou SAÉ dans cette compétence, bonus, malus, poids ECTS.
+    coefs: Object.fromEntries(Object.entries({ ...u.ressources, ...u.saes }).map(([raw, m]) => [raw, { coef: num(m.coef), moyenne: num(m.moyenne) }])),
+    bonus: num(u.bonus) ?? 0, malus: num(u.malus) ?? 0, poidsEcts: num(u.ECTS?.total), sport: u.type === 1,
   }));
   return {
     publie: r.publie !== false,

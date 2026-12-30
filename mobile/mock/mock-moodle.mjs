@@ -312,9 +312,12 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       }
       return Response.json({ ...fakeAbsences(state.absFormat, state.extraAbsence), 'relevé': { etudiant: { nom: 'FICTIF-NOM', code_ine: 'INE-FICTIF', date_naissance: '01/01/2000', dept_acronym: 'RT' }, publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' }, rang: { value: '7', total: '28' }, etudiant_ine: 'INE-FICTIF', absences: { injustifie: 1, total: 3, metrique: '1/2 Jour.' } },
         ues: {
-          'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90', rang: '4', total: '28' }, ECTS: { acquis: 5 } },
-          'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '11.40', moy: '12.30', rang: '15', total: '28' }, ECTS: { acquis: 5 } },
-          'UE 1.3': { titre: 'Programmer (fictif)', moyenne: { value: '9.60', moy: '10.80', rang: '19', total: '28' }, ECTS: { acquis: 0 } },
+          'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90', rang: '4', total: '28' }, bonus: '00.60', malus: '00.00', ECTS: { acquis: 5, total: 17 },
+            ressources: { R101: { coef: 4, moyenne: '14.00' } }, saes: { SAE11: { coef: 1, moyenne: '11.50' } } },
+          'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '11.40', moy: '12.30', rang: '15', total: '28' }, bonus: '00.15', malus: '00.00', ECTS: { acquis: 5, total: 3 },
+            ressources: { R101: { coef: 4, moyenne: '14.00' }, R102: { coef: 1, moyenne: '00.00' } }, saes: { SAE11: { coef: 1, moyenne: '11.50' } } },
+          'UE 1.3': { titre: 'Programmer (fictif)', moyenne: { value: '9.60', moy: '10.80', rang: '19', total: '28' }, bonus: '00.00', malus: '00.00', ECTS: { acquis: 0, total: 1 },
+            ressources: {}, saes: { SAE11: { coef: 1, moyenne: '11.50' } } },
         },
         ressources: {
           R101: { id: 501, titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5, 'UE 1.3': 0 } },

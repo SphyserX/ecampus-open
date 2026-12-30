@@ -62,30 +62,33 @@
       </button>
     {/each}
     <div class="spacer"></div>
-    <button class="syncline" onclick={startSync} aria-label="Actualiser"><i class:run={syncShown()} class:err={app.data?.sync.error}></i><span>{syncLabel}</span></button>
+    <button class="syncline" onclick={startSync}><i class:run={syncShown()} class:err={app.data?.sync.error}></i><span>{syncLabel}</span><span class="vh">. Actualiser</span></button>
     <button class="nav" onclick={() => (ui.settings = true)}><Icon name="gear" /><span>Réglages</span></button>
   </nav>
 
-  {#if !wide}
-    <Pager index={tabIndex} onchange={(i) => go(tabs[i].href, { replace: true })} bind:progress>
-      {#each tabs as n, i (n.key)}
-        <section class="pg" data-on={tabIndex === i} inert={tabIndex !== i}>
-          {#if n.key === 'todo'}<Todo />{:else if n.key === 'courses'}<Courses id={courseRoute} />{:else if n.key === 'calendar'}<Calendar />{:else if n.key === 'grades'}<Grades />{:else}<News />{/if}
-        </section>
-      {/each}
-    </Pager>
-    {#if routeId}{#key routeId}<Detail id={routeId} />{/key}{/if}
-  {:else if view === 'todo'}
-    <Todo />
-    {#if detailId}{#key detailId}<Detail id={detailId} />{/key}{:else}<article class="detail"></article>{/if}
-  {:else}
-    <div class="page-body">
-      {#if view === 'courses'}<Courses id={courseRoute} />
-      {:else if view === 'calendar'}<Calendar />
-      {:else if view === 'grades'}<Grades />
-      {:else}<News />{/if}
-    </div>
-  {/if}
+  <!-- display: contents : le repère ne change rien à la mise en page. -->
+  <main class="content">
+    {#if !wide}
+      <Pager index={tabIndex} onchange={(i) => go(tabs[i].href, { replace: true })} bind:progress>
+        {#each tabs as n, i (n.key)}
+          <section class="pg" data-on={tabIndex === i} inert={tabIndex !== i}>
+            {#if n.key === 'todo'}<Todo />{:else if n.key === 'courses'}<Courses id={courseRoute} />{:else if n.key === 'calendar'}<Calendar />{:else if n.key === 'grades'}<Grades />{:else}<News />{/if}
+          </section>
+        {/each}
+      </Pager>
+      {#if routeId}{#key routeId}<Detail id={routeId} />{/key}{/if}
+    {:else if view === 'todo'}
+      <Todo />
+      {#if detailId}{#key detailId}<Detail id={detailId} />{/key}{:else}<article class="detail"></article>{/if}
+    {:else}
+      <div class="page-body">
+        {#if view === 'courses'}<Courses id={courseRoute} />
+        {:else if view === 'calendar'}<Calendar />
+        {:else if view === 'grades'}<Grades />
+        {:else}<News />{/if}
+      </div>
+    {/if}
+  </main>
 </div>
 
 {#if !covered && !wide}<TabBar {tabs} {view} {late} {progress} />{/if}

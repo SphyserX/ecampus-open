@@ -16,18 +16,20 @@ const choice = () => ({ mode: theme.pref, palette: theme.palette, bg: background
 const listeners = [];
 export function onTheme(fn) { listeners.push(fn); fn(effective(), choice()); }
 
-export function applyTheme() {
-  const t = effective();
-  document.documentElement.dataset.theme = t;
+const tell = () => { for (const fn of listeners) fn(effective(), choice()); };
+function paint() {
+  document.documentElement.dataset.theme = effective();
   document.documentElement.dataset.palette = theme.palette;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', background());
-  for (const fn of listeners) fn(t, choice());
 }
-// Fondu d'un thème ou d'un mode à l'autre : pas de saut de luminosité.
+export function applyTheme() { paint(); tell(); }
+// Fondu d'un thème ou d'un mode à l'autre : pas de saut de luminosité. Le choix est gardé tout de suite : le fondu peut attendre une
+// image, et l'appli être fermée entre-temps.
 function change() {
+  tell();
   const { theme: mode, palette } = document.documentElement.dataset;
-  if (document.startViewTransition && (effective() !== mode || theme.palette !== palette)) document.startViewTransition(applyTheme);
-  else applyTheme();
+  if (document.startViewTransition && (effective() !== mode || theme.palette !== palette)) document.startViewTransition(paint);
+  else paint();
 }
 export function setTheme(pref) {
   theme.pref = modeId(pref);

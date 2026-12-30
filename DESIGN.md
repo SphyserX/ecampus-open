@@ -324,9 +324,11 @@ Ligne de 64px minimum : titre 600 sur 2 lignes maximum, sous-titre gris, échéa
 
 ### Inputs
 Champ de 52px, fond relevé, filet intérieur d'1px ; focus : filet d'action de 1,5px. Zone de note à rayon 16px, taille automatique. Les champs de connexion à eCampus, de mot de passe d'appli et de token suivent le même gabarit.
+- **Note simulée** (onglet Notes) : champ de 76 px à la place de la note, 44 px de haut, filet, chiffres tabulaires centrés ; la vraie note reste en repère. Valeur refusée : filet rouge et phrase sous le libellé.
 
 ### Banners
 Bandeau de 18px de rayon : ambre pour un avertissement, rouge pour une erreur, teinte d'action pour une information. Le bandeau de mise à jour et les messages du projet sont des bandeaux à teinte d'action avec un bouton de fermeture de 44px ; la mise à jour en un clic y devient un bouton principal.
+- **Simulation** : bandeau teinte d'action collé sous la barre, avec la moyenne générale simulée et « Quitter ». Tout chiffre qui n'est pas de ScoDoc porte la mention « simulation » et son écart signé, sans couleur propre.
 
 ### Navigation
 Barre d'onglets de 64px, cinq entrées, icône dans une pilule de 56 x 30, active dans la couleur d'action avec icône pleine, pastille rouge de retard. Sur grand écran : rail à gauche, entrée active en carte blanche avec texte d'action, état de la synchro et Réglages en bas. Ouvrir une fiche la fait arriver de la droite pendant que la liste recule de 25% et s'assombrit (0,42s) ; le retour refait le même chemin (0,34s). Changer d'onglet ou de thème est un fondu de 0,24s, l'ancienne image restant opaque dessous.

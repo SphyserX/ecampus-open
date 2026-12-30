@@ -27,6 +27,8 @@
   });
 
   const toDate = (k) => new Date(`${k}T12:00:00Z`);
+  const fDay = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+  const dayName = (k) => fDay.format(toDate(k));
   const key = (d) => d.toISOString().slice(0, 10);
   const addDays = (k, n) => key(new Date(toDate(k).getTime() + n * 86400000));
   const monday = (k) => addDays(k, -((toDate(k).getUTCDay() + 6) % 7));
@@ -76,7 +78,7 @@
   const inMonth = (k) => k.slice(0, 7) === ref.slice(0, 7);
 </script>
 
-<main class="screen page-inner" aria-label="Agenda">
+<section class="screen page-inner" aria-label="Agenda">
   <header class="appbar">
     <div class="grow"><h1>Agenda</h1></div>
     {#if offWeek || picked}<button class="btn sm" onclick={goToday}>Aujourd'hui</button>{/if}
@@ -89,11 +91,11 @@
     <button class="iconbtn" aria-label="Précédent" onclick={() => shift(-1)}><Icon name="back" /></button>
     <button class="iconbtn flip" aria-label="Suivant" onclick={() => shift(1)}><Icon name="back" /></button>
   </div>
-  <div class="strip" role="grid">
+  <div class="strip" role="group" aria-label={expanded ? `Jours de ${title}` : `Semaine du ${dayName(cells[0])}`}>
     {#each ['L', 'M', 'M', 'J', 'V', 'S', 'D'] as d}<span class="dow" aria-hidden="true">{d}</span>{/each}
     {#each cells as k (k)}
       {@const ev = byDay.get(k) ?? []}
-      <button class="day" class:today={k === today} class:picked={k === picked} class:has={ev.length} class:out={expanded && !inMonth(k)} onclick={() => (picked = picked === k ? null : k)} aria-label={`${Number(k.slice(8))}${ev.length ? `, ${ev.length} événement${ev.length > 1 ? 's' : ''}` : ''}`}>
+      <button class="day" class:today={k === today} class:picked={k === picked} class:has={ev.length} class:out={expanded && !inMonth(k)} onclick={() => (picked = picked === k ? null : k)} aria-pressed={k === picked} aria-current={k === today ? 'date' : undefined} aria-label={`${dayName(k)}${ev.length ? `, ${ev.length} événement${ev.length > 1 ? 's' : ''}` : ''}`}>
         {Number(k.slice(8))}
         <span class="dots">{#each ev.slice(0, 3) as e}<i class="dot" class:due={colorOf(e) === 'var(--ac)'} style="--c:{colorOf(e)}"></i>{/each}</span>
       </button>
@@ -137,4 +139,4 @@
   {/each}
   {#if hidden > 0}<p class="more"><button class="btn block" onclick={() => (horizon += 14)}>Afficher 14 jours de plus</button></p>{/if}
   {#if events && !upcoming.length && !overdue.length}<div class="empty"><Icon name="cal" /><b>{picked ? 'Rien ce jour-là' : 'Rien à venir'}</b></div>{/if}
-</main>
+</section>

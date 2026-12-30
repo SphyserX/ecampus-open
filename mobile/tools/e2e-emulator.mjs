@@ -431,10 +431,10 @@ const CASES = {
       }
       // Rien d'autre que les fichiers joints n'est lu de l'intention : ni route, ni autre action.
       await p.js('location.hash="#/"');
-      startActivity('ShareActivity', '-a', 'android.intent.action.VIEW', '-d', 'content://media/external/file/1', '--es', 'route', '#/a/1010');
+      startActivity('ShareActivity', '-a', 'android.intent.action.VIEW', '-d', 'content://media/external/file/1', '--es', 'route', "'#/a/1010'");
       await sleep(2000);
       check('activité de partage : autre action ignorée', !(await p.js(`!!${shareSheet}`)) && sharedCopies().length === 0 && await p.js('location.hash') === '#/', await p.js('location.hash'));
-      startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'bonjour', '--es', 'route', '#/a/1010');
+      startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'bonjour', '--es', 'route', "'#/a/1010'");
       await sleep(2500);
       check('partage sans fichier : dit, route ignorée', /aucun fichier/.test(await sheetText(p)) && !(await p.js('location.hash')).startsWith('#/a/'), await sheetText(p));
       await closeShare(p);

@@ -116,7 +116,7 @@
   });
 </script>
 
-<main class="screen list" aria-label="Devoirs à rendre" bind:this={mainEl} {onscroll} use:pull={{ onrefresh: startSync, indicator: (v) => (pulled = v) }} style="--pull:{pulled}">
+<section class="screen list" aria-label="Devoirs à rendre" bind:this={mainEl} {onscroll} use:pull={{ onrefresh: startSync, indicator: (v) => (pulled = v) }} style="--pull:{pulled}">
   <div class="ptr" class:run={syncing}><span><Icon name="refresh" /></span></div>
 
   {#if compact && !searching}
@@ -130,6 +130,7 @@
 
   <header class="appbar large" bind:this={headEl}>
     {#if searching}
+      <h1 class="vh">Rechercher</h1>
       <div class="searchbar">
         <input bind:this={searchEl} type="search" enterkeyhint="search" placeholder="Devoir, fichier, annonce…" aria-label="Rechercher" bind:value={query} />
         <button class="iconbtn" aria-label="Fermer la recherche" onclick={closeSearch}><Icon name="x" /></button>
@@ -188,14 +189,14 @@
         </div>
       {/if}
       {#if nextClass}
-        <button class="card" onclick={openClass} aria-label={`Prochain cours : ${nextClass.name}, ${classLabel(nextClass)} à ${time(nextClass.start)}. Ouvrir l'agenda`}>
+        <button class="card" onclick={openClass}>
           <div class="head">
             <span class="nic"><Icon name="cal" /></span>
             <span class="nmain"><span class="kind">{nextClass.start <= app.now ? 'Cours en cours' : 'Prochain cours'}</span><b>{nextClass.name}</b></span>
             <span class="count time">{time(nextClass.start)}</span>
           </div>
           <div class="meta"><span>{[classLabel(nextClass), `${time(nextClass.start)} – ${time(nextClass.end)}`].join(', ')}</span><span>{[nextClass.type, nextClass.location, nextClass.teacher].filter(Boolean).join(' · ') || 'Emploi du temps'}</span></div>
-          <div class="acts"><span class="btn one" aria-hidden="true"><Icon name="cal" />Voir l'agenda</span></div>
+          <div class="acts"><span class="btn one"><Icon name="cal" />Voir l'agenda</span></div>
         </button>
       {/if}
     </section>
@@ -256,4 +257,4 @@
   {/each}
 
   {#if searching}<SearchResults {query} {course} bind:count={found} />{/if}
-</main>
+</section>

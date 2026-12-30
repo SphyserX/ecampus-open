@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mockMoodle, MOCK_TOKEN } from '../mock/mock-moodle.mjs';
 import { initRuntime, rt } from '../local/runtime.mjs';
 import { createDb, getMeta, setMeta } from '../../core/db.mjs';
+import { simulate } from '../../core/simulate.mjs';
 import { SCHEMA, MIGRATIONS, ensureSchema } from '../local/schema.mjs';
 import { nodeDriver, nodeNet } from '../platform/node.mjs';
 import { runSync } from '../../core/sync.mjs';
@@ -913,6 +914,11 @@ test('notes : identifiants gardés à la connexion, bulletin rangé sans état c
   assert.equal(g.status.configured, true);
   assert.equal(g.status.error, null);
   assert.equal(g.bulletin.moyenne, 13.5);
+  // Simulateur : coefficients gardés au rangement, moyennes retrouvées sauf l'UE 1.3 du faux relevé.
+  const s = simulate(g.bulletin);
+  assert.deepEqual([s.ues['UE 1.1'].reason, s.ues['UE 1.2'].reason, s.general.reason], ['', '', '']);
+  assert.match(s.ues['UE 1.3'].reason, /ne retrouve pas/);
+  assert.ok(simulate(g.bulletin, { 'R101/1': 20 }).general.delta > 0);
   const m = g.bulletin.modules.find((x) => x.raw === 'R101');
   assert.equal(m.evaluations[0].note, 14);
   assert.equal(m.evaluations[0].min, 4.5);

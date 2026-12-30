@@ -208,3 +208,15 @@ test('module du thème : le choix gardé en base (Android) passe devant le stock
   mod.restoreTheme({ mode: null, palette: null });
   assert.deepEqual([mod.theme.pref, mod.theme.palette], ['dark', 'encre']);
 });
+
+test('module du thème : le choix est signalé sans attendre le fondu', async () => {
+  const { mod, dataset } = await themeModule({ theme: 'dark' });
+  const seen = [];
+  mod.onTheme((t, choice) => seen.push(choice.mode));
+  let fade = null;
+  globalThis.document.startViewTransition = (fn) => { fade = fn; };
+  mod.setTheme('light');
+  assert.deepEqual([seen.at(-1), dataset.theme], ['light', 'dark']);
+  fade();
+  assert.deepEqual([seen.length, dataset.theme], [2, 'light']);
+});
