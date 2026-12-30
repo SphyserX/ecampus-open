@@ -679,7 +679,7 @@ const CASES = {
     let toastImp = '';
     for (let i = 0; i < 15 && !toastImp; i++) { await sleep(500); toastImp = await p.js('document.querySelector(".toast.on")?.textContent ?? ""'); }
     // Notes du fichier toutes déjà présentes à l'identique (d'autres cas peuvent en avoir laissé) : rien d'ajouté ni de remplacé.
-    check(`import lu et appliqué (« ${toastImp} »)`, /^Import : 0 ajoutée\(s\), 0 remplacée\(s\), [1-9]\d* gardée/.test(toastImp), toastImp);
+    check(`import lu et appliqué (« ${toastImp} »)`, /^Import : 0 ajoutée, 0 remplacée, [1-9]\d* gardée/.test(toastImp), toastImp);
     // Emploi du temps : lien collé dans la feuille, téléchargé par le natif (get).
     check('« Ajouter » ou « Modifier » (emploi du temps) touché', await p.tap('[...document.querySelectorAll(".setrow")].find(r=>/Emploi du temps/.test(r.textContent))?.querySelector("button")'), 'absent');
     await sleep(800);
