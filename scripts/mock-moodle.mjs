@@ -130,7 +130,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     }
     // ---- Faux flux iCal de classe (DS, soutenance et TD à venir) ----
     if (url.pathname === '/cal/ical/G1-FICTIF/schedule.ics') {
-      const at = (h) => new Date(Date.now() + h * 3600e3).toISOString().replace(/[-:]|\.\d{3}/g, '');
+      const at = (h) => new Date((Math.floor(Date.now() / 3600e3) + h) * 3600e3).toISOString().replace(/[-:]|\.\d{3}/g, '');
       const ev = (uid, h, summary, desc) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${at(h)}\r\nDTEND:${at(h + 1.5)}\r\nSUMMARY:${summary}\r\nLOCATION:Amphi C\r\nDESCRIPTION:${desc}\r\nEND:VEVENT\r\n`;
       return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
     }

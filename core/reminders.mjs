@@ -5,7 +5,8 @@ import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabels } from './names.mjs';
-import { upcomingExams } from './ical.mjs';
+import { upcomingExams, matchCourse } from './ical.mjs';
+import { takeChangeNotices } from './timetable-changes.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -25,7 +26,8 @@ export function parseReminders(spec) {
 }
 
 // Réglages de rappels, modifiables dans l'appli (meta « notif_prefs », lue aussi par le natif Android). Sans réglage enregistré :
-// REMINDERS (serveur) ou 3d,1d,3h pour les devoirs, 2d pour les épreuves, nouveaux devoirs, annonces et messages activés.
+// REMINDERS (serveur) ou 3d,1d,3h pour les devoirs, 2d pour les épreuves, nouveaux devoirs, annonces, messages et changements
+// d'emploi du temps activés.
 export const PRESETS = { assign: ['7d', '3d', '2d', '1d', '12h', '6h', '3h', '1h'], exam: ['7d', '3d', '2d', '1d', '12h', '3h', '1h'] };
 const MAX_LEAD = 60 * 86400;
 const DEFAULT = '3d,1d,3h';
@@ -38,7 +40,7 @@ export async function getPrefs() {
   return {
     assign: chosen(saved.assign, fromEnv.length ? fromEnv : parseReminders(DEFAULT)),
     exam: chosen(saved.exam, parseReminders('2d')),
-    news: saved.news !== false, ann: saved.ann !== false, msg: saved.msg !== false,
+    news: saved.news !== false, ann: saved.ann !== false, msg: saved.msg !== false, edt: saved.edt !== false,
   };
 }
 export async function setPrefs(p) {
@@ -51,7 +53,7 @@ export async function setPrefs(p) {
     return [...new Set(parsed.map((t) => t.token))];
   };
   const flag = (key) => (typeof p[key] === 'boolean' ? p[key] : cur[key]);
-  const next = { assign: norm(p.assign, 'assign'), exam: norm(p.exam, 'exam'), news: flag('news'), ann: flag('ann'), msg: flag('msg') };
+  const next = { assign: norm(p.assign, 'assign'), exam: norm(p.exam, 'exam'), news: flag('news'), ann: flag('ann'), msg: flag('msg'), edt: flag('edt') };
   await setMeta('notif_prefs', JSON.stringify(next));
   return next;
 }
@@ -86,12 +88,20 @@ export async function upcoming(now = nowSec()) {
   return out;
 }
 
-// Annonces et devoirs apparus depuis la dernière fois : { key, title, body, route }. Chacun est réservé (table notif_log) juste avant
+// Changements d'emploi du temps relevés à la dernière lecture du calendrier.
+async function timetableNotices(now, enabled, label) {
+  const courses = await rt.db.all('SELECT id, fullname FROM courses');
+  const name = (e) => { const c = matchCourse(e, courses); return c ? label(c.id, c.fullname) : e.title; };
+  return takeChangeNotices(rt.db, { now, enabled, name, when: fmtWhen });
+}
+
+// Changements d'emploi du temps, puis annonces et devoirs apparus depuis la dernière fois : { key, title, body, route }. Chacun de ces derniers est réservé (table notif_log) juste avant
 // d'être rendu, donc jamais signalé deux fois, même si une autre synchro (Android, appli fermée) tourne en même temps. La première
 // fois, tout ce qui existe déjà est noté comme connu, sans alerte.
 export async function* freshNotices(now = nowSec()) {
   const prefs = await getPrefs();
   const label = await courseLabels();
+  yield* await timetableNotices(now, prefs.edt, label);
   const known = new Set((await rt.db.all('SELECT key FROM notif_log')).map((r) => r.key));
   const claim = async (key) => !known.has(key) && (await rt.db.run('INSERT OR IGNORE INTO notif_log(key, sent_at) VALUES(?,?)', key, now)).changes > 0;
   const baseline = await getMeta('notif_baseline');

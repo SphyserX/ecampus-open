@@ -27,6 +27,7 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 - **Agenda** : tes échéances et ton emploi du temps, à partir d'un lien iCal (Celcat, ADE, Hyperplanning).
 - **Notes** : ton bulletin ScoDoc, avec une alerte à chaque nouvelle note. *IUT de Vélizy seulement pour l'instant.*
 - **Rappels** réglables, de 7 jours à 1 heure avant une échéance ou un DS.
+- **Changements d'emploi du temps** : cours annulé, ajouté, déplacé ou salle changée, signalés quand l'appli relit ton calendrier (à l'ouverture).
 - **Annonces** des profs, et **notes perso** sur chaque devoir.
 
 Tout ce qui a été synchronisé se lit sans réseau.

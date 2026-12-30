@@ -224,7 +224,7 @@ export function mountCore(app) {
   app.put('/api/settings/ical', async (c) => {
     const raw = normalizeIcalUrl((await body(c)).url);
     if (!raw) {
-      await setMeta('ical_url', ''); await setMeta('ical_error', '');
+      await setMeta('ical_url', ''); await setMeta('ical_error', ''); await setMeta('ical_changes', '');
       // Si la configuration du serveur (ICAL_URL) fournit encore un lien, l'emploi du temps est relu avec lui ; sinon il est vidé.
       const configured = !!(await icalUrl());
       if (configured) await relire(); else await rt.db.exec('DELETE FROM timetable');

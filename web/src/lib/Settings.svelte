@@ -20,7 +20,7 @@
     const prev = prefs;
     prefs = { ...prefs, ...patch };
     try {
-      const r = await fetch('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, ann: prefs.ann, msg: prefs.msg }) });
+      const r = await fetch('/api/notif-prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, ann: prefs.ann, msg: prefs.msg, edt: prefs.edt }) });
       if (!r.ok) throw new Error(String(r.status));
       prefs = await r.json();
     } catch { prefs = prev; }
@@ -100,6 +100,10 @@
       <div class="setrow">
         <span class="lb">Annonces des professeurs</span>
         <button class="switch" role="switch" aria-checked={prefs.ann} aria-label="Annonces des professeurs" onclick={() => save({ ann: !prefs.ann })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Changements d'emploi du temps<span class="hint">Cours annulé, ajouté, déplacé ou salle changée</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.edt} aria-label="Changements d'emploi du temps" onclick={() => save({ edt: !prefs.edt })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Messages de l'appli<span class="hint">Nouveautés et questions de l'auteur du projet</span></span>

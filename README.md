@@ -50,7 +50,7 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 
 - **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. Les DS et soutenances de l'emploi du temps y figurent aussi.
 - **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
-- **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs et des annonces.
+- **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs, des annonces et des changements d'emploi du temps.
 - **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir.
 - **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.
 - **Un seul utilisateur par installation** : chacun déploie la sienne (Cloudflare ou Docker), avec son propre token.
@@ -250,6 +250,8 @@ L'agenda de l'appli affiche tes cours à partir d'un **lien iCal** (un fichier c
 
 **Où le coller** : dans l'appli, Réglages, Emploi du temps, Ajouter. Il est vérifié (il doit renvoyer un calendrier, en `https://`) puis lu tout de suite. Tu peux le remplacer ou le retirer au même endroit. Autre possibilité : la variable `ICAL_URL` (sur Cloudflare : `npx wrangler secret put ICAL_URL`). Le lien saisi dans l'appli l'emporte sur la variable.
 
+**Changements d'emploi du temps** : à chaque lecture du calendrier, l'appli le compare au précédent et te prévient des cours annulés, ajoutés, déplacés ou changés de salle dans les 7 prochains jours, et des épreuves quelle que soit la date. Au-delà de deux changements, une seule notification les résume. Actif par défaut, à couper dans Réglages, Rappels. Rien n'est signalé à la première lecture, après un changement de lien ou de groupe, ni quand le calendrier reçu est bien plus court que le précédent (panne probable).
+
 Ce que l'appli attend du fichier (c'est le format du Celcat de l'IUT de Vélizy) :
 - Les intitulés ressemblent à `R1.04 - Titre du cours; DS`, avec le **type** (`DS`, `Soutenance`, `TD`…) après le point-virgule. Seuls `DS` et `Soutenance` sont traités comme des épreuves.
 - Le code `R1.04` est relié au cours eCampus dont le nom contient `(RT1R04)`. `COURSE_PREFIX` vaut `RT` (BUT Réseaux et télécoms) ; change-le pour un autre département (par exemple `GE`). Les codes `SAE 1.01` sont reliés à `(RT1SA01)`.
@@ -271,7 +273,7 @@ L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes pa
 
 ## Notifications
 
-Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs et d'annonces. Une notification n'est jamais envoyée deux fois, et un devoir rendu ne déclenche plus de rappel. Par défaut : devoirs à 3 jours, 1 jour et 3 heures ; DS à 2 jours.
+Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs, d'annonces et de changements d'emploi du temps. Une notification n'est jamais envoyée deux fois, et un devoir rendu ne déclenche plus de rappel. Par défaut : devoirs à 3 jours, 1 jour et 3 heures ; DS à 2 jours.
 
 - **Android** : installe l'appli depuis Chrome (menu, « Installer l'application »), ouvre Réglages et active le bouton Notifications. Dans Samsung Internet, la demande d'autorisation peut ne pas s'afficher : utilise Chrome.
 - **iPhone** (iOS 16.4 ou plus) : seulement depuis l'appli ajoutée à l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), ouverte depuis son icône. **Non testé sur un vrai iPhone** : si ça ne marche pas, ouvre une issue avec la version d'iOS.
