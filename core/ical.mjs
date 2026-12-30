@@ -105,8 +105,8 @@ export function parseIcs(text) {
   }).filter((e) => e.start && e.end);
 }
 
-// Le lien saisi dans l'appli l'emporte sur la variable ICAL_URL (serveur).
-export const icalUrl = async () => (await getMeta('ical_url')) || rt.env.ICAL_URL || '';
+// Le lien saisi dans l'appli l'emporte sur la variable ICAL_URL (serveur), qui peut aussi être en webcals://.
+export const icalUrl = async () => (await getMeta('ical_url')) || normalizeIcalUrl(rt.env.ICAL_URL);
 
 // Les pages d'emploi du temps donnent souvent un lien « webcal:// » ou « webcals:// » (abonnement d'agenda) : c'est du https.
 export const normalizeIcalUrl = (raw) => String(raw ?? '').trim().replace(/^["'<]+|["'>]+$/g, '').replace(/^webcals?:\/\//i, 'https://');

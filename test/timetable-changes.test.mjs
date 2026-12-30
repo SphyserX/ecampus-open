@@ -218,3 +218,12 @@ test('changement jamais annoncé (aucun appareil abonné) : oublié après un jo
   await read(week().filter((e) => e.title !== 'Cours 3'));
   assert.equal(getMeta('ical_changes'), '');
 });
+
+test('ICAL_URL en webcals:// : lu en https', async () => {
+  setMeta('ical_url', '');
+  rt.env.ICAL_URL = 'webcals://edt.example/a.ics';
+  const { icalUrl } = await import('../core/ical.mjs');
+  assert.equal(await icalUrl(), URL_A);
+  delete rt.env.ICAL_URL;
+  assert.equal(await icalUrl(), '');
+});
