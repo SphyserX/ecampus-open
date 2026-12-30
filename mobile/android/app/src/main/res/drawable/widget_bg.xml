@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fond du widget : blanc, teinté à la couleur du thème par setColorFilter. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#FFFFFF" />
-    <corners android:radius="22dp" />
-</shape>
+<!-- Fond du widget, en retrait de 1dp sur le liseré, teinté à la couleur du thème par setColorFilter. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="1dp">
+    <shape android:shape="rectangle">
+        <solid android:color="#FFFFFF" />
+        <corners android:radius="21dp" />
+    </shape>
+</inset>
