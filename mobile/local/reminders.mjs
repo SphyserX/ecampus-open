@@ -17,8 +17,10 @@ export function notifId(key) {
   return (h >>> 1) || 1;
 }
 
-const KEY = { assign: 'due', quiz: 'quiz', exam: 'exam' };
-// Tous les rappels à venir : { id, at (s), title, body, route }, un par seuil choisi. assignId ou quizId, et due (échéance annoncée) :
+const KEY = { assign: 'due', quiz: 'quiz', perso: 'perso', exam: 'exam' };
+// Ce que le natif relit au moment de sonner, et refait appli fermée.
+const REF = { assign: 'assignId', quiz: 'quizId', perso: 'persoId' };
+// Tous les rappels à venir : { id, at (s), title, body, route }, un par seuil choisi. assignId, quizId ou persoId, et due (échéance annoncée) :
 // relus par le natif au moment de sonner (Reminders.kt) et refaits par lui appli fermée (ReminderPlan.kt).
 export async function planReminders(now = nowSec()) {
   const out = [];
@@ -26,7 +28,7 @@ export async function planReminders(now = nowSec()) {
     for (const t of u.thresholds) {
       const at = u.at - t.before;
       if (at <= now) continue;
-      out.push({ id: notifId(`${KEY[u.kind]}:${u.id}:${u.at}:${t.tag}`), at, title: u.title(t, at), body: u.body, route: u.route, ...(u.kind === 'assign' ? { assignId: u.id, due: u.at } : u.kind === 'quiz' ? { quizId: u.id, due: u.at } : {}) });
+      out.push({ id: notifId(`${KEY[u.kind]}:${u.id}:${u.at}:${t.tag}`), at, title: u.title(t, at), body: u.body, route: u.route, ...(REF[u.kind] ? { [REF[u.kind]]: u.id, due: u.at } : {}) });
     }
   }
   // Dépôt préparé mais pas envoyé : rappels fixes la veille, 3 h et 1 h avant l'échéance, quels que soient les réglages.

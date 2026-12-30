@@ -346,9 +346,9 @@ test('étape 3 : notes perso exportées puis importées (la plus récente gagne)
   await api.fetch(new Request(`http://app/api/assignments/${id}/note`, { method: 'PUT', body: JSON.stringify({ body: '' }) }));
   const old = { ...exp, notes: [{ ...exp.notes[0], updated_at: 1 }] };
   const r = await post('/api/notes/import', old);
-  assert.deepEqual(r, { added: 0, replaced: 0, kept: 1, aliases: 0 }, 'une note locale plus récente (vide) est gardée');
+  assert.deepEqual(r, { added: 0, replaced: 0, kept: 1, aliases: 0, tasks: 0 }, 'une note locale plus récente (vide) est gardée');
   const newer = { ...exp, notes: [{ ...exp.notes[0], body: 'version B', updated_at: Math.floor(Date.now() / 1000) + 10 }] };
-  assert.deepEqual(await post('/api/notes/import', newer), { added: 0, replaced: 1, kept: 0, aliases: 0 });
+  assert.deepEqual(await post('/api/notes/import', newer), { added: 0, replaced: 1, kept: 0, aliases: 0, tasks: 0 });
   assert.equal((await get(`/api/assignments/${id}`)).note, 'version B');
   const bad = await api.fetch(new Request('http://app/api/notes/import', { method: 'POST', body: '{"pas":"ça"}' }));
   assert.equal(bad.status, 400);

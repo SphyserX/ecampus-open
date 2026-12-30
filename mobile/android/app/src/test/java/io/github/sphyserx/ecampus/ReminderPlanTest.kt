@@ -21,10 +21,11 @@ class ReminderPlanTest {
         )
     }
     private val quizzes = rows("test").map { Quiz(it[0].toLong(), it[1], it[2], it[3].toLong()) }
+    private val persos = rows("perso").map { Perso(it[0].toLong(), it[1], it[2], it[3].toLong(), it[4] == "1") }
 
     @Test
     fun `mêmes rappels que le cœur`() {
-        val alarms = ReminderPlan.alarms(tasks, quizzes, rows("seuils").single()[0], now).map {
+        val alarms = ReminderPlan.alarms(tasks, quizzes, persos, rows("seuils").single()[0], now).map {
             val pending = if (it.pending) "1" else "0"
             listOf(ReminderPlan.notifId(it.key), it.at, it.title, it.body, it.route, it.ref, it.id, it.due, pending).joinToString("\t")
         }
@@ -62,6 +63,14 @@ class ReminderPlanTest {
         assertTrue("inconnu", ReminderPlan.isStale(null, t.due, false, now))
         assertFalse("retiré, dépôt préparé", ReminderPlan.isStale(t.copy(gone = true, pending = true), t.due, true, now))
         assertTrue("dépôt envoyé ou abandonné", ReminderPlan.isStale(t, t.due, true, now))
+    }
+
+    @Test
+    fun `une tâche faite ou déplacée ne sonne plus`() {
+        val p = persos.first { it.id == 1L }
+        assertFalse(p.isStale(p.due))
+        assertTrue("déplacée", p.isStale(p.due - 60))
+        assertTrue("faite", p.copy(done = true).isStale(p.due))
     }
 
     @Test

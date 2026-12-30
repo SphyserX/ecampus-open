@@ -61,7 +61,7 @@
     onclose?.(); go('#/', { replace: true });
   }
 
-  // Notes perso et noms de matières : fichier téléchargé, puis relu (la note la plus récente l'emporte).
+  // Notes perso, tâches et noms de matières : fichier téléchargé, puis relu (la version la plus récente l'emporte).
   let picker = $state();
   let notesInfo = $state('');
   async function exportNotes() {
@@ -69,14 +69,14 @@
       const r = await fetch('/api/notes/export');
       if (!r.ok) throw new Error(String(r.status));
       const data = await r.json();
-      const n = data.notes.length, m = data.aliases.length;
-      if (!n && !m) { notesInfo = 'Aucune note à exporter'; return; }
+      const n = data.notes.length, m = data.aliases.length, t = data.tasks?.length ?? 0;
+      if (!n && !m && !t) { notesInfo = 'Aucune note ni tâche à exporter'; return; }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
       a.download = `notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      notesInfo = `Fichier téléchargé : ${n} note${n > 1 ? 's' : ''}${m ? `, ${m} matière${m > 1 ? 's' : ''} renommée${m > 1 ? 's' : ''}` : ''}`;
+      notesInfo = `Fichier téléchargé : ${n} note${n > 1 ? 's' : ''}${t ? `, ${t} tâche${t > 1 ? 's' : ''}` : ''}${m ? `, ${m} matière${m > 1 ? 's' : ''} renommée${m > 1 ? 's' : ''}` : ''}`;
     } catch { notesInfo = 'Export impossible : réessaie'; }
   }
   async function importNotes() {
@@ -173,7 +173,7 @@
       <button class="tbtn" onclick={() => { onclose?.(); ui.notes = true; }}>{app.data?.setup?.scodoc ? 'Gérer' : 'Activer'}</button>
     </div>
     <div class="setrow">
-      <span class="lb">Notes perso<span class="hint" role="status">{notesInfo || 'Notes et noms de matières, dans un fichier à garder ou à reprendre'}</span></span>
+      <span class="lb">Notes et tâches perso<span class="hint" role="status">{notesInfo || 'Avec les noms de matières, dans un fichier à garder ou à reprendre'}</span></span>
       <span class="tbtns"><button class="tbtn" onclick={exportNotes}>Exporter</button><button class="tbtn" onclick={() => picker.click()}>Importer</button></span>
       <input bind:this={picker} type="file" accept=".json,application/json" onchange={importNotes} hidden />
     </div>

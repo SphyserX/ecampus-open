@@ -62,12 +62,12 @@
   }
   async function deleteAll() { await fetch('/api/files', { method: 'DELETE' }); await loadFiles(); ui.rev++; toast('Fichiers supprimés du téléphone.'); }
 
-  // Notes perso : export dans un fichier choisi, import d'un export (la note la plus récente l'emporte).
+  // Notes et tâches perso : export dans un fichier choisi, import d'un export (la version la plus récente l'emporte).
   async function exportNotes() {
     const data = await (await fetch('/api/notes/export')).json();
-    const total = data.notes.length + data.aliases.length;
-    if (!total) { toast('Aucune note à exporter.'); return; }
-    try { await saveDocument(`notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2)); toast(`${data.notes.length} note${data.notes.length > 1 ? 's' : ''} exportée${data.notes.length > 1 ? 's' : ''}.`); } catch (e) { if (e.code !== 'cancelled') toast(e.code === 'noapp' ? e.message : 'Export impossible.'); }
+    const n = data.notes.length, t = data.tasks.length;
+    if (!n && !t && !data.aliases.length) { toast('Aucune note ni tâche à exporter.'); return; }
+    try { await saveDocument(`notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2)); toast(`Exporté : ${n} note${n > 1 ? 's' : ''}${t ? `, ${t} tâche${t > 1 ? 's' : ''}` : ''}.`); } catch (e) { if (e.code !== 'cancelled') toast(e.code === 'noapp' ? e.message : 'Export impossible.'); }
   }
   async function importNotes() {
     let text;
@@ -76,10 +76,10 @@
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { toast(j.error ?? 'Import impossible.'); return; }
     toast(importSummary(j), { ms: 6000 });
-    ui.rev++;
+    ui.rev++; loadOverview();
   }
 
-  // Déconnexion : jeton effacé et toutes les données locales supprimées (devoirs, notes perso comprises).
+  // Déconnexion : jeton effacé et toutes les données locales supprimées (devoirs, notes et tâches perso comprises).
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
     confirmOut = false;
@@ -187,7 +187,7 @@
       <button class="switch" role="switch" aria-checked={files?.wifiOnly ?? true} aria-label="Télécharger en Wi-Fi seulement" disabled={!files} onclick={() => setWifi(!files.wifiOnly)}></button>
     </div>
     <div class="setrow">
-      <span class="lb">Notes perso<span class="hint">Notes et noms de matières, dans un fichier à garder ou à reprendre</span></span>
+      <span class="lb">Notes et tâches perso<span class="hint">Avec les noms de matières, dans un fichier à garder ou à reprendre</span></span>
       <span class="tbtns"><button class="tbtn" onclick={exportNotes}>Exporter</button><button class="tbtn" onclick={importNotes}>Importer</button></span>
     </div>
   </div>
@@ -224,7 +224,7 @@
     <div class="group set out">
       {#if confirmOut}
         <div class="setgroup">
-          <span class="lb">Tout effacer de ce téléphone ?<span class="hint">Le jeton et toutes les données de l'appli, notes perso comprises. Tes dépôts sur eCampus ne bougent pas.</span></span>
+          <span class="lb">Tout effacer de ce téléphone ?<span class="hint">Le jeton et toutes les données de l'appli, notes et tâches perso comprises. Tes dépôts sur eCampus ne bougent pas.</span></span>
           <div class="sheet-actions"><button class="btn" onclick={() => (confirmOut = false)}>Annuler</button><button class="btn danger" onclick={logout}>Tout effacer</button></div>
         </div>
       {:else}

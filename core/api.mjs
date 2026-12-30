@@ -17,6 +17,7 @@ import { activeMessages, dismissMessage } from './messages.mjs';
 import { myAssignments, stateOf, isOpen, dueSql, OLD } from './assignments.mjs';
 import { myQuizzes, cmidOf } from './quizzes.mjs';
 import { setDone, isKind } from './done.mjs';
+import { myPersonal, isShown, addPersonal, editPersonal, deletePersonal } from './personal.mjs';
 import { syncScodoc, semesters, bulletin, newCount, markSeen, gradeSpread } from './scodoc.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -27,6 +28,9 @@ export const body = async (c) => { try { return (await c.req.json()) ?? {}; } ca
 const byCmid = (list) => new Map(list.map((a) => [a.cmid, a]));
 // État d'un devoir cité dans un cours ou dans l'agenda ; null tant que sa remise n'a jamais été lue.
 const stateShown = (a) => (!a || a.status == null && a.state !== 'fait' ? null : a.state);
+
+// Ce qui se rappelle a changé : sur Android, les rappels programmés sont refaits tout de suite.
+const replan = async () => { await rt.hooks.prefsChanged?.().catch(() => {}); };
 
 // Fichiers d'une réponse : adresses passées par le relais, puis complétées par la plateforme (état hors ligne sur Android).
 async function filesFor() {
@@ -87,6 +91,8 @@ export function mountCore(app) {
       })),
       // Tests qui ferment bientôt (core/quizzes.mjs) ; ref : numéro à donner à /api/done/quiz.
       quizzes: (await myQuizzes(now)).map((q) => ({ id: `quiz-${q.cmid}`, ref: q.cmid, name: q.name, duedate: q.closes, courseId: q.course_id, state: q.state, url: webUrl(q.url) })),
+      // Tâches personnelles (core/personal.mjs) ; ref : numéro à donner à /api/done/perso et /api/tasks.
+      personal: (await myPersonal(now)).filter((t) => isShown(t, now)).map((t) => ({ id: `p-${t.id}`, ref: t.id, name: t.title, duedate: t.duedate, courseId: t.course_id, state: t.state, old: t.old })),
       exams: (await upcomingExams(now)).map((e) => ({
         id: `ex-${e.uid}`, kind: e.kind, name: e.courseId ? label(e.courseId, e.courseFull) : e.title, title: e.title, code: e.code,
         courseId: e.courseId, start: e.start, end: e.end, location: e.location,
@@ -128,7 +134,30 @@ export function mountCore(app) {
   app.post('/api/notes/import', async (c) => {
     let data;
     try { data = await c.req.json(); } catch { return err(c, 400, 'Fichier illisible (JSON attendu).'); }
-    try { return c.json(await importNotes(data)); } catch (e) { return err(c, 400, e.message); }
+    let r;
+    try { r = await importNotes(data); } catch (e) { return err(c, 400, e.message); }
+    await replan();
+    return c.json(r);
+  });
+
+  // ---- Tâches personnelles ---- { title, date, time, courseId, uid } ; rien n'est envoyé à eCampus.
+  app.post('/api/tasks', async (c) => {
+    let id;
+    try { id = await addPersonal(await body(c)); } catch (e) { return err(c, 400, e.message); }
+    await replan();
+    return c.json({ ok: true, id });
+  });
+  app.put('/api/tasks/:id', async (c) => {
+    let found;
+    try { found = await editPersonal(Number(c.req.param('id')), await body(c)); } catch (e) { return err(c, 400, e.message); }
+    if (!found) return err(c, 404, 'Cette tâche n\'existe plus.');
+    await replan();
+    return c.json({ ok: true });
+  });
+  app.delete('/api/tasks/:id', async (c) => {
+    if (!(await deletePersonal(Number(c.req.param('id'))))) return err(c, 404, 'Cette tâche n\'existe plus.');
+    await replan();
+    return c.json({ ok: true });
   });
 
   // « Marquer comme fait » ou annuler : { done: true | false }. Rien n'est envoyé à eCampus.
@@ -136,7 +165,7 @@ export function mountCore(app) {
     const kind = c.req.param('kind'), { done } = await body(c);
     if (!isKind(kind) || typeof done !== 'boolean') return err(c, 400, 'demande invalide');
     if (!(await setDone(kind, Number(c.req.param('ref')), done))) return err(c, 404, 'élément inconnu');
-    await rt.hooks.prefsChanged?.().catch(() => {});
+    await replan();
     return c.json({ ok: true, done });
   });
 
@@ -229,7 +258,12 @@ export function mountCore(app) {
         courseId: e.course_id, course: label(e.course_id, e.fullname), url: webUrl(e.url), assignmentId: a?.id ?? null, state: q?.state === 'fait' ? 'fait' : stateShown(a),
       };
     });
-    return c.json([...edt, ...deadlines, ...tasks].sort((a, b) => a.start - b.start));
+    // Tâches personnelles datées, les mêmes que dans « À rendre » ; taskId : la tâche à ouvrir.
+    const personal = (await myPersonal(now)).filter((t) => t.due && isShown(t, now)).map((t) => ({
+      id: `p-${t.id}`, start: t.due, kind: 'perso', module: 'perso', name: t.title, courseId: t.course_id, course: label(t.course_id, t.course_full), taskId: t.id,
+      state: t.state === 'non_rendu' ? null : t.state, done: t.state === 'fait', overdue: t.state === 'retard' && !t.old,
+    }));
+    return c.json([...edt, ...deadlines, ...tasks, ...personal].sort((a, b) => a.start - b.start));
   });
 
   app.get('/api/news', async (c) => {
@@ -269,7 +303,7 @@ export function mountCore(app) {
   // ---- Rappels ----
   app.get('/api/notif-prefs', async (c) => c.json({ ...(await getPrefs()), presets: PRESETS }));
   app.put('/api/notif-prefs', async (c) => {
-    try { const p = await setPrefs(await body(c)); await rt.hooks.prefsChanged?.().catch(() => {}); return c.json({ ...p, presets: PRESETS }); } catch (e) { return err(c, 400, e.message); }
+    try { const p = await setPrefs(await body(c)); await replan(); return c.json({ ...p, presets: PRESETS }); } catch (e) { return err(c, 400, e.message); }
   });
   // Message de l'auteur masqué : il ne revient plus.
   app.post('/api/messages/:id/dismiss', async (c) => ((await dismissMessage(c.req.param('id'))) ? c.json({ ok: true }) : err(c, 400, 'message inconnu')));

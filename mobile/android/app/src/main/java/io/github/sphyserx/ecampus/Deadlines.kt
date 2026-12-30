@@ -9,9 +9,9 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Devoirs et tests tels que la base les connaît, lus et écrits appli fermée avec les règles de core/assignments.mjs,
- * core/quizzes.mjs et core/sync.mjs. Utilisé par la synchro en arrière-plan (SyncWorker) et par chaque rappel au
- * moment de sonner (Reminders).
+ * Devoirs, tests et tâches personnelles tels que la base les connaît, lus et écrits appli fermée avec les règles
+ * de core/assignments.mjs, core/quizzes.mjs, core/personal.mjs et core/sync.mjs. Utilisé par la synchro en
+ * arrière-plan (SyncWorker) et par chaque rappel au moment de sonner (Reminders).
  */
 object Deadlines {
     private const val KEEP_DAYS = 30L
@@ -38,6 +38,13 @@ object Deadlines {
             LEFT JOIN course_alias al ON al.course_id = q.course_id
         WHERE q.todo = 1 AND NOT EXISTS (SELECT 1 FROM done_marks m WHERE m.kind = 'quiz' AND m.ref = q.cmid)"""
 
+    private const val PERSO_SQL = """
+        SELECT p.id, p.title, p.due, c.fullname, al.alias, m.done_at IS NOT NULL AS done
+        FROM personal_tasks p LEFT JOIN courses c ON c.id = p.course_id
+            LEFT JOIN course_alias al ON al.course_id = p.course_id
+            LEFT JOIN done_marks m ON m.kind = 'perso' AND m.ref = p.id
+        ORDER BY p.due, p.id"""
+
     private const val CLAIM_SQL = "UPDATE assignments SET due_known = ? WHERE id = ? AND due_known IS ?"
 
     private const val DROP_QUIZZES_SQL = """
@@ -63,6 +70,15 @@ object Deadlines {
         db.rows(QUIZZES_SQL) { Quiz(it.getLong(0), it.getString(1), course(it), it.getLong(2)) }
             .filter { isMine(it.name) }
 
+    /** Tâches personnelles, faites comprises. Table absente tant que l'appli mise à jour n'a pas été ouverte. */
+    fun persos(db: SQLiteDatabase): List<Perso> {
+        if (db.rows("PRAGMA table_info(personal_tasks)") { it.getString(1) }.isEmpty()) return emptyList()
+        return db.rows(PERSO_SQL) { c ->
+            val due = if (c.isNull(2)) 0 else c.getLong(2)
+            Perso(c.getLong(0), c.getString(1), course(c), due, c.getInt(c.getColumnIndexOrThrow("done")) == 1)
+        }
+    }
+
     /** Nom choisi par l'utilisateur, sinon « 2026_Réseaux_(RT1R03) » devient « Réseaux » (core/names.mjs). */
     private fun course(c: Cursor): String {
         val full = c.getString(c.getColumnIndexOrThrow("fullname")) ?: ""
@@ -74,11 +90,13 @@ object Deadlines {
     fun isStale(db: SQLiteDatabase, item: JSONObject, now: Long): Boolean {
         val assign = item.optLong("assignId")
         val quiz = item.optLong("quizId")
+        val perso = item.optLong("persoId")
         val due = item.optLong("due")
         val pending = item.optBoolean("pending")
         return when {
             assign > 0 -> ReminderPlan.isStale(tasks(db).firstOrNull { it.id == assign }, due, pending, now)
             quiz > 0 -> quizzes(db).none { it.cmid == quiz && it.closes == due }
+            perso > 0 -> persos(db).firstOrNull { it.id == perso }?.isStale(due) != false
             else -> false
         }
     }

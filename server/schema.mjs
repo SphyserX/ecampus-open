@@ -15,4 +15,6 @@ export const MIGRATIONS = [
     // Tests qui ferment bientôt (core/quizzes.mjs) ; todo = 0 : plus à faire d'après eCampus.
     'CREATE TABLE quizzes (cmid INTEGER PRIMARY KEY, course_id INTEGER, name TEXT NOT NULL, closes INTEGER NOT NULL, url TEXT, todo INTEGER NOT NULL DEFAULT 1, synced_at INTEGER NOT NULL)',
   ] },
+  // 3 : tâches personnelles (core/personal.mjs). AUTOINCREMENT : le numéro d'une tâche supprimée n'est pas repris.
+  { version: 3, up: ['CREATE TABLE personal_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE, title TEXT NOT NULL, due INTEGER, course_id INTEGER, updated_at INTEGER NOT NULL)'] },
 ];

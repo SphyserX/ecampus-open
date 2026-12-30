@@ -193,3 +193,21 @@ test('échéances, « fait » et tests : colonnes et tables ajoutées aux bases 
     assert.equal(db.prepare('SELECT COUNT(*) n FROM quizzes').get().n, 0);
   }
 });
+
+test('tâches personnelles : table ajoutée aux bases des deux familles, numéros jamais repris', async () => {
+  const mobile = await import('../mobile/local/schema.mjs');
+  const { createSyncDb } = await import('../core/db.mjs');
+  const web = legacyDb();
+  ensureSchema(web);
+  const old = openDb(':memory:');
+  for (const q of mobile.SCHEMA) old.exec(q);
+  await mobile.ensureSchema(createSyncDb(old), mobile.MIGRATIONS.slice(0, -1));
+  await mobile.ensureSchema(createSyncDb(old));
+  for (const db of [web, old]) {
+    const insert = (uid) => db.prepare('INSERT INTO personal_tasks(uid, title, updated_at) VALUES (?, ?, 1)').run(uid, 'x').lastInsertRowid;
+    const first = Number(insert('a'));
+    db.exec('DELETE FROM personal_tasks');
+    assert.equal(Number(insert('b')), first + 1);
+    assert.throws(() => insert('b'), /UNIQUE/);
+  }
+});

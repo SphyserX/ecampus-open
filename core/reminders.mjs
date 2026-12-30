@@ -9,6 +9,7 @@ import { upcomingExams, matchCourse } from './ical.mjs';
 import { takeChangeNotices } from './timetable-changes.mjs';
 import { myAssignments, isOpen } from './assignments.mjs';
 import { myQuizzes } from './quizzes.mjs';
+import { myPersonal } from './personal.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -79,9 +80,9 @@ function lead(t, at, from) {
   return `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 }
 
-// Devoirs pas encore rendus, tests pas encore terminés et épreuves à venir, avec leurs seuils : { kind, id, at (échéance, fermeture
-// ou début), thresholds, title(seuil, moment où le rappel est lu), body, route }. Le natif Android refait la liste des devoirs et
-// des tests appli fermée, avec les mêmes textes (ReminderPlan.kt).
+// Devoirs pas encore rendus, tests pas encore terminés, tâches personnelles pas faites et épreuves à venir, avec leurs seuils : { kind, id, at (échéance, fermeture
+// ou début), thresholds, title(seuil, moment où le rappel est lu), body, route }. Le natif Android refait la liste des devoirs,
+// des tests et des tâches appli fermée, avec les mêmes textes (ReminderPlan.kt).
 export async function upcoming(now = nowSec()) {
   const prefs = await getPrefs();
   const label = await courseLabels();
@@ -94,6 +95,10 @@ export async function upcoming(now = nowSec()) {
   for (const q of await myQuizzes(now)) {
     if (!isOpen(q.state) || q.closes <= now) continue;
     out.push({ kind: 'quiz', id: q.cmid, at: q.closes, thresholds: assignThr, title: (t, from) => `Test qui ferme ${lead(t, q.closes, from)} : ${q.name}`, body: [label(q.course_id, q.course_full), fmtWhen(q.closes)].filter(Boolean).join(' · '), route: '#/' });
+  }
+  for (const p of await myPersonal(now)) {
+    if (!isOpen(p.state) || !(p.due > now)) continue;
+    out.push({ kind: 'perso', id: p.id, at: p.due, thresholds: assignThr, title: (t, from) => `À faire ${lead(t, p.due, from)} : ${p.title}`, body: [label(p.course_id, p.course_full), fmtWhen(p.due)].filter(Boolean).join(' · '), route: `#/p/${p.id}` });
   }
   const examThr = parseReminders(prefs.exam.join(','));
   for (const e of await upcomingExams(now)) {

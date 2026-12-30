@@ -9,7 +9,7 @@
   import { pull } from './pull.js';
   import { ecampusLink } from './ecampus.js';
   import { setDone } from './done.js';
-  import { shortCountdown, urgency, groupOf, GROUPS, dayKeyOf, dayLabel, dayMonth, time, toDo, nextDue, firstShown } from './format.js';
+  import { shortCountdown, urgency, groupOf, GROUPS, dayKeyOf, dayLabel, dayMonth, time, toDo, workOf, nextDue, firstShown } from './format.js';
 
   let query = $state('');
   let course = $state(0);
@@ -33,14 +33,17 @@
   const exams = $derived((app.data?.exams ?? []).map((e) => ({ ...e, exam: true, duedate: e.start, state: 'epreuve' })));
   // Tests qui ferment bientôt : une ligne qui ouvre eCampus, et un bouton « Fait ».
   const quizzes = $derived((app.data?.quizzes ?? []).map((q) => ({ ...q, quiz: true })));
+  // Tâches personnelles : une ligne qui ouvre leur feuille, et un bouton « Fait ».
+  const personal = $derived((app.data?.personal ?? []).map((t) => ({ ...t, perso: true })));
+  const work = $derived(workOf({ assignments: app.data?.assignments, quizzes, personal }));
   const items = $derived(
-    [...(app.data?.assignments ?? []), ...quizzes, ...exams].sort((a, b) => (a.duedate ?? Infinity) - (b.duedate ?? Infinity)).filter((a) => {
+    [...work, ...exams].sort((a, b) => (a.duedate ?? Infinity) - (b.duedate ?? Infinity)).filter((a) => {
       if (course && a.courseId !== course) return false;
       return hasAll(wordsOf(query), fold(`${a.name} ${courseName[a.courseId] ?? ''}`));
     }),
   );
-  const chips = $derived((app.data?.courses ?? []).filter((c) => app.data.assignments.some((a) => a.courseId === c.id) || [...quizzes, ...exams].some((e) => e.courseId === c.id)));
-  const todo = $derived([...(app.data?.assignments ?? []), ...quizzes].filter(toDo));
+  const chips = $derived((app.data?.courses ?? []).filter((c) => [...work, ...exams].some((e) => e.courseId === c.id)));
+  const todo = $derived(work.filter(toDo));
   const late = $derived(todo.filter((a) => a.state === 'retard').length);
   const routeId = $derived(Number(route.hash.match(/^#\/a\/(\d+)/)?.[1]) || null);
   const selected = $derived(routeId ?? (wide ? firstShown(app.data?.assignments ?? [], app.now) : null));
@@ -63,10 +66,10 @@
   const FOLDED = $derived({ done: doneOpen, old: showOld });
   const toggle = (key) => { if (key === 'done') showDone = !doneOpen; else showOld = !showOld; };
 
-  // « Fait » sur un test : il rejoint les rendus, dépliés pour que l'annulation reste sous la main ; le focus suit.
+  // « Fait » sur un test ou une tâche : la ligne rejoint les rendus, dépliés pour que l'annulation reste sous la main ; le focus suit.
   let said = $state('');
   async function mark(q, done) {
-    if (!(await setDone('quiz', q.ref, done))) { said = `Échec : « ${q.name} » n'a pas été modifié.`; return; }
+    if (!(await setDone(q.perso ? 'perso' : 'quiz', q.ref, done))) { said = `Échec : « ${q.name} » n'a pas été modifié.`; return; }
     if (done) showDone = true;
     await loadOverview();
     said = done ? `« ${q.name} » est marqué comme fait.` : `« ${q.name} » est de nouveau à faire.`;
@@ -87,6 +90,7 @@
 
   const STATE = { brouillon: ['Brouillon', 'dr'], rendu: ['Rendu', 'ok'], fait: ['Fait', ''] };
   const openExam = (e) => { ui.calDay = dayKeyOf(e.start); go('#/calendar'); };
+  const addTask = () => (ui.task = {});
   const openClass = () => { ui.calDay = dayKeyOf(nextClass.start); go('#/calendar'); };
   // « Voir la liste » : défile jusqu'au premier groupe sous les cartes.
   const toList = () => document.querySelector('.pg[data-on=true] .screen .grp, .screen.list .grp')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
@@ -116,6 +120,7 @@
   {#if compact && !searching}
     <header class="appbar mini">
       <div class="grow"><b class="mtitle">À rendre{#if late}<span class="latecount">{late} en retard</span>{/if}</b></div>
+      <button class="iconbtn round" aria-label="Ajouter une tâche" onclick={addTask}><Icon name="plus" /></button>
       <button class="iconbtn round" aria-label="Rechercher" onclick={openSearch}><Icon name="search" /></button>
       <SettingsButton />
     </header>
@@ -132,6 +137,7 @@
         <p class="date"><span class="cap">{today.format(new Date(app.now * 1000))}</span>{#if fresh}<button class="fresh" class:err={!!app.data?.sync.error} class:run={syncing} onclick={startSync} aria-label={`Actualiser : ${fresh}`}>{fresh}</button>{/if}</p>
         <h1>À rendre{#if late}<span class="latecount">{late} en retard</span>{/if}</h1>
       </div>
+      <button class="iconbtn round" aria-label="Ajouter une tâche" onclick={addTask}><Icon name="plus" /></button>
       <button class="iconbtn round" aria-label="Rechercher" onclick={openSearch}><Icon name="search" /></button>
       <SettingsButton />
     {/if}
@@ -153,8 +159,8 @@
         {@const b = big(next.duedate, app.now)}
         <div class="card" class:bare={wide && next.id === selected} aria-current={next.id === selected ? 'true' : undefined}>
           <div class="head">
-            <span class="nic"><Icon name={next.quiz ? 'edit' : 'up'} /></span>
-            <span class="nmain"><span class="kind">{next.quiz ? 'Test à faire' : 'À rendre'}</span><b>{next.name}</b></span>
+            <span class="nic"><Icon name={next.quiz ? 'edit' : next.perso ? 'check' : 'up'} /></span>
+            <span class="nmain"><span class="kind">{next.quiz ? 'Test à faire' : next.perso ? 'Tâche perso' : 'À rendre'}</span><b>{next.name}</b></span>
             <span class="count {urgency(next.duedate, app.now)}">{b.n}{#if b.u}<small>{b.u}</small>{/if}</span>
           </div>
           <div class="meta"><span>{courseName[next.courseId] ?? ''}</span><span>{dayLabel(next.duedate, app.now)}, {time(next.duedate)}{next.quiz ? ' · fermeture' : next.pending ? ' · dépôt pas envoyé' : next.state === 'brouillon' ? ' · brouillon' : ''}</span></div>
@@ -163,6 +169,11 @@
             {@const l = ecampusLink(next.url)}
             <div class="acts">
               <a class="btn pri" href={l.href} target={l.newTab ? '_blank' : undefined} rel="noopener noreferrer">Ouvrir le test</a>
+              <button class="btn" id="fait-{next.id}" onclick={() => mark(next, true)} aria-label={`Marquer « ${next.name} » comme fait`}>Fait</button>
+            </div>
+          {:else if next.perso}
+            <div class="acts">
+              <button class="btn pri" onclick={() => (ui.task = next)}>Voir la tâche</button>
               <button class="btn" id="fait-{next.id}" onclick={() => mark(next, true)} aria-label={`Marquer « ${next.name} » comme fait`}>Fait</button>
             </div>
           {:else if !wide || next.id !== selected}
@@ -217,6 +228,16 @@
                 <span class="main"><span class="t">{a.name}<span class="chipx sm">{fait ? 'Fait' : 'Test'}</span></span><span class="s">{courseName[a.courseId] ?? 'eCampus'}</span></span>
                 <span class="when {fait ? '' : urgency(a.duedate, app.now)}"><b>{dayShort(a.duedate)}</b><small>{time(a.duedate)}</small></span>
               </a>
+              <button class="tbtn" id="fait-{a.id}" onclick={() => mark(a, !fait)} aria-label={fait ? `Annuler : « ${a.name} » n'est pas fait` : `Marquer « ${a.name} » comme fait`}>{fait ? 'Annuler' : 'Fait'}</button>
+            </div>
+          {:else if a.perso}
+            {@const fait = a.state === 'fait'}
+            {@const urg = toDo(a) ? urgency(a.duedate, app.now) : ''}
+            <div class="qrow">
+              <button class="item" class:done={fait} onclick={() => (ui.task = a)}>
+                <span class="main"><span class="t">{a.name}</span><span class="s"><span class="chipx sm perso">Perso</span>{courseName[a.courseId]}</span></span>
+                <span class="when {urg}">{#if a.duedate}<b>{urg === 'late' ? shortCountdown(a.duedate, app.now) : a.old ? dayMonth(a.duedate) : dayShort(a.duedate)}</b><small>{time(a.duedate)}</small>{:else}<small>Sans date</small>{/if}</span>
+              </button>
               <button class="tbtn" id="fait-{a.id}" onclick={() => mark(a, !fait)} aria-label={fait ? `Annuler : « ${a.name} » n'est pas fait` : `Marquer « ${a.name} » comme fait`}>{fait ? 'Annuler' : 'Fait'}</button>
             </div>
           {:else}

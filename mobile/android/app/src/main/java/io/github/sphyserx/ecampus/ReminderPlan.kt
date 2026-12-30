@@ -48,10 +48,16 @@ data class Task(
 /** Un test pas encore terminé qui ferme bientôt. */
 data class Quiz(val cmid: Long, val name: String, val course: String, val closes: Long)
 
+/** Une tâche personnelle (core/personal.mjs). `due` : 0 sans date. */
+data class Perso(val id: Long, val name: String, val course: String, val due: Long, val done: Boolean) {
+    /** Faite ou déplacée depuis que son rappel, pour l'échéance `at`, a été programmé. */
+    fun isStale(at: Long): Boolean = done || due != at
+}
+
 /** Notification à montrer tout de suite. */
 data class Notice(val id: Int, val title: String, val body: String, val route: String)
 
-/** Rappel à programmer. `ref` : « assignId » ou « quizId », relu au moment de sonner avec `due`. */
+/** Rappel à programmer. `ref` : « assignId », « quizId » ou « persoId », relu au moment de sonner avec `due`. */
 data class Alarm(
     val key: String,
     val at: Long,
@@ -88,8 +94,14 @@ object ReminderPlan {
     private const val FNV_START = 0x811C9DC5
     private const val FNV_PRIME = 0x01000193
 
-    /** Rappels des devoirs et des tests encore à venir, un par seuil, comme planReminders. */
-    fun alarms(tasks: List<Task>, quizzes: List<Quiz>, reminders: String, now: Long): List<Alarm> {
+    /** Rappels des devoirs, des tests et des tâches encore à venir, un par seuil, comme planReminders. */
+    fun alarms(
+        tasks: List<Task>,
+        quizzes: List<Quiz>,
+        persos: List<Perso>,
+        reminders: String,
+        now: Long,
+    ): List<Alarm> {
         val chosen = thresholds(reminders)
         val out = mutableListOf<Alarm>()
         for (t in tasks.filter { it.due > now && !it.done }) {
@@ -118,7 +130,17 @@ object ReminderPlan {
                 Alarm("quiz:${q.cmid}:${q.closes}:$tag", at, title, body, "#/", "quizId", q.cmid, q.closes, false)
             }
         }
+        persos.filter { !it.done && it.due > now }.forEach { out += persoAlarms(it, chosen) }
         return out.filter { it.at > now }
+    }
+
+    private fun persoAlarms(p: Perso, chosen: List<Pair<String, Long>>): List<Alarm> {
+        val body = listOf(p.course, fmt(p.due)).filter { it.isNotEmpty() }.joinToString(" · ")
+        return chosen.map { (tag, before) ->
+            val at = p.due - before
+            val title = "À faire ${lead(tag, p.due, at)} : ${p.name}"
+            Alarm("perso:${p.id}:${p.due}:$tag", at, title, body, "#/p/${p.id}", "persoId", p.id, p.due, false)
+        }
     }
 
     /** Seuils choisis dans l'appli (meta notif_prefs), sous la forme « 3d,1d,3h ». */

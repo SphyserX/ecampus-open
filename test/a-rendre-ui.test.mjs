@@ -1,7 +1,7 @@
 // Tri et comptes de « À rendre », partagés par la liste, le rail, la barre d'onglets et la pastille de l'icône (ui/format.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOf, nextDue, firstShown, toDo, GROUPS } from '../ui/format.js';
+import { groupOf, nextDue, firstShown, toDo, workOf, GROUPS } from '../ui/format.js';
 
 const now = 1_800_000_000, D = 86400;
 const a = (id, days, state = days < 0 ? 'retard' : 'non_rendu', o = {}) => ({ id, duedate: days == null ? null : now + days * D, state, ...o });
@@ -24,4 +24,13 @@ test('groupes : « fait » avec les rendus, les anciens à part et en dernier, h
   assert.deepEqual([a(1, 1, 'rendu'), a(2, 1, 'fait'), a(3, -40, 'retard', { old: true }), a(4, -4), a(5, 3), a(6, null)].map((x) => groupOf(x, now)), ['done', 'done', 'old', 'late', 'week', 'later']);
   assert.equal(GROUPS.at(-1)[0], 'old');
   assert.deepEqual([a(1, 1, 'rendu'), a(2, 1, 'fait'), a(3, -40, 'retard', { old: true }), a(4, -4), a(5, 3, 'brouillon')].map(toDo), [false, false, false, true, true]);
+});
+
+test('une seule liste de ce qu’il reste à faire : devoirs, tests et tâches personnelles, avec les mêmes règles', () => {
+  const data = { assignments: [a(1, 5)], quizzes: [a('quiz-2', 3)], personal: [a('p-3', 1), a('p-4', -2), a('p-5', -40, 'retard', { old: true }), a('p-6', 1, 'fait')] };
+  assert.deepEqual(workOf(data).map((x) => x.id), [1, 'quiz-2', 'p-3', 'p-4', 'p-5', 'p-6']);
+  assert.equal(workOf(data).filter(toDo).length, 4);
+  assert.equal(nextDue(workOf(data), now).id, 'p-3');
+  assert.deepEqual(workOf(null), []);
+  assert.deepEqual(workOf({ assignments: [a(1, 5)] }).map((x) => x.id), [1], 'vue d’ensemble gardée d’une version d’avant');
 });
