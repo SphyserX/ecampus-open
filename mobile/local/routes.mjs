@@ -13,7 +13,6 @@ import { planReminders } from './reminders.mjs';
 import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds } from './deposit.mjs';
 import { connect } from './auth.mjs';
 import { credentialsState, notesAvailable } from './scodoc.mjs';
-import { exportNotes, importNotes } from './notes.mjs';
 import { VERSION } from './version.mjs';
 
 // Ce que l'appli Android ajoute à la vue d'ensemble.
@@ -104,12 +103,6 @@ export function createApi() {
   app.post('/api/assignments/:id/deposit/resume', depositRoute((id) => resumeInterrupted(id)));
 
   app.get('/api/reminders', async (c) => c.json(await planReminders()));
-
-  // ---- Notes perso : export et import JSON ----
-  app.get('/api/notes/export', async (c) => c.json(await exportNotes()));
-  app.post('/api/notes/import', async (c) => {
-    try { return c.json(await importNotes(await c.req.json())); } catch (e) { return err(c, 400, e instanceof SyntaxError ? 'Fichier illisible (JSON attendu).' : e.message); }
-  });
 
   app.notFound((c) => err(c, 404, 'route inconnue'));
   app.onError((e, c) => err(c, 500, e.message));

@@ -92,3 +92,9 @@ export function syncAgo(sync, now) {
   const ago = m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 48 * 60 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`;
   return `Synchronisé ${dayLabel(sync.finished, now).toLowerCase()} à ${time(sync.finished)} (${ago})`;
 }
+
+// Compte rendu d'un import de notes ({ added, replaced, kept, aliases }).
+export function importSummary(r) {
+  const s = (n) => (n > 1 ? 's' : '');
+  return `Import : ${r.added} ajoutée${s(r.added)}, ${r.replaced} remplacée${s(r.replaced)}, ${r.kept} gardée${s(r.kept)} (plus récente${s(r.kept)} ici)${r.aliases ? ` · ${r.aliases} matière${s(r.aliases)} renommée${s(r.aliases)}` : ''}.`;
+}

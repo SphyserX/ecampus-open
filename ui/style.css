@@ -90,7 +90,7 @@ input, textarea { font: inherit; color: var(--tx); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--mu)); flex: none; }
 .grp { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 26px 28px 10px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; line-height: 1.25; color: var(--tx); text-align: left; }
 .grp .n { font-size: 15px; font-weight: 550; letter-spacing: 0; color: var(--mu); }
-.grp { scroll-margin-top: calc(var(--bar) + var(--st) + 8px); }
+.grp, .sec, .news { scroll-margin-top: calc(var(--bar) + var(--st) + 8px); }
 .grp.late { color: var(--late); }
 .grp svg { width: 18px; height: 18px; margin-left: auto; align-self: center; transition: transform .2s var(--ease); }
 .grp[aria-expanded=true] svg { transform: rotate(180deg); }

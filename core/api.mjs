@@ -6,7 +6,9 @@ import { getMeta, setMeta } from './db.mjs';
 import { siteUrl, hasToken } from './moodle.mjs';
 import { startSync, requestTasks, isSyncing, lastSync } from './sync.mjs';
 import { cleanHtml, withProxy, webUrl } from './html.mjs';
-import { courseLabel, courseLabels, defaultName, hasAlias } from './names.mjs';
+import { courseLabel, courseLabels, defaultName, hasAlias, cleanAlias } from './names.mjs';
+import { exportNotes, importNotes } from './notes.mjs';
+import { searchIndex } from './search.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXAM_TYPES } from './ical.mjs';
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
@@ -127,6 +129,14 @@ export function mountCore(app) {
     return c.json({ ok: true });
   });
 
+  // Notes perso et noms de matières : export et import JSON.
+  app.get('/api/notes/export', async (c) => c.json(await exportNotes()));
+  app.post('/api/notes/import', async (c) => {
+    let data;
+    try { data = await c.req.json(); } catch { return err(c, 400, 'Fichier illisible (JSON attendu).'); }
+    try { return c.json(await importNotes(data)); } catch (e) { return err(c, 400, e.message); }
+  });
+
   // La synchro tourne en tâche de fond : la réponse part tout de suite.
   app.post('/api/sync', async (c) => {
     const started = (await startSync('bouton')) || (await isSyncing());
@@ -153,7 +163,7 @@ export function mountCore(app) {
     const id = Number(c.req.param('id'));
     const row = await rt.db.get('SELECT fullname FROM courses WHERE id = ?', id);
     if (!row) return err(c, 404, 'cours inconnu');
-    const alias = String((await body(c)).alias ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const alias = cleanAlias(String((await body(c)).alias ?? ''));
     if (alias) await rt.db.run('INSERT INTO course_alias(course_id, alias) VALUES(?,?) ON CONFLICT(course_id) DO UPDATE SET alias = excluded.alias', id, alias);
     else await rt.db.run('DELETE FROM course_alias WHERE course_id = ?', id);
     return c.json({ ok: true, name: await courseLabel(id, row.fullname) });
@@ -180,6 +190,8 @@ export function mountCore(app) {
     }));
     return c.json({ id: row.id, name: await courseLabel(row.id, row.fullname), original: defaultName(row.fullname), renamed: await hasAlias(row.id), code: row.fullname.match(/\(([^)]+)\)$/)?.[1] ?? '', ecampusUrl: `${siteUrl()}/course/view.php?id=${row.id}`, sections });
   });
+
+  app.get('/api/search', async (c) => c.json({ items: await searchIndex(await filesFor()) }));
 
   app.get('/api/calendar', async (c) => {
     const edt = (await rt.db.all('SELECT * FROM timetable ORDER BY start')).map((e) => ({
@@ -211,7 +223,9 @@ export function mountCore(app) {
     const g = await myGroups(rt.db);
     const label = await courseLabels();
     const mine = await myAssignmentsByCmid();
-    const announcements = (await rt.db.all('SELECT a.*, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id ORDER BY a.created DESC LIMIT 40'))
+    // Les 40 plus récentes, et celle qu'un résultat de recherche demande (?id=).
+    const announcements = (await rt.db.all(`SELECT a.*, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id
+      WHERE a.id = ? OR a.id IN (SELECT id FROM announcements ORDER BY created DESC LIMIT 40) ORDER BY a.created DESC`, Number(c.req.query('id')) || 0))
       .filter((a) => isMine(a.subject, g)).map((a) => ({ id: a.id, subject: a.subject, message: cleanHtml(a.message), author: a.author, created: a.created, courseId: a.course_id, course: label(a.course_id, a.fullname) }));
     const notifications = (await rt.db.all('SELECT * FROM notifications ORDER BY created DESC')).filter((n) => isMine(n.subject, g)).map((n) => ({
       id: n.id, subject: n.subject, created: n.created, read: !!n.is_read,
@@ -224,7 +238,7 @@ export function mountCore(app) {
   app.put('/api/settings/ical', async (c) => {
     const raw = normalizeIcalUrl((await body(c)).url);
     if (!raw) {
-      await setMeta('ical_url', ''); await setMeta('ical_error', '');
+      await setMeta('ical_url', ''); await setMeta('ical_error', ''); await setMeta('ical_changes', '');
       // Si la configuration du serveur (ICAL_URL) fournit encore un lien, l'emploi du temps est relu avec lui ; sinon il est vidé.
       const configured = !!(await icalUrl());
       if (configured) await relire(); else await rt.db.exec('DELETE FROM timetable');

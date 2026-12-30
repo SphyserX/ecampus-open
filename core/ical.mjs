@@ -3,6 +3,7 @@
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { sleep } from './moodle.mjs';
+import { recordChanges } from './timetable-changes.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIMEOUT_MS = 20000;
@@ -136,6 +137,8 @@ export async function syncTimetable() {
     const events = parseIcs(text);
     if (!events.length) throw new Error('iCal vide : emploi du temps conservé');
     await rt.db.tx(function* (t) {
+      // Comparé à l'ancien avant de le remplacer, dans la même transaction.
+      yield* recordChanges(t, { source: url, events, now: Math.floor(Date.now() / 1000), isExam: (e) => EXAM_TYPES.includes(e.type) });
       yield t.exec('DELETE FROM timetable');
       for (const e of events) yield t.run('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)', e.uid, e.start, e.end, e.code, e.title, e.type, e.location, e.teacher, e.grp);
     });

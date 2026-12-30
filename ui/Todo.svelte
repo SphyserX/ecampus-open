@@ -1,6 +1,8 @@
 <script>
   import Icon from './Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
+  import SearchResults from './SearchResults.svelte';
+  import { wordsOf, hasAll, fold } from '../core/match.mjs';
   import { app, ui, startSync, syncShown, Banners, textes } from '$plateforme';
   import { route, go, onBack } from './nav.svelte.js';
   import { pull } from './pull.js';
@@ -9,6 +11,7 @@
   let query = $state('');
   let course = $state(0);
   let searching = $state(false);
+  let found = $state(0); // résultats hors devoirs (SearchResults)
   let showDone = $state(null);
   let pulled = $state(0);
   let searchEl = $state();
@@ -27,8 +30,7 @@
   const items = $derived(
     [...(app.data?.assignments ?? []), ...exams].sort((a, b) => (a.duedate ?? Infinity) - (b.duedate ?? Infinity)).filter((a) => {
       if (course && a.courseId !== course) return false;
-      const q = query.trim().toLowerCase();
-      return !q || a.name.toLowerCase().includes(q) || (courseName[a.courseId] ?? '').toLowerCase().includes(q);
+      return hasAll(wordsOf(query), fold(`${a.name} ${courseName[a.courseId] ?? ''}`));
     }),
   );
   const chips = $derived((app.data?.courses ?? []).filter((c) => app.data.assignments.some((a) => a.courseId === c.id) || exams.some((e) => e.courseId === c.id)));
@@ -71,7 +73,8 @@
 
 
   $effect(() => { if (searching) searchEl?.focus(); });
-  $effect(() => { if (searching) return onBack(closeSearch); });
+  // Retour : la recherche ne se ferme que depuis la liste, pas sous un résultat ouvert.
+  $effect(() => { if (searching && route.hash === '#/') return onBack(closeSearch); });
   const openSearch = () => { mainEl?.scrollTo({ top: 0 }); searching = true; };
   const closeSearch = () => { searching = false; query = ''; course = 0; };
   const syncing = $derived(syncShown());
@@ -101,7 +104,7 @@
   <header class="appbar large" bind:this={headEl}>
     {#if searching}
       <div class="searchbar">
-        <input bind:this={searchEl} type="search" enterkeyhint="search" placeholder="Devoir ou cours" aria-label="Rechercher" bind:value={query} />
+        <input bind:this={searchEl} type="search" enterkeyhint="search" placeholder="Devoir, fichier, annonce…" aria-label="Rechercher" bind:value={query} />
         <button class="iconbtn" aria-label="Fermer la recherche" onclick={closeSearch}><Icon name="x" /></button>
       </div>
     {:else}
@@ -159,9 +162,9 @@
 
   {#if app.loading}
     <div class="group">{#each [0, 1, 2, 3, 4] as i}<div class="skrow"><div class="sk"></div><div class="sk"></div></div>{/each}</div>
-  {:else if !groups.length && !showNow && !app.data?.setup?.tokenSet}
+  {:else if !groups.length && !showNow && !app.data?.setup?.tokenSet && !searching}
     <div class="empty"><Icon name="list" /><b>Pas encore connecté</b><span>Connecte-toi à eCampus pour voir tes devoirs, tes cours et ton agenda.</span><button class="btn pri gact" onclick={() => (ui.token = true)}>Se connecter</button></div>
-  {:else if !groups.length && !showNow}
+  {:else if !groups.length && !showNow && !(searching && found !== 0)}
     <div class="empty"><Icon name={query || course ? 'search' : 'check'} /><b>{query || course ? 'Aucun résultat' : 'Rien à rendre'}</b><span>{query || course ? 'Essaie un autre mot ou un autre cours.' : 'Tous tes devoirs sont rendus.'}</span></div>
   {/if}
 
@@ -190,4 +193,6 @@
       </div>
     {/if}
   {/each}
+
+  {#if searching}<SearchResults {query} {course} bind:count={found} />{/if}
 </main>

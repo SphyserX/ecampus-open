@@ -4,7 +4,7 @@
   import { app, startSync, loadOverview } from './store.svelte.js';
   import { theme, setTheme } from '../../../../ui/theme.svelte.js';
   import { ui } from './store.svelte.js';
-  import { syncAgo, bytes } from '../../../../ui/format.js';
+  import { syncAgo, bytes, importSummary } from '../../../../ui/format.js';
   import { toast } from './toast.js';
   import { saveDocument, openDocument } from '../../../platform/capacitor.mjs';
   import { notifyState, askNotify, askExact, backgroundHours, setBackgroundHours } from '../../../platform/notify.mjs';
@@ -32,7 +32,7 @@
   async function save(patch) {
     const prev = prefs;
     prefs = { ...prefs, ...patch };
-    const r = await fetch('/api/notif-prefs', { method: 'PUT', body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, ann: prefs.ann, msg: prefs.msg }) });
+    const r = await fetch('/api/notif-prefs', { method: 'PUT', body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, ann: prefs.ann, msg: prefs.msg, edt: prefs.edt }) });
     prefs = r.ok ? await r.json() : prev;
   }
   const toggle = (key, tok) => save({ [key]: prefs[key].includes(tok) ? prefs[key].filter((x) => x !== tok) : [...prefs[key], tok] });
@@ -65,7 +65,8 @@
   // Notes perso : export dans un fichier choisi, import d'un export (la note la plus récente l'emporte).
   async function exportNotes() {
     const data = await (await fetch('/api/notes/export')).json();
-    if (!data.notes.length) { toast('Aucune note à exporter.'); return; }
+    const total = data.notes.length + data.aliases.length;
+    if (!total) { toast('Aucune note à exporter.'); return; }
     try { await saveDocument(`notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2)); toast(`${data.notes.length} note${data.notes.length > 1 ? 's' : ''} exportée${data.notes.length > 1 ? 's' : ''}.`); } catch (e) { if (e.code !== 'cancelled') toast(e.code === 'noapp' ? e.message : 'Export impossible.'); }
   }
   async function importNotes() {
@@ -74,7 +75,7 @@
     const r = await fetch('/api/notes/import', { method: 'POST', body: text });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { toast(j.error ?? 'Import impossible.'); return; }
-    toast(`Import : ${j.added} ajoutée(s), ${j.replaced} remplacée(s), ${j.kept} gardée(s) (plus récente ici).`, { ms: 6000 });
+    toast(importSummary(j), { ms: 6000 });
     ui.rev++;
   }
 
@@ -121,6 +122,10 @@
       <div class="setrow">
         <span class="lb">Annonces des professeurs</span>
         <button class="switch" role="switch" aria-checked={prefs.ann} aria-label="Annonces des professeurs" onclick={() => save({ ann: !prefs.ann })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Changements d'emploi du temps<span class="hint">Cours annulé, ajouté, déplacé ou salle changée. Vérifié à l'ouverture de l'appli</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.edt} aria-label="Changements d'emploi du temps" onclick={() => save({ edt: !prefs.edt })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Messages sur l'appli<span class="hint">Pannes connues, informations importantes</span></span>
@@ -182,7 +187,7 @@
       <button class="switch" role="switch" aria-checked={files?.wifiOnly ?? true} aria-label="Télécharger en Wi-Fi seulement" disabled={!files} onclick={() => setWifi(!files.wifiOnly)}></button>
     </div>
     <div class="setrow">
-      <span class="lb">Notes perso<span class="hint">Sauvegarde dans un fichier, ou reprise d'une sauvegarde</span></span>
+      <span class="lb">Notes perso<span class="hint">Notes et noms de matières, dans un fichier à garder ou à reprendre</span></span>
       <span class="tbtns"><button class="tbtn" onclick={exportNotes}>Exporter</button><button class="tbtn" onclick={importNotes}>Importer</button></span>
     </div>
   </div>
