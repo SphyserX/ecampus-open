@@ -617,6 +617,58 @@ public class EcampusPlugin extends Plugin {
         });
     }
 
+    // ---- Widget et partage reçu d'une autre appli ----
+
+    /** Redessine le widget après un changement fait dans l'appli. */
+    @PluginMethod
+    public void refreshWidget(PluginCall call) {
+        android.content.Context app = getContext().getApplicationContext();
+        Widgets.INSTANCE.getPool().execute(() -> Widgets.INSTANCE.refresh(app));
+        call.resolve();
+    }
+
+    /** { share: null | { id, problem, files: [{ name, size }] } } : partage en attente de son devoir. */
+    @PluginMethod
+    public void pendingShare(PluginCall call) {
+        Share share = ShareInbox.INSTANCE.get();
+        JSObject r = new JSObject();
+        if (share == null) { r.put("share", org.json.JSONObject.NULL); call.resolve(r); return; }
+        JSObject s = new JSObject();
+        s.put("id", share.getId());
+        s.put("problem", share.getProblem());
+        s.put("files", sharedFiles(share.getFiles()));
+        r.put("share", s);
+        call.resolve(r);
+    }
+
+    /** { id, assignId } -> { files: [{ path, name, size }] }, rangés sous depots/<id>/ comme après « Ajouter des fichiers ». */
+    @PluginMethod
+    public void claimShare(PluginCall call) {
+        java.util.List<SharedFile> files = ShareInbox.INSTANCE.claim(getContext(), call.getString("id", ""), longOption(call, "assignId", 0L));
+        if (files == null) { call.reject("Les fichiers partagés ne sont plus là : partage-les à nouveau.", "gone"); return; }
+        JSObject r = new JSObject();
+        r.put("files", sharedFiles(files));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void dropShare(PluginCall call) {
+        ShareInbox.INSTANCE.drop(getContext(), call.getString("id"));
+        call.resolve();
+    }
+
+    private static JSArray sharedFiles(java.util.List<SharedFile> files) {
+        JSArray out = new JSArray();
+        for (SharedFile file : files) {
+            JSObject f = new JSObject();
+            f.put("path", file.getPath());
+            f.put("name", file.getName());
+            f.put("size", file.getSize());
+            out.put(f);
+        }
+        return out;
+    }
+
     // ---- Rappels et synchro en arrière-plan (Reminders.kt, SyncWorker.kt) ----
 
     /** Remplace les rappels programmés : { items: [{ id, at, title, body, route, assignId ou quizId?, due?, pending? }] }. */

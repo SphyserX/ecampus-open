@@ -10,7 +10,7 @@ import { depositRoute } from '../../core/deposit.mjs';
 import { clearScodoc } from '../../core/scodoc.mjs';
 import { fetchFile, courseState, startCourse, deleteFiles, usage, setWifiOnly, OfflineError } from './offline.mjs';
 import { planReminders } from './reminders.mjs';
-import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds } from './deposit.mjs';
+import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds, depositTargets } from './deposit.mjs';
 import { connect } from './auth.mjs';
 import { credentialsState, notesAvailable } from './scodoc.mjs';
 import { VERSION } from './version.mjs';
@@ -93,6 +93,7 @@ export function createApi() {
   app.put('/api/files/settings', async (c) => { await setWifiOnly((await body(c)).wifiOnly !== false); return c.json(await usage()); });
 
   // ---- Dépôt (préparé sur le téléphone, envoyé seulement sur demande) ----
+  app.get('/api/deposit/targets', async (c) => c.json(await depositTargets()));
   app.get('/api/assignments/:id/deposit', depositRoute((id) => getDeposit(id)));
   app.post('/api/assignments/:id/deposit/files', depositRoute(async (id, c) => addFiles(id, (await body(c)).files ?? [])));
   app.delete('/api/assignments/:id/deposit/files/:fid', depositRoute((id, c) => removeFile(id, Number(c.req.param('fid')))));

@@ -8,6 +8,7 @@
   import { bytes, offLabel } from '../../../../ui/format.js';
   import { toast } from './toast.js';
   import { pickFiles } from '../../../platform/capacitor.mjs';
+  import { depositNotes } from './deposit-notes.js';
 
   let { d, onsaved, bar = $bindable(false) } = $props();
 
@@ -56,11 +57,7 @@
     const r = await api('/files', 'POST', { files });
     if (!r.ok) throw new Error(r.error);
     dep = r; result = null; onsaved();
-    // Noms changés pour eCampus (caractères refusés, doublon) et versions d'eCampus remplacées : dits tout de suite.
-    const notes = [
-      ...(r.renamed ?? []).map((x) => `« ${x.from} » sera envoyé sous le nom « ${x.to} ».`),
-      ...(r.replaced ?? []).map((n) => `« ${n} » remplacera la version déjà sur eCampus.`),
-    ];
+    const notes = depositNotes(r);
     if (notes.length) toast(notes.join(' '), { ms: 4000 + 2000 * notes.length });
   });
   const removeAdded = (f) => run(async () => { const r = await api(`/files/${f.id}`, 'DELETE'); if (r.ok) dep = r; onsaved(); });

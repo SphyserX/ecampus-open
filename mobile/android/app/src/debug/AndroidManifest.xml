@@ -3,4 +3,10 @@
      qu'avec la permission réseau local. L'APK réel n'en a pas besoin (eCampus est public). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- Essais sur émulateur : un hôte pour le widget, et une « autre appli » qui partage des fichiers. -->
+    <application>
+        <activity android:name=".WidgetHostActivity" android:exported="true" android:taskAffinity=".essais" />
+        <activity android:name=".ShareTestActivity" android:exported="true" android:taskAffinity=".essais" />
+    </application>
 </manifest>

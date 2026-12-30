@@ -13,12 +13,21 @@
   import WhatsNew from './lib/WhatsNew.svelte';
   import Notice from './lib/Notice.svelte';
   import IcalSheet from '../../../ui/IcalSheet.svelte';
+  import ShareSheet from './lib/ShareSheet.svelte';
+  import { calendarDay } from './lib/deeplink.js';
+  import { untrack } from 'svelte';
   import { app, loadOverview, startSync, syncShown, ui } from './lib/store.svelte.js';
   import { NAV as tabs, route, go, flags } from '../../../ui/nav.svelte.js';
   import TaskSheet from '../../../ui/TaskSheet.svelte';
   import { toDo, workOf, firstShown } from '../../../ui/format.js';
 
   loadOverview();
+
+  // Widget : jour de l'agenda touché.
+  $effect(() => {
+    const day = calendarDay(route.hash);
+    if (day) untrack(() => { go('#/calendar', { replace: true }); ui.calDay = day; });
+  });
 
   const wideMq = matchMedia('(min-width: 861px)');
   let wide = $state(wideMq.matches);
@@ -87,3 +96,4 @@
 <WhatsNew />
 <TaskSheet />
 <IcalSheet />
+<ShareSheet />
