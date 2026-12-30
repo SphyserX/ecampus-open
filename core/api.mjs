@@ -1,6 +1,6 @@
 // Routes communes au web et au mobile : écrans lus dans la base, réglages, synchro demandée. Le serveur les monte derrière son mot de
 // passe (server/app.mjs) ; l'appli Android les sert elle-même (mobile/local/routes.mjs). Aucune ne lit le réseau pour répondre, sauf
-// la vérification d'un lien d'emploi du temps et la relecture du bulletin. Une route propre à une plateforme se déclare dans sa couche, pas ici.
+// la vérification d'un lien d'emploi du temps, la relecture du bulletin et la répartition des notes d'une évaluation. Une route propre à une plateforme se déclare dans sa couche, pas ici.
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { siteUrl, hasToken } from './moodle.mjs';
@@ -12,7 +12,7 @@ import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXA
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
 import { finalize, depositRoute } from './deposit.mjs';
 import { activeMessages, dismissMessage } from './messages.mjs';
-import { syncScodoc, semesters, bulletin, newCount, markSeen } from './scodoc.mjs';
+import { syncScodoc, semesters, bulletin, newCount, markSeen, gradeSpread } from './scodoc.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 export const err = (c, status, error) => c.json({ error }, status);
@@ -57,6 +57,11 @@ export function mountCore(app) {
   // Relecture du bulletin tout de suite (tirer pour actualiser) ; l'erreur éventuelle est rendue en français.
   app.post('/api/grades/sync', async (c) => {
     try { await syncScodoc(); return c.json({ ok: true }); } catch (e) { return err(c, 502, e.message); }
+  });
+
+  // Répartition des notes de la promo à une évaluation : totaux par tranche d'un point, jamais la liste des notes.
+  app.get('/api/grades/spread/:id', async (c) => {
+    try { const r = await gradeSpread(c.req.param('id')); return r ? c.json(r) : err(c, 404, 'Évaluation introuvable dans ton bulletin.'); } catch (e) { return err(c, 502, e.message); }
   });
 
   // Notes affichées à l'écran : plus rien de « nouveau » (pastille de l'onglet retirée).

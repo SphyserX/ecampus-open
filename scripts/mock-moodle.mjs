@@ -73,6 +73,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
         <input type="hidden" name="execution" value="e1s1"><input type="hidden" name="_eventId" value="submit"><input type="hidden" name="geolocation" value=""></form>`);
       if (request.method !== 'POST') return form();
       const f = new URLSearchParams(await request.text());
+      state.logins = (state.logins ?? 0) + 1;
       if (f.get('password') === 'maintenance') return page('<h1>Maintenance</h1><p>Requête invalid pour le moment, réessayez plus tard.</p>', 503);
       const service = url.searchParams.get('service') ?? '';
       return f.get('username') === 'etudiant' && f.get('password') === 'mot-de-passe-fictif' && f.get('execution') === 'e1s1'
@@ -119,7 +120,13 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       if (!scLogged) return Response.json({ redirect: 'login' });
       const q = url.searchParams.get('q');
       if (q === 'semestresEtudiant') return Response.json([{ formsemestre_id: 101, titre_num: 'Semestre 1 (fictif)', date_debut: '2026-09-01' }]);
-      return Response.json({ 'relevé': { publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' } }, ues: {}, ressources: { R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', coef: '1', note: { value: '14.00' } }] } }, saes: {} } });
+      // Notes de la promo à une évaluation, sans nom : « too low » sous 6 notes ; l'IUT peut fermer cette lecture.
+      if (q === 'listeNotes') {
+        state.spreads = (state.spreads ?? 0) + 1;
+        const list = { 1: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 2: ['too low'] }[url.searchParams.get('eval')];
+        return Response.json(list ?? { erreur: "L'histogramme n'est pas activé" });
+      }
+      return Response.json({ 'relevé': { publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' } }, ues: { 'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90' } }, 'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '09.40', moy: '12.30' } } }, ressources: { R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5 } }, { id: 2, description: 'TP noté', coef: '1', note: { value: 'ABS', min: '06.00', max: '17.00', moy: '11.80' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1 } }, { id: 3, description: 'Examen', coef: '2', note: { value: '~', min: '~', max: '~', moy: '~' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0 } }, { id: 4, description: 'Évaluation bloquée', coef: '1', note: {}, poids: {} }] } }, saes: {} } });
     }
     // ---- Faux flux iCal de classe (DS, soutenance et TD à venir) ----
     if (url.pathname === '/cal/ical/G1-FICTIF/schedule.ics') {

@@ -5,7 +5,7 @@ import { createSyncDb } from '../core/db.mjs';
 import { serverNet, getToken } from './net.mjs';
 import { runNotifications, notifyTokenExpired, clearTokenAlert, notifyMessage } from './notify.mjs';
 import { renewEnabled, renewToken } from './renew.mjs';
-import { notesEnabled, readBulletin, scodocStatus } from './scodoc.mjs';
+import { notesEnabled, readBulletin, readNotes, scodocStatus } from './scodoc.mjs';
 import { overview } from './overview.mjs';
 import { REPO } from './version.mjs';
 import { setMeta } from './db.mjs';
@@ -43,7 +43,7 @@ export function initRuntime(opts) {
       tokenExpired: notifyTokenExpired,
       synced: () => runNotifications(),
     },
-    bulletin: { enabled: async () => notesEnabled(), read: readBulletin, status: async () => scodocStatus() },
+    bulletin: { enabled: async () => notesEnabled(), read: readBulletin, notes: readNotes, status: async () => scodocStatus() },
     messages: {
       ...base.messages,
       enabled: () => !off(rt.env.BROADCAST_CHECK),

@@ -195,6 +195,22 @@ test('notes (ScoDoc) : identifiants vérifiés, mot de passe chiffré en base, s
   assert.equal(g.status.error, null);
   assert.equal(g.bulletin.moyenne, 13.5);
   assert.equal(g.bulletin.modules[0].titre, 'Cours fictif 1');
+  // Répartition des notes d'une évaluation : totaux par tranche seulement, et uniquement pour une évaluation du bulletin.
+  const spreadOf = async (id) => { const r = await req(`/api/grades/spread/${id}`, {}, cookie); return { status: r.status, body: await r.json() }; };
+  const seen = await spreadOf(1);
+  assert.equal(seen.status, 200);
+  assert.deepEqual(Object.keys(seen.body).sort(), ['counts', 'total']);
+  assert.equal(seen.body.total, 28);
+  assert.deepEqual((await spreadOf(2)).body, { few: true });
+  const before = mock.state.spreads;
+  assert.equal((await spreadOf(999)).status, 404, 'évaluation absente du bulletin');
+  assert.equal((await spreadOf('1%20OR%201')).status, 404);
+  assert.equal(mock.state.spreads, before, 'aucun appel au site des bulletins');
+  const off = await spreadOf(3);
+  assert.equal(off.status, 502);
+  assert.match(off.body.error, /désactivé/);
+  assert.equal(getMeta('scodoc_error') ?? '', '', 'une répartition ratée ne marque pas le bulletin en erreur');
+  assert.equal((await req('/api/grades/spread/1')).status, 401);
   assert.equal((await req('/api/settings/scodoc', { method: 'DELETE' }, cookie)).status, 200);
   const after = await (await req('/api/grades', {}, cookie)).json();
   assert.deepEqual([after.status.configured, after.bulletin], [false, null]);

@@ -62,6 +62,8 @@ import org.json.JSONObject;
 public class EcampusPlugin extends Plugin {
     private static final int MAX_BODY = 32 * 1024 * 1024;
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
+    /** Site des bulletins : une lecture à la fois (Scodoc est synchronisé), sans occuper les fils des autres appels. */
+    private final ExecutorService grades = Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor();
 
     /** Icônes des barres système accordées au thème de l'appli (forcé clair ou sombre, différent de celui du téléphone). */
@@ -137,13 +139,27 @@ public class EcampusPlugin extends Plugin {
     /** Bulletin ScoDoc, notes seules : -> { semestres: [{ id, semestre, releve }] }. Codes d'échec : voir Scodoc.fetch. */
     @PluginMethod
     public void scodoc(PluginCall call) {
-        pool.execute(() -> {
+        grades.execute(() -> {
             try {
                 JSObject r = new JSObject();
                 r.put("semestres", Scodoc.fetch(getContext()));
                 call.resolve(r);
             } catch (Scodoc.Failure f) {
                 call.reject(f.detail == null ? "Bulletin indisponible." : f.detail, f.code);
+            }
+        });
+    }
+
+    /** Notes de la promo à une évaluation, sans nom : { id } -> { notes: [nombres] }. Codes d'échec : voir Scodoc.notes. */
+    @PluginMethod
+    public void scodocNotes(PluginCall call) {
+        grades.execute(() -> {
+            try {
+                JSObject r = new JSObject();
+                r.put("notes", Scodoc.notes(getContext(), call.getString("id")));
+                call.resolve(r);
+            } catch (Scodoc.Failure f) {
+                call.reject(f.detail == null ? "Répartition indisponible." : f.detail, f.code);
             }
         });
     }

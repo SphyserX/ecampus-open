@@ -5,7 +5,12 @@ Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version
 ## 1.7.0
 
 ### Nouveautés
+- **Détail de chaque note.** Touche une évaluation pour voir la note la plus basse, la moyenne et la plus haute de la promo, et son poids dans chaque compétence.
+- **Répartition de la promo.** Dans ce détail, « Voir la répartition » affiche un histogramme des notes, avec la tienne en bleu. Il reste masqué quand il y a trop peu de notes pour rester anonyme.
 - **Canal stable ou dev.** Réglages, Appli, « Canal de mise à jour » : « Dev » propose les versions de développement en avance, avec leurs bugs possibles. « Stable » reste le choix par défaut. Au retour en « Stable », tu gardes ta version jusqu'à la prochaine version stable.
+
+### Corrections
+- **Notes.** Une matière dépliée ne se referme plus quand le bulletin est relu. Après un changement de mot de passe universitaire, l'ancien n'est plus envoyé plusieurs fois de suite par des lectures simultanées.
 
 ## 1.6.1
 

@@ -1212,6 +1212,35 @@ const CASES = {
     const ev = await p.js(`(${sel('details.gmod[open]')})?.innerText ?? ""`);
     check('ressource dépliée : « Contrôle » noté 14,00', /Contrôle/.test(ev) && /14,00/.test(ev), ev.replace(/\s+/g, ' '));
 
+    console.log('-- détail d\'une évaluation et répartition de la promo (lue par le natif)');
+    const text = (css) => p.js(`((${sel(css)})?.innerText ?? "").replace(/\\s+/g, " ")`);
+    await p.tap(sel('.gev summary')); await sleep(500);
+    const stat = await text('.gstat'), poids = await text('.gpoids');
+    check(`plus basse, moyenne, plus haute (${stat})`, /4,50.*12,10.*18,00/.test(stat), stat || 'absentes');
+    check(`poids par compétence (${poids})`, /Administrer les réseaux \(fictif\) 1 Connecter les entreprises \(fictif\) 0,5/.test(poids), poids || 'absents');
+    await p.tap(button('/^Voir la répartition$/'));
+    check('histogramme affiché', await p.until(sel('.gplot[role=slider]'), 20000), await text('.gspread'));
+    check('sa propre tranche annoncée', (await text('.gread')) === '3 notes entre 14 et 15, dont la tienne', await text('.gread'));
+    await sleep(600);
+    if (process.env.E2E_SHOTS) writeFileSync(`${process.env.E2E_SHOTS}/repartition.png`, execFileSync('adb', ['-s', S, 'exec-out', 'screencap', '-p'], { maxBuffer: 64e6 }));
+    await p.tap(sel('.gcol:nth-child(11)'));
+    check('barre touchée : son nombre de notes', await p.until(`(${sel('.gread')})?.textContent === "3 notes entre 10 et 11"`, 3000), await text('.gread'));
+    await p.tap(button('/^Masquer$/'));
+    check('« Masquer » referme l\'histogramme', await p.until(`!(${sel('.gplot')})`, 3000), 'encore là');
+    // Sans réseau : message lisible, puis « Réessayer » une fois le réseau revenu.
+    const tp = '[...document.querySelectorAll(".gev")].find(e=>/TP noté/.test(e.textContent))';
+    airplane(true); await sleep(3000);
+    try {
+      await p.tap(sel('details.gmod:not([open]) summary')); await sleep(500);
+      check('« TP noté » déplié', await p.tap(`${tp}?.querySelector("summary")`), 'absent'); await sleep(500);
+      check('« Voir la répartition » touché', await p.tap(`${tp}?.querySelector(".btn.gsee")`), 'absent');
+      const failed = '[...document.querySelectorAll(".gspread [role=status]")].map(e=>e.textContent).join()';
+      check('sans réseau : panne expliquée', await p.until(`/bulletins|connexion/.test(${failed})`, 30000), await p.js(failed));
+      console.log(`       message : ${await p.js(failed)}`);
+    } finally { airplane(false); await sleep(5000); }
+    await p.tap(button('/^Réessayer$/'));
+    check('« Réessayer » : trop peu de notes, rien de dévoilé', await p.until('[...document.querySelectorAll(".gspread")].some(e=>/Trop peu de notes/.test(e.textContent))', 25000), await text('.gspread'));
+
     console.log('-- token expiré : reconnexion automatique sans geste');
     await fetch(`${MOCK}/__rotate`);
     o = await syncNow(p);
@@ -1234,6 +1263,7 @@ const CASES = {
 
     p = await launch(5000);
     check('Réglages ouverts', await openSettings(p), 'feuille fermée');
+    await p.until(button('/^Oublier$/')); // identifiants connus quelques secondes après un démarrage à froid
     check('« Oublier » touché', await p.tap(button('/^Oublier$/')), 'absent');
     await sleep(600);
     check('« Oublier » confirmé', await p.tap('document.querySelector(".setgroup.confirm .btn.danger")'), 'confirmation absente');
