@@ -198,6 +198,7 @@ button.card:active { transform: scale(.985); }
 .qrow .item { flex: 1; min-width: 0; padding-right: 6px; }
 .qrow .tbtn { margin-right: 8px; padding: 0 8px; font-size: 15px; }
 .item + .qrow::before, .qrow + .item::before, .qrow + .qrow::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--line); z-index: 1; }
+.content { display: contents; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .item[aria-current=true] { background: var(--acbg); }
 .item[aria-current=true]::before, .item[aria-current=true] + .item::before { border-color: transparent; }
@@ -528,7 +529,7 @@ html[data-dir=back]::view-transition-new(root) { z-index: 1; animation: vt-retur
 }
 @media (min-width: 861px) and (max-width: 1100px) {
   .app { grid-template-columns: 76px minmax(340px, 420px) 1fr; } .app.page { grid-template-columns: 76px 1fr; }
-  .rail .brand, .nav span, .syncline span { display: none; } .nav { justify-content: center; } .nav b { position: absolute; top: 2px; right: 8px; margin: 0; }
+  .rail .brand, .nav span { display: none; } .syncline span:not(.vh) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .nav { justify-content: center; } .nav b { position: absolute; top: 2px; right: 8px; margin: 0; }
 }
 @keyframes pulse { 50% { opacity: .25; } }
 
@@ -662,6 +663,27 @@ summary.geval:active { background: var(--press); }
 .chipx.new { background: var(--acbg); color: var(--ac); }
 .item .t .chipx.new, .geval .main span .chipx.new { margin-left: 8px; vertical-align: 1px; }
 .glegend { margin: 18px 28px 0; font-size: 13px; line-height: 1.45; color: var(--mu); max-width: 60ch; }
+.glegend + .glegend { margin-top: 8px; }
+/* Simulateur de moyenne : bandeau collé sous la barre, champs à la place des notes. */
+.simgo { grid-column: 1 / -1; margin-top: 12px; justify-self: start; }
+.simbar { position: sticky; top: calc(var(--bar) + var(--st)); z-index: 5; padding: 0 12px 8px; background: var(--bg); }
+.simbox { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 18px; background: var(--acbg); font-size: 14px; line-height: 1.35; }
+.simbox p { flex: 1; min-width: 0; margin: 0; }
+.simbox small { display: block; font-size: 13px; }
+.simbox .btn { flex: none; background: var(--surf); box-shadow: none; }
+.simval, .simdelta, .delta { font-variant-numeric: tabular-nums; }
+.gsum .simdelta { display: inline-block; margin: 8px 8px 0 0; font-size: 15px; font-weight: 700; }
+.item .when small.delta { font-weight: 700; color: var(--tx); }
+.item .s.simwhy { white-space: normal; }
+.gev .geval.sim { grid-template-columns: 1fr auto; }
+.gev .geval.sim.added { grid-template-columns: 1fr auto 44px; padding-right: 4px; }
+.geval .main small.simtag { color: var(--tx); font-weight: 650; }
+.geval .main small.simerr { color: var(--late); font-weight: 600; }
+.simin { width: 76px; height: 44px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 12px; background: var(--surf); font-size: 16px; font-weight: 650; text-align: center; font-variant-numeric: tabular-nums; }
+.simin[aria-invalid=true] { border-color: var(--late); }
+.geval .coef { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--mu); }
+.geval .coef .simin { width: 60px; }
+.simadd .addnote { padding: 0 16px 0 28px; }
 .badge.new { background: var(--pri); color: var(--onpri); }
 .nav b.new { background: var(--pri); color: var(--onpri); }
 /* Accueil : barre compacte collante quand le grand titre est sorti de l'écran (elle ne prend aucune place). */
@@ -669,12 +691,14 @@ summary.geval:active { background: var(--press); }
 .appbar.mini .mtitle { display: flex; align-items: baseline; gap: 10px; font-size: 19px; font-weight: 700; letter-spacing: -.015em; }
 @keyframes minibar { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .appbar.mini { animation: none; } }
-/* Écran étroit, avec « + », recherche et réglages : la date prend toute la largeur, et le retard passe sous le titre réduit. */
+/* « + », recherche et réglages à côté du titre seulement : la date et l'état de la synchro prennent toute la largeur, à
+   toutes les tailles (de 381 à 430 px, et dans la colonne du grand écran, ils passaient sur deux lignes). */
+.appbar.large { flex-wrap: wrap; }
+.appbar.large .grow { display: contents; }
+.appbar.large .date { width: 100%; }
+.appbar.large h1 { flex: 1; min-width: 0; }
+/* Écran étroit : le retard passe sous le titre réduit. */
 @media (max-width: 380px) {
-  .appbar.large { flex-wrap: wrap; }
-  .appbar.large .grow { display: contents; }
-  .appbar.large .date { width: 100%; }
-  .appbar.large h1 { flex: 1; min-width: 0; }
   .appbar.mini .mtitle { flex-direction: column; gap: 0; line-height: 1.2; }
   .appbar.mini .latecount { font-size: 13px; }
 }

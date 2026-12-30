@@ -38,7 +38,7 @@
   const long = (html) => html.replace(/<[^>]*>/g, '').length > 260;
 </script>
 
-<main class="screen page-inner" aria-label="Annonces" bind:this={pageEl}>
+<section class="screen page-inner" aria-label="Annonces" bind:this={pageEl}>
   <header class="appbar"><div class="grow"><h1>Annonces</h1></div><SettingsButton /></header>
   <div class="segbar"><div class="seg wide" role="group" aria-label="Type" style="--n:2; --i:{tab === 'ann' ? 0 : 1}">
     <button aria-pressed={tab === 'ann'} onclick={() => (tab = 'ann')}>Annonces{data?.announcements.length ? ` · ${data.announcements.length}` : ''}</button>
@@ -72,4 +72,4 @@
       </div>
     {:else if data}<div class="empty"><Icon name="bell" /><b>Aucune notification</b></div>{/if}
   {/if}
-</main>
+</section>
