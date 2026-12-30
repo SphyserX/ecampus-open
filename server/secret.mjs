@@ -10,6 +10,10 @@ import { b64u, unb64u } from './webpush.mjs';
 
 const enc = new TextEncoder();
 const subtle = globalThis.crypto.subtle;
+
+// Empreinte SHA-256 de plusieurs valeurs. Elle se casse vite sur un mot de passe : à garder chiffrée.
+export const fingerprint = async (...parts) => [...new Uint8Array(await subtle.digest('SHA-256', enc.encode(parts.join('\0'))))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
 // 100 000 : plafond de WebCrypto sur Cloudflare Workers, valable aussi pour Node.
 const DEFAULT_ITERATIONS = 100000;
 

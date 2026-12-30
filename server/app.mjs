@@ -168,20 +168,21 @@ export function createApp() {
     if (wait) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(wait / 60)} min.`);
     let user = String(b.username ?? '').trim(), password = String(b.password ?? '');
     // Identifiants gardés : envoyés au même hôte de connexion seulement ; saisis à l'instant : l'hôte est appris.
-    let expectedHost = null;
+    let expectedHost = null, fromStore = false;
     if (!user && !password) {
       // Identifiants gardés mais illisibles (APP_PASSWORD changé depuis) : comme s'il n'y en avait pas.
       const stored = await storedCredentials().catch(() => null);
       if (!stored) return err(c, 400, 'Identifiant et mot de passe requis (ceux qui étaient gardés sont illisibles : ressaisis-les).');
       ({ user, password } = stored);
       expectedHost = getMeta('sso_host');
+      fromStore = true;
     }
     // Le verrou est relu après la lecture des identifiants, puis l'essai est compté avant l'attente du réseau.
     const locked = lockedFor(nowSec(), 'sso_fail');
     if (locked) return err(c, 429, `Trop d'essais. Réessaie dans ${Math.ceil(locked / 60)} min.`);
     recordFailure(nowSec(), 'sso_fail');
     let token, info;
-    try { token = await tokenFromCredentials({ username: user, password, expectedHost, accept: async (t) => { info = await siteInfo(t); } }); } catch (e) {
+    try { token = await tokenFromCredentials({ username: user, password, expectedHost, stored: fromStore, accept: async (t) => { info = await siteInfo(t); } }); } catch (e) {
       if (!(e instanceof SsoRefusedError)) releaseFailure('sso_fail');
       if (e instanceof SsoError) return err(c, 400, e.message);
       return err(c, 502, 'Connexion à eCampus impossible pour le moment. Réessaie plus tard.');
@@ -189,7 +190,7 @@ export function createApp() {
     clearFailures('sso_fail');
     await saveToken(c, token, info);
     if (!hasStoredCredentials()) setMeta('notes_on', '');
-    await saveCredentials(user, password);
+    if (!fromStore) await saveCredentials(user, password); // déjà gardés : un refus par un autre CAS reste retenu
     setMeta('renew_token', '1'); setMeta('renew_error', '');
     return c.json({ ok: true, renew: renewState() });
   });
@@ -223,7 +224,7 @@ export function createApp() {
       return err(c, 502, 'Le site des bulletins ne répond pas pour le moment. Réessaie plus tard.');
     }
     clearFailures('scodoc_fail');
-    await saveCredentials(user, password);
+    if (fromStore) setMeta('scodoc_blocked', ''); else await saveCredentials(user, password);
     setMeta('notes_on', '1');
     if (await requestTasks('notes', ['scodoc'])) rt.kick();
     return c.json({ ok: true });
