@@ -96,6 +96,9 @@ dependencies {
     implementation project(':capacitor-android')
     // Synchro en arrière-plan (SyncWorker, en Kotlin).
     implementation "androidx.work:work-runtime-ktx:2.12.0"
+    // Base de l'appli lue par le natif (Db.kt) avec la bibliothèque du plugin SQLite : mêmes versions que les siennes.
+    implementation "net.zetetic:sqlcipher-android:4.21.0@aar"
+    implementation "androidx.sqlite:sqlite:2.4.0"
     testImplementation "junit:junit:$junitVersion"
     // org.json réel pour les tests sur la machine : celui d'android.jar n'y est qu'une coquille.
     testImplementation "org.json:json:20240303"

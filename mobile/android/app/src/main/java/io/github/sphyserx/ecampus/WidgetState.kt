@@ -1,8 +1,8 @@
 package io.github.sphyserx.ecampus
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 

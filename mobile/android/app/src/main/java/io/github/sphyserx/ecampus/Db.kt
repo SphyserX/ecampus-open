@@ -3,7 +3,7 @@ package io.github.sphyserx.ecampus
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,20 +14,38 @@ fun <T> SQLiteDatabase.rows(sql: String, args: Array<String>? = null, read: (Cur
 /** Noms des colonnes d'une table ; vide si elle n'existe pas. */
 fun SQLiteDatabase.columns(table: String): List<String> = rows("PRAGMA table_info($table)") { it.getString(1) }
 
+/** Tout ou rien : ce que fait `body` est annulé s'il lève une exception. */
+inline fun <T> SQLiteDatabase.transaction(body: SQLiteDatabase.() -> T): T {
+    beginTransaction()
+    try {
+        return body().also { setTransactionSuccessful() }
+    } finally {
+        endTransaction()
+    }
+}
+
 /** Objets d'un tableau JSON. */
 fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
 
 /**
  * Accès natif à la base de l'appli (la même que celle du JS, fichier du plugin SQLite). Utilisé quand le JS ne tourne
- * pas : alarmes de rappel, synchro en arrière-plan. Attente de 5 s si le JS écrit au même moment.
+ * pas (alarmes de rappel, synchro en arrière-plan) et par le widget. Attente de 5 s si le JS écrit au même moment.
+ *
+ * Toujours avec la bibliothèque du plugin (SQLCipher, sans chiffrement), jamais avec le SQLite d'Android : deux copies
+ * de SQLite dans un même processus ne voient pas leurs verrous, et l'une peut défaire l'écriture en cours de l'autre
+ * (sqlite.org/howtocorrupt.html, § 2.2.1).
  */
 object Db {
     private const val FILE = "ecampusSQLite.db"
 
+    init {
+        System.loadLibrary("sqlcipher")
+    }
+
     fun <T> use(context: Context, block: (SQLiteDatabase) -> T): T? {
         val path = context.getDatabasePath(FILE)
         if (!path.isFile) return null
-        val db = SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READWRITE)
+        val db = SQLiteDatabase.openDatabase(path.path, "", null, SQLiteDatabase.OPEN_READWRITE, null)
         return try {
             db.rawQuery("PRAGMA busy_timeout = 5000", null).close()
             block(db)

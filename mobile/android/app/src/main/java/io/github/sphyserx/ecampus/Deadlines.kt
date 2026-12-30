@@ -2,9 +2,8 @@ package io.github.sphyserx.ecampus
 
 import android.content.ContentValues
 import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
-import androidx.core.database.sqlite.transaction
 import androidx.core.text.HtmlCompat
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 

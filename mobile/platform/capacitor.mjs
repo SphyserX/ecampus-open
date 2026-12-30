@@ -11,6 +11,8 @@ export async function capacitorDriver() {
   const db = exists ? await sqlite.retrieveConnection(DB_NAME, false) : await sqlite.createConnection(DB_NAME, false, 'no-encryption', 1, false);
   await db.open();
   await db.execute('PRAGMA foreign_keys = ON', false);
+  // Le natif (rappels, widget, synchro de fond) écrit parfois au même moment : attendre son tour au lieu d'échouer.
+  await db.query('PRAGMA busy_timeout = 5000');
   // Chaque instruction est envoyée seule et hors transaction implicite du plugin : les transactions sont celles de db.mjs.
   return {
     exec: async (sql) => { await db.execute(sql, false); },

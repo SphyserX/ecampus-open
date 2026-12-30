@@ -2,12 +2,10 @@ package io.github.sphyserx.ecampus
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.text.Html
 import android.util.Log
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteException
 import androidx.core.content.edit
-import androidx.core.database.sqlite.transaction
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -15,6 +13,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
