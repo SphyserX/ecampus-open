@@ -583,7 +583,8 @@ const CASES = {
       await placeWidget(320, 260);
       for (const [palette, [light, dark]] of Object.entries(wanted)) {
         for (const [mode, name, rgb] of [['Clair', 'light', light], ['Sombre', 'dark', dark]]) {
-          p.close(); p = await launch(3500);
+          // Synchro du démarrage finie : le choix attend son tour derrière elle, et l'arrêt forcé suit de deux secondes.
+          p.close(); p = await launch(3500); await settled(p);
           await pick(palette, mode);
           const want = JSON.stringify([palette, name, `rgb(${rgb})`]);
           check(`${palette}, ${mode.toLowerCase()} : appliqué`, await p.js(look) === want, await p.js(look));
