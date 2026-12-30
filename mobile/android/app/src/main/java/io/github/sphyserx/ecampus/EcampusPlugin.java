@@ -132,7 +132,7 @@ public class EcampusPlugin extends Plugin {
     @PluginMethod
     public void forgetCredentials(PluginCall call) {
         Credentials.clear(getContext());
-        Scodoc.forget();
+        Scodoc.forget(getContext());
         call.resolve();
     }
 

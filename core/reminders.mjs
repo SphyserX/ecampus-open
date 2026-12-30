@@ -6,7 +6,7 @@ import { getMeta, setMeta } from './db.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { courseLabels } from './names.mjs';
 import { upcomingExams } from './ical.mjs';
-import { bulletinNotices } from './scodoc.mjs';
+import { bulletinNotices, absenceNotices } from './scodoc.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -26,7 +26,7 @@ export function parseReminders(spec) {
 }
 
 // Réglages de rappels, modifiables dans l'appli (meta « notif_prefs », lue aussi par le natif Android). Sans réglage enregistré :
-// REMINDERS (serveur) ou 3d,1d,3h pour les devoirs, 2d pour les épreuves, nouveaux devoirs, notes, annonces et messages activés.
+// REMINDERS (serveur) ou 3d,1d,3h pour les devoirs, 2d pour les épreuves, nouveaux devoirs, notes, absences, annonces et messages activés.
 export const PRESETS = { assign: ['7d', '3d', '2d', '1d', '12h', '6h', '3h', '1h'], exam: ['7d', '3d', '2d', '1d', '12h', '3h', '1h'] };
 const MAX_LEAD = 60 * 86400;
 const DEFAULT = '3d,1d,3h';
@@ -39,7 +39,7 @@ export async function getPrefs() {
   return {
     assign: chosen(saved.assign, fromEnv.length ? fromEnv : parseReminders(DEFAULT)),
     exam: chosen(saved.exam, parseReminders('2d')),
-    news: saved.news !== false, grades: saved.grades !== false, ann: saved.ann !== false, msg: saved.msg !== false,
+    news: saved.news !== false, grades: saved.grades !== false, absences: saved.absences !== false, ann: saved.ann !== false, msg: saved.msg !== false,
   };
 }
 export async function setPrefs(p) {
@@ -52,7 +52,7 @@ export async function setPrefs(p) {
     return [...new Set(parsed.map((t) => t.token))];
   };
   const flag = (key) => (typeof p[key] === 'boolean' ? p[key] : cur[key]);
-  const next = { assign: norm(p.assign, 'assign'), exam: norm(p.exam, 'exam'), news: flag('news'), grades: flag('grades'), ann: flag('ann'), msg: flag('msg') };
+  const next = { assign: norm(p.assign, 'assign'), exam: norm(p.exam, 'exam'), news: flag('news'), grades: flag('grades'), absences: flag('absences'), ann: flag('ann'), msg: flag('msg') };
   await setMeta('notif_prefs', JSON.stringify(next));
   return next;
 }
@@ -119,4 +119,6 @@ export async function* freshNotices(now = nowSec()) {
     if (await claim(key) && baseline && prefs.grades) yield { key, title: 'Devoir noté', body: `${a.name} · ${label(a.course_id, a.fullname)}`, route: `#/a/${a.id}` };
   }
   if (rt.options.bulletinAlerts) yield* bulletinNotices(claim, prefs.grades);
+  // Absences : sur Android aussi appli ouverte (Grades.kt fait de même appli fermée, avec le même journal).
+  yield* absenceNotices(claim, baseline && prefs.absences);
 }

@@ -3,6 +3,7 @@
 import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { keepGrades } from '../core/scodoc.mjs';
+import { keepAbsences, publicationSetting, published } from '../core/absences.mjs';
 import { createSession } from './http-session.mjs';
 import { formsOf, checkLoginHost, wasRefused, rememberRefusal } from './sso.mjs';
 import { encryptSecret, decryptSecret, fingerprint } from './secret.mjs';
@@ -39,12 +40,14 @@ export async function saveCredentials(user, password) {
 // Efface l'identifiant, le mot de passe et les hôtes de connexion retenus.
 export function clearCredentials() {
   setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_blocked', ''); setMeta('cas_refused', '');
+  setMeta('absences_config', ''); setMeta('absences_read', '');
   for (const k of ['sso_host', 'sso_base', 'scodoc_host', 'scodoc_base']) setMeta(k, '');
   session = null;
 }
 // Désactive les notes : efface le bulletin enregistré (les identifiants restent s'ils servent encore au renouvellement du token).
 export function disableNotes() {
   setMeta('notes_on', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', ''); setMeta('scodoc_blocked', '');
+  setMeta('absences_config', ''); setMeta('absences_read', '');
   rt.sql.exec('DELETE FROM scodoc');
   rt.sql.prepare("DELETE FROM meta WHERE key = 'grades_seen'").run();
   session = null;
@@ -162,6 +165,22 @@ async function attempt(run, failed) {
   }
 }
 
+// Publication des absences par l'IUT : réglage de la passerelle, demandé une fois par jour au plus. Illisible ou refusé : pas
+// d'absences jusqu'au lendemain ; une panne de réseau, elle, est retentée à la synchro suivante.
+async function absenceSetting() {
+  let kept = null;
+  try { kept = JSON.parse(getMeta('absences_config') || 'null'); } catch { kept = null; }
+  const now = Math.floor(Date.now() / 1000);
+  if (kept && now - kept.at < 86400) return kept.setting;
+  let setting = null;
+  try { setting = publicationSetting(await query('donnéesAuthentification')); } catch (e) {
+    if (e instanceof AuthError) throw e;
+    if (!e.message.startsWith('ScoDoc : ')) return null;
+  }
+  setMeta('absences_config', JSON.stringify({ at: now, setting }));
+  return setting;
+}
+
 // Port rt.bulletin.read : semestres du bulletin, null si les identifiants sont bloqués.
 export const readBulletin = () => guarded(async () => {
   const sems = await query('semestresEtudiant');
@@ -170,9 +189,11 @@ export const readBulletin = () => guarded(async () => {
   const out = [];
   for (const semestre of list) {
     const id = String(semestre.formsemestre_id ?? '');
-    if (/^\d+$/.test(id)) out.push({ id, semestre, releve: keepGrades((await query('relevéEtudiant', { semestre: id }))['relevé']) });
+    if (/^\d+$/.test(id)) out.push({ id, semestre, response: await query('relevéEtudiant', { semestre: id }) });
   }
-  return out;
+  const setting = out.length ? await absenceSetting() : null;
+  return out.map(({ id, semestre, response }) => ({ id, semestre, releve: keepGrades(response['relevé']),
+    absences: published(setting, response['relevé']) ? keepAbsences(response) : null }));
 }, (message) => setMeta('scodoc_error', message));
 
 // Port rt.bulletin.notes : notes de la promo à une évaluation, sans nom. Une panne ici ne concerne pas le bulletin rangé.

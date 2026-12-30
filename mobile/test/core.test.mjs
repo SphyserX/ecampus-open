@@ -421,6 +421,25 @@ test('note d\'un devoir : l\'alerte du téléphone', async () => {
   assert.match(shown[0].body, /^Devoir 1\.0 · /);
 });
 
+test('absences : rangées avec le bulletin, alerte appli ouverte une seule fois, effacées avec « Oublier »', async () => {
+  await send('/api/token/login', { keep: true });
+  await runSync('test');
+  const g = await get('/api/grades');
+  assert.deepEqual(g.bulletin.absences.list.map((a) => [a.statut, a.justifie]), [['absent', false], ['retard', false], ['absent', true]]);
+  const shown = [];
+  rt.notify = { cancel: async () => {}, schedule: async () => {}, show: async (items) => shown.push(...items) };
+  await refreshReminders();
+  assert.equal(shown.filter((n) => /justifier/.test(n.title)).length, 0, 'première lecture : rien');
+  mock.state.extraAbsence = 1;
+  await runSync('test');
+  await refreshReminders();
+  rt.notify = null;
+  assert.deepEqual(shown.filter((n) => /justifier/.test(n.title)).map((n) => [n.title, n.body, n.route]), [['Nouvelle absence à justifier', 'ven. 18 déc., 14h – 16h', '#/grades']]);
+  await api.fetch(new Request('http://app/api/credentials', { method: 'DELETE' }));
+  assert.equal((await rt.db.all('SELECT * FROM scodoc')).length, 0);
+  assert.equal((await rt.db.all("SELECT * FROM meta WHERE key LIKE 'absences_%'")).length, 0);
+});
+
 // Fichier « choisi » par l'utilisateur : copié dans le dossier de l'appli, comme le ferait le sélecteur natif.
 // Le chemin ne reprend pas le nom choisi (comme le sélecteur natif) : un nom long ou piégé reste un nom, pas un chemin.
 let picked = 0;

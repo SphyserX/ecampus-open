@@ -24,6 +24,25 @@ function feedbackBlock(base, id, f) {
   };
 }
 
+// Absences et retards tels que la passerelle les joint au relevé, dans ses deux formats : lus dans ScoDoc, ou tenus par la
+// passerelle (« passerelle » : justifie en texte, matière en texte, pas de dateFin). `extra` : absences de plus, à justifier.
+function fakeAbsences(format, extra = 0) {
+  const local = format === 'passerelle';
+  const entry = (date, debut, fin, statut, justifie, matiere) => [date, {
+    debut, fin, statut, justifie: local ? String(justifie) : justifie, enseignant: 'PROF-FICTIF',
+    ...(local ? { matiere: 'R101', matiereComplet: matiere === 501 ? 'R101 - Cours fictif 1' : String(matiere) }
+      : { idAbs: debut, idJustif: justifie ? [7] : [], matiereComplet: matiere, dateFin: date }),
+  }];
+  const list = [entry('2026-12-16', 8, 10, 'absent', false, 501), entry('2026-12-16', 14, 16, 'present', false, 501),
+    entry('2026-12-09', 10.5, 12, 'retard', false, 'Non défini'), entry('2026-11-24', 8, 18, 'absent', true, 999),
+    ...Array.from({ length: extra }, (_, i) => entry(`2026-12-${18 + i}`, 14, 16, 'absent', false, 'Non défini'))];
+  const absences = {};
+  for (const [date, a] of list) (absences[date] ??= []).push(a);
+  const n = (demi) => ({ journee: demi / 2, demi, heure: demi * 4, compte: demi });
+  return { absences, totauxAbsences: { present: n(1), retard: { ...n(1), justifie: n(0), non_justifie: n(1) },
+    absent: { ...n(3 + extra), justifie: n(2), non_justifie: n(1 + extra) }, total: n(5 + extra) } };
+}
+
 // samlStyle : forme de la passerelle après le CAS : 'plain' (formulaire en guillemets doubles), 'single' (guillemets simples),
 // 'meta' (redirection meta refresh), 'js' (redirection JavaScript), 'consent' (page de consentement façon Shibboleth avant la passerelle), 'dead' (page sans suite, pour tester le diagnostic), 'titre' (page sans suite dont le titre contient « refusé »).
 export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
@@ -150,7 +169,12 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
         const list = { 1: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 2: ['too low'] }[url.searchParams.get('eval')];
         return Response.json(list ?? { erreur: "L'histogramme n'est pas activé" });
       }
-      return Response.json({ 'relevé': { publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' } }, ues: { 'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90' } }, 'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '09.40', moy: '12.30' } } }, ressources: { R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5 } }, { id: 2, description: 'TP noté', coef: '1', note: { value: 'ABS', min: '06.00', max: '17.00', moy: '11.80' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1 } }, { id: 3, description: 'Examen', coef: '2', note: { value: '~', min: '~', max: '~', moy: '~' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0 } }, { id: 4, description: 'Évaluation bloquée', coef: '1', note: {}, poids: {} }, ...(state.extraGrade ? [{ id: 5, description: 'Partiel fictif', coef: '2', note: { value: '09.00', min: '02.00', max: '16.50', moy: '10.40' }, poids: {} }] : [])] } }, saes: {} } });
+      // Réglages de la passerelle (avec l'identité de la session, que l'appli ne garde pas).
+      if (q === 'donnéesAuthentification') {
+        state.configReads = (state.configReads ?? 0) + 1;
+        return Response.json({ session: 'etudiant', name: 'Étudiant Fictif', statut: 10, config: { afficher_absences: true, liste_dep_publi_absences: 'GEA,RT', ...state.absSetting } });
+      }
+      return Response.json({ ...fakeAbsences(state.absFormat, state.extraAbsence), 'relevé': { etudiant: { dept_acronym: 'RT', code_ine: 'INE-FICTIF' }, publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' }, absences: { injustifie: 1, total: 3, metrique: '1/2 Jour.' } }, ues: { 'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90' } }, 'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '09.40', moy: '12.30' } } }, ressources: { R101: { id: 501, titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5 } }, { id: 2, description: 'TP noté', coef: '1', note: { value: 'ABS', min: '06.00', max: '17.00', moy: '11.80' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1 } }, { id: 3, description: 'Examen', coef: '2', note: { value: '~', min: '~', max: '~', moy: '~' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0 } }, { id: 4, description: 'Évaluation bloquée', coef: '1', note: {}, poids: {} }, ...(state.extraGrade ? [{ id: 5, description: 'Partiel fictif', coef: '2', note: { value: '09.00', min: '02.00', max: '16.50', moy: '10.40' }, poids: {} }] : [])] } }, saes: {} } });
     }
     // ---- Faux flux iCal de classe (DS, soutenance et TD à venir) ----
     if (url.pathname === '/cal/ical/G1-FICTIF/schedule.ics') {
@@ -171,6 +195,13 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     }
     // /__grade : une évaluation de plus est notée au bulletin (on=0 la retire).
     if (url.pathname === '/__grade') { state.extraGrade = url.searchParams.get('on') !== '0'; return Response.json({ ok: true }); }
+    // /__absence : une absence de plus, à justifier. /__absences?format=passerelle&publie=0 : autre format, non publiées.
+    if (url.pathname === '/__absence') { state.extraAbsence = (state.extraAbsence ?? 0) + 1; return Response.json({ ok: true }); }
+    if (url.pathname === '/__absences') {
+      state.absFormat = url.searchParams.get('format') ?? 'scodoc';
+      state.absSetting = url.searchParams.get('publie') === '0' ? { afficher_absences: false } : {};
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/__casse') { state.casse = url.searchParams.get('on') === '1'; return Response.json({ ok: true }); }
     if (url.pathname === '/__rotate') { valid = url.searchParams.get('to') || 'fedcba9876543210fedcba9876543210'; return Response.json({ ok: true }); }
     if (url.pathname === '/__stats') return Response.json({ calls: state.calls, byFunction: state.byFunction, saved: state.saved.length });

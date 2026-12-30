@@ -48,9 +48,17 @@ object Db {
         if (updated == 0) db.insertOrThrow(table, null, ContentValues(row).apply { putAll(onInsert) })
     }
 
-    /** Réglage « Nouvelles notes » (meta notif_prefs, core/reminders.mjs) : activé tant qu'il n'est pas coupé. */
-    fun gradeAlerts(db: SQLiteDatabase): Boolean =
-        runCatching { JSONObject(meta(db, "notif_prefs") ?: "{}") }.getOrNull()?.optBoolean("grades", true) ?: true
+    /** Réserve une alerte ; vrai si elle ne l'était pas (journal notif_log, partagé avec le JS : une seule alerte). */
+    fun claim(db: SQLiteDatabase, key: String, now: Long): Boolean =
+        db.compileStatement("INSERT OR IGNORE INTO notif_log(key, sent_at) VALUES(?, ?)").use {
+            it.bindString(1, key)
+            it.bindLong(2, now)
+            it.executeUpdateDelete() > 0
+        }
+
+    /** Réglage (meta notif_prefs, core/reminders.mjs) : activé tant qu'il n'est pas coupé. */
+    fun wanted(db: SQLiteDatabase, pref: String): Boolean =
+        runCatching { JSONObject(meta(db, "notif_prefs") ?: "{}") }.getOrNull()?.optBoolean(pref, true) ?: true
 
     /** Le devoir est-il rendu, d'après la dernière lecture d'eCampus (synchro de l'appli ou en arrière-plan) ? */
     fun isSubmitted(context: Context, assignId: Long): Boolean =

@@ -10,7 +10,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Bulletin ScoDoc relu appli fermée (SyncWorker) : même table `scodoc` et mêmes clés meta que le JS (core/scodoc.mjs).
- * Signale chaque note apparue depuis la lecture précédente, sauf réglage coupé ; la toute première ne signale rien.
+ * Signale chaque note apparue depuis la lecture précédente et chaque nouvelle absence à justifier, sauf réglage coupé ;
+ * la toute première lecture ne signale rien.
  */
 object Grades {
     /** Codes d'échec gardés dans meta scodoc_error (le JS les traduit). Réseau et délai : simplement retentés plus tard. */
@@ -24,45 +25,86 @@ object Grades {
             return
         }
         val fresh = mutableListOf<String>()
-        var alerts = true
+        val missed = mutableListOf<JSONObject>()
         Db.use(c) { db ->
-            alerts = Db.gradeAlerts(db)
             val before = graded(db)
             db.transaction {
-                for (i in 0 until list.length()) {
-                    val s = list.getJSONObject(i)
-                    val row = ContentValues().apply {
-                        put("semestre", s.getString("id"))
-                        put("json", JSONObject().put("semestre", s.getJSONObject("semestre")).put("releve", s.getJSONObject("releve")).toString())
-                        put("synced_at", now)
-                    }
-                    Db.upsert(db, "scodoc", "semestre", row)
-                }
+                for (i in 0 until list.length()) store(db, list.getJSONObject(i), now)
                 Db.setMeta(db, "scodoc_synced", now.toString())
                 Db.setMeta(db, "scodoc_error", "")
+                missed.addAll(newAbsences(db, list, now))
             }
-            if (before.isNotEmpty()) {
+            if (before.isNotEmpty() && Db.wanted(db, "grades")) {
                 val after = gradedWithLabels(db)
                 for ((key, label) in after) if (key !in before) fresh.add(label)
             }
         }
-        if (alerts) notify(c, fresh)
+        notify(c, fresh)
+        notifyAbsences(c, missed)
     }
 
+    private fun store(db: SQLiteDatabase, s: JSONObject, now: Long) {
+        val json = JSONObject().put("semestre", s.getJSONObject("semestre")).put("releve", s.getJSONObject("releve"))
+            .put("absences", s.opt("absences") ?: JSONObject.NULL)
+        val row = ContentValues().apply {
+            put("semestre", s.getString("id"))
+            put("json", json.toString())
+            put("synced_at", now)
+        }
+        Db.upsert(db, "scodoc", "semestre", row)
+    }
+
+    /**
+     * Absences à signaler, même règle que core/scodoc.mjs : à la première lecture publiée, celles déjà là sont notées
+     * comme connues ; ensuite, une alerte par absence non justifiée, réservée dans le journal partagé avec le JS.
+     */
+    private fun newAbsences(db: SQLiteDatabase, list: JSONArray, now: Long): List<JSONObject> {
+        val published = (0 until list.length()).mapNotNull { list.getJSONObject(it).optJSONObject("absences") }
+        val all = published.flatMap { a ->
+            val rows = a.getJSONArray("list")
+            (0 until rows.length()).map(rows::getJSONObject)
+        }
+        if (published.isNotEmpty() && Db.meta(db, "absences_read").isNullOrEmpty()) {
+            for (a in all) Db.claim(db, AbsenceText.key(a), now)
+            Db.setMeta(db, "absences_read", "1")
+        }
+        val fresh = all.filter { Absences.toJustify(it) && Db.claim(db, AbsenceText.key(it), now) }
+        // Rien avant la première synchro complète de l'appli, ni réglage coupé ; la réservation reste, sans rattrapage.
+        val wanted = Db.meta(db, "notif_baseline") != null && Db.wanted(db, "absences")
+        return if (wanted) fresh.reversed() else emptyList()
+    }
+
+    private fun notifyAbsences(c: Context, fresh: List<JSONObject>) {
+        if (fresh.size <= MAX_SINGLE) {
+            for (a in fresh) {
+                val text = AbsenceText.whenText(a)
+                Reminders.show(c, AbsenceText.key(a).hashCode(), "Nouvelle absence à justifier", text, "#/grades")
+            }
+        } else {
+            val body = fresh.take(MAX_SINGLE).joinToString(" · ", transform = AbsenceText::whenText)
+            Reminders.show(c, "abs:lot".hashCode(), "${fresh.size} absences à justifier", body, "#/grades")
+        }
+    }
+
+    /** Le texte ne donne pas la note : il se lirait sur l'écran verrouillé. */
     private fun notify(c: Context, fresh: List<String>) {
         if (fresh.isEmpty()) return
-        if (fresh.size <= 3) {
+        if (fresh.size <= MAX_SINGLE) {
             for ((k, label) in fresh.withIndex()) Reminders.show(c, NOTIF_BASE + k, "Nouvelle note", label, "#/grades")
         } else {
-            Reminders.show(c, NOTIF_BASE, "${fresh.size} nouvelles notes", fresh.take(3).joinToString(" · "), "#/grades")
+            val body = fresh.take(MAX_SINGLE).joinToString(" · ")
+            Reminders.show(c, NOTIF_BASE, "${fresh.size} nouvelles notes", body, "#/grades")
         }
     }
 
     private const val NOTIF_BASE = 0x5C0D0
 
+    /** Au-delà, une seule alerte pour toutes. */
+    private const val MAX_SINGLE = 3
+
     private fun graded(db: SQLiteDatabase): Set<String> = gradedWithLabels(db).keys
 
-    /** Évaluations notées : clé « semestre/module/id » -> « R1.01 · Contrôle » (sans la note : écran verrouillé). */
+    /** Évaluations notées : clé « semestre/module/id » -> « R1.01 · Contrôle ». */
     private fun gradedWithLabels(db: SQLiteDatabase): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         db.rawQuery("SELECT semestre, json FROM scodoc", null).use { cur ->

@@ -41,7 +41,7 @@ for (const version of ['1.0.0', '1.1.0', '1.5.0']) {
       initRuntime({ env: { ECAMPUS_URL: mock.url, APP_PASSWORD: PASSWORD, PAUSE_MS: '0', UPDATE_CHECK: 'off', BROADCAST_CHECK: 'off', ALLOW_LOCAL_HTTP: '1', SCODOC_URL: `${mock.url}/scodoc` }, sql });
       assert.equal(getMeta('schema_family'), 'web');
       assert.deepEqual(await storedCredentials(), { user: 'etudiant', password: 'mot-de-passe-fictif' }, 'identifiants chiffrés relus');
-      assert.deepEqual(await getPrefs(), { assign: ['2d', '3h'], exam: ['7d'], news: false, grades: true, ann: true, msg: true });
+      assert.deepEqual(await getPrefs(), { assign: ['2d', '3h'], exam: ['7d'], news: false, grades: true, absences: true, ann: true, msg: true });
       assert.equal(getMeta('renew_token'), '1');
       const vapid = getMeta('vapid');
       assert.equal(JSON.stringify(await getVapid()), vapid, 'clés Web Push gardées');

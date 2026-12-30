@@ -12,7 +12,7 @@ import { gradeKey } from './reminders.mjs';
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
 // Appels sortants d'une tâche, quand elle en fait plus d'un (iCal : redirections et second essai).
-const COST = { scodoc: 14, base: 2, ical: 3 };
+const COST = { scodoc: 15, base: 2, ical: 3 };
 // Appels d'une reconnexion complète (page de connexion, serveur d'identité, CAS, consentement, passerelle, retour du token, vérification).
 const RENEW_COST = 20;
 

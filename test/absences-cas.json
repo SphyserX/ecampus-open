@@ -1,0 +1,723 @@
+{
+ "absences": [
+  {
+   "nom": "ScoDoc : justifie booléen, matière par numéro ou « Non défini », present ignoré, totaux dans la métrique du relevé",
+   "reponse": {
+    "relevé": {
+     "semestre": {
+      "absences": {
+       "injustifie": 1,
+       "total": 3,
+       "metrique": "1/2 Jour."
+      }
+     }
+    },
+    "absences": {
+     "2026-11-24": [
+      {
+       "debut": 8,
+       "fin": 18,
+       "statut": "absent",
+       "justifie": true,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": 999,
+       "idAbs": 3,
+       "idJustif": [
+        7
+       ],
+       "dateFin": "2026-11-24"
+      }
+     ],
+     "2026-12-16": [
+      {
+       "debut": 14,
+       "fin": 16,
+       "statut": "present",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": 501,
+       "idAbs": 2,
+       "idJustif": [],
+       "dateFin": "2026-12-16"
+      },
+      {
+       "debut": 8,
+       "fin": 10,
+       "statut": "absent",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": 501,
+       "idAbs": 1,
+       "idJustif": [],
+       "dateFin": "2026-12-16"
+      }
+     ],
+     "2026-12-09": [
+      {
+       "debut": 10.5,
+       "fin": 12,
+       "statut": "retard",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": "Non défini",
+       "idAbs": 4,
+       "idJustif": [],
+       "dateFin": "2026-12-09"
+      }
+     ]
+    },
+    "totauxAbsences": {
+     "present": {
+      "journee": 0.0,
+      "demi": 0,
+      "heure": 0,
+      "compte": 0
+     },
+     "retard": {
+      "journee": 0.5,
+      "demi": 1,
+      "heure": 4,
+      "compte": 1,
+      "justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      },
+      "non_justifie": {
+       "journee": 0.5,
+       "demi": 1,
+       "heure": 4,
+       "compte": 1
+      }
+     },
+     "absent": {
+      "journee": 1.5,
+      "demi": 3,
+      "heure": 12,
+      "compte": 3,
+      "justifie": {
+       "journee": 1.0,
+       "demi": 2,
+       "heure": 8,
+       "compte": 2
+      },
+      "non_justifie": {
+       "journee": 0.5,
+       "demi": 1,
+       "heure": 4,
+       "compte": 1
+      }
+     },
+     "total": {
+      "journee": 2.0,
+      "demi": 4,
+      "heure": 16,
+      "compte": 4
+     }
+    }
+   },
+   "attendu": {
+    "list": [
+     {
+      "date": "2026-12-16",
+      "dateFin": null,
+      "debut": 8,
+      "fin": 10,
+      "statut": "absent",
+      "justifie": false,
+      "matiere": 501
+     },
+     {
+      "date": "2026-12-09",
+      "dateFin": null,
+      "debut": 10.5,
+      "fin": 12,
+      "statut": "retard",
+      "justifie": false,
+      "matiere": null
+     },
+     {
+      "date": "2026-11-24",
+      "dateFin": null,
+      "debut": 8,
+      "fin": 18,
+      "statut": "absent",
+      "justifie": true,
+      "matiere": 999
+     }
+    ],
+    "totaux": {
+     "unit": "demi",
+     "justifie": 2,
+     "injustifie": 1
+    }
+   }
+  },
+  {
+   "nom": "passerelle : justifie en texte, statut « justifie », matière en texte, heures en texte, sans totaux ScoDoc : heures calculées",
+   "reponse": {
+    "relevé": {
+     "semestre": {}
+    },
+    "absences": {
+     "2026-10-05": [
+      {
+       "debut": "8",
+       "fin": "10",
+       "statut": "absent",
+       "justifie": "false",
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": "R101 - Cours fictif 1",
+       "matiere": "R101"
+      },
+      {
+       "debut": "14",
+       "fin": "15.5",
+       "statut": "absent",
+       "justifie": "true",
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": "R102 - Cours fictif 2",
+       "matiere": "R102"
+      }
+     ],
+     "2026-10-06": [
+      {
+       "debut": 9,
+       "fin": 10,
+       "statut": "justifie",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": "502"
+      },
+      {
+       "debut": 10,
+       "fin": 11,
+       "statut": "retard",
+       "justifie": "true",
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": ""
+      }
+     ]
+    }
+   },
+   "attendu": {
+    "list": [
+     {
+      "date": "2026-10-06",
+      "dateFin": null,
+      "debut": 10,
+      "fin": 11,
+      "statut": "retard",
+      "justifie": true,
+      "matiere": null
+     },
+     {
+      "date": "2026-10-06",
+      "dateFin": null,
+      "debut": 9,
+      "fin": 10,
+      "statut": "absent",
+      "justifie": true,
+      "matiere": 502
+     },
+     {
+      "date": "2026-10-05",
+      "dateFin": null,
+      "debut": 14,
+      "fin": 15.5,
+      "statut": "absent",
+      "justifie": true,
+      "matiere": "R102 - Cours fictif 2"
+     },
+     {
+      "date": "2026-10-05",
+      "dateFin": null,
+      "debut": 8,
+      "fin": 10,
+      "statut": "absent",
+      "justifie": false,
+      "matiere": "R101 - Cours fictif 1"
+     }
+    ],
+    "totaux": {
+     "unit": "heure",
+     "justifie": 3.5,
+     "injustifie": 2
+    }
+   }
+  },
+  {
+   "nom": "absence sur plusieurs jours : la date de fin est gardée, pas de totaux (comme le site)",
+   "reponse": {
+    "relevé": {
+     "semestre": {
+      "absences": {
+       "injustifie": 1,
+       "total": 3,
+       "metrique": "Journée(s)"
+      }
+     }
+    },
+    "absences": {
+     "2026-12-01": [
+      {
+       "debut": 8,
+       "fin": 18,
+       "statut": "absent",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": "Non défini",
+       "dateFin": "2026-12-03"
+      }
+     ]
+    },
+    "totauxAbsences": {
+     "present": {
+      "journee": 0.0,
+      "demi": 0,
+      "heure": 0,
+      "compte": 0
+     },
+     "retard": {
+      "journee": 0.5,
+      "demi": 1,
+      "heure": 4,
+      "compte": 1,
+      "justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      },
+      "non_justifie": {
+       "journee": 0.5,
+       "demi": 1,
+       "heure": 4,
+       "compte": 1
+      }
+     },
+     "absent": {
+      "journee": 3.0,
+      "demi": 6,
+      "heure": 24,
+      "compte": 6,
+      "justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      },
+      "non_justifie": {
+       "journee": 3.0,
+       "demi": 6,
+       "heure": 24,
+       "compte": 6
+      }
+     },
+     "total": {
+      "journee": 3.5,
+      "demi": 7,
+      "heure": 28,
+      "compte": 7
+     }
+    }
+   },
+   "attendu": {
+    "list": [
+     {
+      "date": "2026-12-01",
+      "dateFin": "2026-12-03",
+      "debut": 8,
+      "fin": 18,
+      "statut": "absent",
+      "justifie": false,
+      "matiere": null
+     }
+    ],
+    "totaux": null
+   }
+  },
+  {
+   "nom": "métrique inconnue : le compte",
+   "reponse": {
+    "relevé": {
+     "semestre": {
+      "absences": {
+       "injustifie": 1,
+       "total": 3,
+       "metrique": "?"
+      }
+     }
+    },
+    "absences": {
+     "2026-12-01": [
+      {
+       "debut": 8,
+       "fin": 10,
+       "statut": "absent",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": 501
+      }
+     ]
+    },
+    "totauxAbsences": {
+     "present": {
+      "journee": 0.0,
+      "demi": 0,
+      "heure": 0,
+      "compte": 0
+     },
+     "retard": {
+      "journee": 0.5,
+      "demi": 1,
+      "heure": 4,
+      "compte": 1,
+      "justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      },
+      "non_justifie": {
+       "journee": 0.5,
+       "demi": 1,
+       "heure": 4,
+       "compte": 1
+      }
+     },
+     "absent": {
+      "journee": 0.5,
+      "demi": 1,
+      "heure": 4,
+      "compte": 1,
+      "justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      },
+      "non_justifie": {
+       "journee": 0.5,
+       "demi": 1,
+       "heure": 4,
+       "compte": 1
+      }
+     },
+     "total": {
+      "journee": 1.0,
+      "demi": 2,
+      "heure": 8,
+      "compte": 2
+     }
+    }
+   },
+   "attendu": {
+    "list": [
+     {
+      "date": "2026-12-01",
+      "dateFin": null,
+      "debut": 8,
+      "fin": 10,
+      "statut": "absent",
+      "justifie": false,
+      "matiere": 501
+     }
+    ],
+    "totaux": {
+     "unit": "compte",
+     "justifie": 0,
+     "injustifie": 1
+    }
+   }
+  },
+  {
+   "nom": "liste vide rendue en tableau",
+   "reponse": {
+    "relevé": {
+     "semestre": {
+      "absences": {
+       "injustifie": 1,
+       "total": 3,
+       "metrique": "1/2 Jour."
+      }
+     }
+    },
+    "absences": [],
+    "totauxAbsences": {
+     "present": {
+      "journee": 0.0,
+      "demi": 0,
+      "heure": 0,
+      "compte": 0
+     },
+     "retard": {
+      "journee": 0.5,
+      "demi": 1,
+      "heure": 4,
+      "compte": 1,
+      "justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      },
+      "non_justifie": {
+       "journee": 0.5,
+       "demi": 1,
+       "heure": 4,
+       "compte": 1
+      }
+     },
+     "absent": {
+      "journee": 0.0,
+      "demi": 0,
+      "heure": 0,
+      "compte": 0,
+      "justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      },
+      "non_justifie": {
+       "journee": 0.0,
+       "demi": 0,
+       "heure": 0,
+       "compte": 0
+      }
+     },
+     "total": {
+      "journee": 0.5,
+      "demi": 1,
+      "heure": 4,
+      "compte": 1
+     }
+    }
+   },
+   "attendu": {
+    "list": [],
+    "totaux": {
+     "unit": "demi",
+     "justifie": 0,
+     "injustifie": 0
+    }
+   }
+  },
+  {
+   "nom": "aucun fichier d’absences sur la passerelle : chaîne vide",
+   "reponse": {
+    "relevé": {},
+    "absences": ""
+   },
+   "attendu": {
+    "list": [],
+    "totaux": {
+     "unit": "heure",
+     "justifie": 0,
+     "injustifie": 0
+    }
+   }
+  },
+  {
+   "nom": "réponse sans absences : on ne sait pas",
+   "reponse": {
+    "relevé": {
+     "semestre": {
+      "absences": {
+       "injustifie": 1,
+       "total": 3,
+       "metrique": "1/2 Jour."
+      }
+     }
+    }
+   },
+   "attendu": null
+  },
+  {
+   "nom": "entrées illisibles écartées",
+   "reponse": {
+    "relevé": {},
+    "absences": {
+     "date": [
+      {
+       "debut": 8,
+       "fin": 10,
+       "statut": "absent",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": 1
+      }
+     ],
+     "2026-12-01": [
+      null,
+      {
+       "debut": "x",
+       "fin": 10,
+       "statut": "absent",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": 1
+      },
+      {
+       "debut": 8,
+       "fin": 10,
+       "statut": "autre",
+       "justifie": false,
+       "enseignant": "PROF-FICTIF",
+       "matiereComplet": 1
+      }
+     ],
+     "2026-12-02": "x"
+    }
+   },
+   "attendu": {
+    "list": [],
+    "totaux": {
+     "unit": "heure",
+     "justifie": 0,
+     "injustifie": 0
+    }
+   }
+  }
+ ],
+ "publication": [
+  {
+   "nom": "publié pour mon département",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": true,
+     "liste_dep_publi_absences": "GEA,RT"
+    }
+   },
+   "releve": {
+    "etudiant": {
+     "dept_acronym": "RT"
+    }
+   },
+   "attendu": true
+  },
+  {
+   "nom": "liste vide : tous les départements",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": true,
+     "liste_dep_publi_absences": ""
+    }
+   },
+   "releve": {
+    "etudiant": {}
+   },
+   "attendu": true
+  },
+  {
+   "nom": "département absent de la liste",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": true,
+     "liste_dep_publi_absences": "GEA,MMI"
+    }
+   },
+   "releve": {
+    "etudiant": {
+     "dept_acronym": "RT"
+    }
+   },
+   "attendu": false
+  },
+  {
+   "nom": "département lu dans l’adresse de la photo, comme le site",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": true,
+     "liste_dep_publi_absences": "RT"
+    }
+   },
+   "releve": {
+    "etudiant": {
+     "photo_url": "/ScoDoc/RT/Scolarite/photo"
+    }
+   },
+   "attendu": true
+  },
+  {
+   "nom": "département inconnu et liste remplie",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": true,
+     "liste_dep_publi_absences": "RT"
+    }
+   },
+   "releve": {
+    "etudiant": {}
+   },
+   "attendu": false
+  },
+  {
+   "nom": "absences non affichées par l’IUT",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": false,
+     "liste_dep_publi_absences": ""
+    }
+   },
+   "releve": {
+    "etudiant": {
+     "dept_acronym": "RT"
+    }
+   },
+   "attendu": false
+  },
+  {
+   "nom": "réglage en texte « false »",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": "false",
+     "liste_dep_publi_absences": ""
+    }
+   },
+   "releve": {
+    "etudiant": {
+     "dept_acronym": "RT"
+    }
+   },
+   "attendu": false
+  },
+  {
+   "nom": "réglage en texte « true »",
+   "config": {
+    "session": "FICTIF",
+    "config": {
+     "afficher_absences": "true",
+     "liste_dep_publi_absences": "RT"
+    }
+   },
+   "releve": {
+    "etudiant": {
+     "dept_acronym": "RT"
+    }
+   },
+   "attendu": true
+  },
+  {
+   "nom": "réglage illisible",
+   "config": {
+    "erreur": "non"
+   },
+   "releve": {
+    "etudiant": {
+     "dept_acronym": "RT"
+    }
+   },
+   "attendu": false
+  }
+ ]
+}

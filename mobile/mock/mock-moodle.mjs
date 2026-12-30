@@ -29,6 +29,25 @@ function slowBody({ kb, kbps }) {
   return new Response(stream, { headers: { 'content-type': 'application/pdf', 'content-length': String(kb * 1024) } });
 }
 
+// Absences et retards tels que la passerelle les joint au relevé, dans ses deux formats : lus dans ScoDoc, ou tenus par la
+// passerelle (« passerelle » : justifie en texte, matière en texte, pas de dateFin). `extra` : absences de plus, à justifier.
+function fakeAbsences(format, extra = 0) {
+  const local = format === 'passerelle';
+  const entry = (date, debut, fin, statut, justifie, matiere) => [date, {
+    debut, fin, statut, justifie: local ? String(justifie) : justifie, enseignant: 'PROF-FICTIF',
+    ...(local ? { matiere: 'R101', matiereComplet: matiere === 501 ? 'R101 - Cours fictif 1' : String(matiere) }
+      : { idAbs: debut, idJustif: justifie ? [7] : [], matiereComplet: matiere, dateFin: date }),
+  }];
+  const list = [entry('2026-12-16', 8, 10, 'absent', false, 501), entry('2026-12-16', 14, 16, 'present', false, 501),
+    entry('2026-12-09', 10.5, 12, 'retard', false, 'Non défini'), entry('2026-11-24', 8, 18, 'absent', true, 999),
+    ...Array.from({ length: extra }, (_, i) => entry(`2026-12-${18 + i}`, 14, 16, 'absent', false, 'Non défini'))];
+  const absences = {};
+  for (const [date, a] of list) (absences[date] ??= []).push(a);
+  const n = (demi) => ({ journee: demi / 2, demi, heure: demi * 4, compte: demi });
+  return { absences, totauxAbsences: { present: n(1), retard: { ...n(1), justifie: n(0), non_justifie: n(1) },
+    absent: { ...n(3 + extra), justifie: n(2), non_justifie: n(1 + extra) }, total: n(5 + extra) } };
+}
+
 // Retour du professeur tel que mod_assign_get_submission_status le renvoie (Moodle 4.5, bloc « feedback ») : note mise en
 // forme, date, commentaire (plugin « comments »), fichiers de retour (« file ») et PDF annoté (« editpdf », zone « download » ;
 // ses autres zones sont des fichiers de travail, dont les images de chaque page). f : { grade, comment, files }.
@@ -255,14 +274,19 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
         const list = { 1: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 2: [2, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 3: ['too low'], 5: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18] }[url.searchParams.get('eval')];
         return Response.json(list ?? { erreur: "L'histogramme n'est pas activé" });
       }
-      return Response.json({ 'relevé': { etudiant: { nom: 'FICTIF-NOM', code_ine: 'INE-FICTIF', date_naissance: '01/01/2000' }, publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' }, rang: { value: '7', total: '28' }, etudiant_ine: 'INE-FICTIF' },
+      // Réglages de la passerelle (avec l'identité de la session, que l'appli ne garde pas).
+      if (q === 'donnéesAuthentification') {
+        state.configReads = (state.configReads ?? 0) + 1;
+        return Response.json({ session: 'etudiant', name: 'Étudiant Fictif', statut: 10, config: { afficher_absences: true, liste_dep_publi_absences: 'GEA,RT', ...state.absSetting } });
+      }
+      return Response.json({ ...fakeAbsences(state.absFormat, state.extraAbsence), 'relevé': { etudiant: { nom: 'FICTIF-NOM', code_ine: 'INE-FICTIF', date_naissance: '01/01/2000', dept_acronym: 'RT' }, publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' }, rang: { value: '7', total: '28' }, etudiant_ine: 'INE-FICTIF', absences: { injustifie: 1, total: 3, metrique: '1/2 Jour.' } },
         ues: {
           'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90', rang: '4', total: '28' }, ECTS: { acquis: 5 } },
           'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '11.40', moy: '12.30', rang: '15', total: '28' }, ECTS: { acquis: 5 } },
           'UE 1.3': { titre: 'Programmer (fictif)', moyenne: { value: '9.60', moy: '10.80', rang: '19', total: '28' }, ECTS: { acquis: 0 } },
         },
         ressources: {
-          R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5, 'UE 1.3': 0 } },
+          R101: { id: 501, titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5, 'UE 1.3': 0 } },
             ...(state.extraGrade ? [{ id: 2, description: 'Partiel fictif', date: '2026-12-16', coef: '2', note: { value: '9.00', min: '02.00', max: '16.50', moy: '10.40' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0, 'UE 1.3': 0 } }] : [])] },
           R102: { titre: 'Cours fictif 2', moyenne: {}, evaluations: [{ id: 3, description: 'TP noté', date: '2026-11-12', coef: '1', note: { value: 'ABS', min: '06.00', max: '17.00', moy: '11.80' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1, 'UE 1.3': 0 } }, { id: 4, description: 'Examen', coef: '2', note: { value: '~', min: '~', max: '~', moy: '~' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1, 'UE 1.3': 0 } }, { id: 6, description: 'Évaluation bloquée', coef: '1', note: {}, poids: {} }] },
           R103: { titre: 'Cours fictif 3', moyenne: {}, evaluations: [] },
@@ -325,6 +349,13 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     if (url.pathname === '/__feedback') {
       const id = Number(url.searchParams.get('assign'));
       if (url.searchParams.get('on') === '0') state.feedback.delete(id); else state.feedback.set(id, { grade: '14,00 / 20,00', comment: '<p>Bon travail, <b>revois</b> la conclusion.</p>', files: true });
+      return Response.json({ ok: true });
+    }
+    // /__absence : une absence de plus, à justifier. /__absences?format=passerelle&publie=0 : autre format, non publiées.
+    if (url.pathname === '/__absence') { state.extraAbsence = (state.extraAbsence ?? 0) + 1; return Response.json({ ok: true }); }
+    if (url.pathname === '/__absences') {
+      state.absFormat = url.searchParams.get('format') ?? 'scodoc';
+      state.absSetting = url.searchParams.get('publie') === '0' ? { afficher_absences: false } : {};
       return Response.json({ ok: true });
     }
     if (url.pathname === '/__newassign') { state.extraAssign++; return Response.json({ ok: true }); }

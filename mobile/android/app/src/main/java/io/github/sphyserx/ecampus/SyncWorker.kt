@@ -307,7 +307,7 @@ private object SyncStore {
                         upsertAssignment(db, a, co.getLong("id"), mine, now)
                         val due = a.optLong("duedate", 0)
                         if (mine && (due == 0L || due > now - ONE_DAY_S)) toStatus += id
-                        val firstSeen = mine && claim(db, "new:$id", now)
+                        val firstSeen = mine && Db.claim(db, "new:$id", now)
                         if (firstSeen && alert) fresh += NewAssignment(id, a.getString("name"), due)
                     }
                 }
@@ -315,14 +315,6 @@ private object SyncStore {
         }
         return toStatus to fresh
     }
-
-    /** Réserve une alerte ; vrai si elle ne l'était pas (journal partagé avec le JS : une seule alerte). */
-    private fun claim(db: SQLiteDatabase, key: String, now: Long): Boolean =
-        db.compileStatement("INSERT OR IGNORE INTO notif_log(key, sent_at) VALUES(?, ?)").use {
-            it.bindString(1, key)
-            it.bindLong(2, now)
-            it.executeUpdateDelete() > 0
-        }
 
     /** Enregistre l'état du dépôt ; rend le devoir s'il faut le signaler comme noté. */
     fun saveSubmission(c: Context, id: Long, st: JSONObject, now: Long): Graded? {
@@ -367,9 +359,9 @@ private object SyncStore {
             "SELECT 1 FROM submissions WHERE assign_id = ? AND feedback_json IS NOT NULL",
             arrayOf(id.toString()),
         ).use { it.moveToFirst() }
-        val unknown = claim(db, "grade:$id:$attempt", now)
+        val unknown = Db.claim(db, "grade:$id:$attempt", now)
         // Pas d'alerte avant la première synchro complète de l'appli, ni réglage coupé.
-        val wanted = Db.meta(db, "notif_baseline") != null && Db.gradeAlerts(db)
+        val wanted = Db.meta(db, "notif_baseline") != null && Db.wanted(db, "grades")
         if (!unknown || !readBefore || !wanted) return null
         return db.rawQuery("SELECT name FROM assignments WHERE id = ? AND mine = 1", arrayOf(id.toString()))
             .use { if (it.moveToFirst()) Graded(id, it.getString(0)) else null }

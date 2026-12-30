@@ -97,6 +97,8 @@ dependencies {
     // Synchro en arrière-plan (SyncWorker, en Kotlin).
     implementation "androidx.work:work-runtime-ktx:2.12.0"
     testImplementation "junit:junit:$junitVersion"
+    // org.json réel pour les tests sur la machine : celui d'android.jar n'y est qu'une coquille.
+    testImplementation "org.json:json:20240303"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }
