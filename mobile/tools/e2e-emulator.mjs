@@ -1558,7 +1558,7 @@ const CASES = {
     p.close();
     check('version dev installée (versionCode 9000002)', await confirmInstall(9000002), adb('shell', 'dumpsys', 'package', PKG).match(/versionCode=\d+/)?.[0]);
 
-    p = await launch(5000);
+    p = await launch(5000, { keepNotice: true });
     const o = await p.js(overview);
     check('données gardées', o?.n > 0, JSON.stringify(o));
     check('nouveautés de la version préparée affichées', await p.until('/Nouveautés/.test(document.querySelector("dialog[open]")?.innerText ?? "") && /9\\.0\\.0/.test(document.querySelector("dialog[open]").innerText)', 10000), await sheet());

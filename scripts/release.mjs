@@ -21,6 +21,8 @@ import { parseVersion } from '../core/version.mjs';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const unknown = args.filter((a, i) => !['--bundle', '--prerelease', '--essai'].includes(a) && args[i - 1] !== '--bundle');
+if (unknown.length) { console.error(`Option inconnue : ${unknown.join(' ')}`); process.exit(1); }
 const run = (cmd, a, o = {}) => execFileSync(cmd, a, { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' }, ...o });
 const die = (msg) => { console.error(`\nArrêt : ${msg}\n`); process.exit(1); };
 

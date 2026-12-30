@@ -587,3 +587,28 @@ test('PUT /api/update/channel : derrière le mot de passe, valeur vérifiée, ch
   assert.deepEqual(o.updateChannel, { value: 'dev', available: true });
   assert.equal(o.update.latest, '9.9.9-dev.2');
 });
+
+test('changement de canal en échec : « Rechercher » relance une vraie recherche tout de suite', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  assert.equal((await searchUpdate(5_000_000)).update.latest, '9.9.8');
+  devReply = { status: 500, body: '' };
+  assert.equal((await setChannel('dev', 5_000_010)).result, 'error');
+  devReply = { status: 200, body: { version: '9.9.9-dev.2' } };
+  assert.equal((await searchUpdate(5_000_020)).update?.latest, '9.9.9-dev.2');
+});
+
+test('canal dev : version.json absent le temps de son remplacement : nouvel essai dans l\'heure, pas le lendemain', async () => {
+  setupDev();
+  reply.body = release('v9.9.8');
+  await setChannel('dev', 100_000);
+  devReply = { status: 404, body: '' };
+  assert.equal(await checkUpdate(200_000), 'ok');
+  assert.equal(updateInfo().latest, '9.9.8');
+  devReply = { status: 200, body: { version: '9.9.9-dev.3' } };
+  assert.equal(await checkUpdate(200_000 + 3600), 'ok');
+  assert.equal(updateInfo().latest, '9.9.9-dev.3');
+  devReply = { status: 404, body: '' };
+  await checkUpdate(400_000); await checkUpdate(400_000 + 3600);
+  assert.equal(await checkUpdate(400_000 + 7200), 'skipped', 'version dev vraiment retirée : retour au rythme quotidien');
+});

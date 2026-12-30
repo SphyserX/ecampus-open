@@ -43,6 +43,9 @@ code=$(sed -nE "s/.*versionCode='([0-9]+)'.*/\1/p" <<<"$badging")
 name=$(sed -nE "s/.*versionName='([^']+)'.*/\1/p" <<<"$badging")
 [ -n "$code" ] && [ -n "$name" ] || { echo "Version illisible dans l'APK" >&2; exit 1; }
 [ "$name" = "$version" ] || { echo "L'APK porte la version $name, package.json la $version" >&2; exit 1; }
+# Un versionCode trop haut bloquerait toutes les mises à jour suivantes des téléphones qui l'installent.
+expected=$(node --input-type=module -e 'import { versionCode } from "../core/version.mjs"; console.log(versionCode(process.argv[1]));' "$version")
+[ "$code" = "$expected" ] || { echo "L'APK porte le versionCode $code au lieu de $expected (ECAMPUS_VERSION_CODE défini ?)" >&2; exit 1; }
 certs=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk") || { echo "Signature de l'APK invalide" >&2; exit 1; }
 [[ $certs == *"SHA-256 digest"* ]] || { echo "APK non signé" >&2; exit 1; }
 

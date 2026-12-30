@@ -31,7 +31,11 @@ async function loadChannel() {
 // Oublie ce que l'ancien canal annonçait et cherche tout de suite dans le nouveau.
 export async function setChannel(value) {
   if (update.phase !== 'idle') return;
+  // Occupé dès maintenant : « Installer » ne part pas avec l'ancien canal pendant l'enregistrement.
+  update.phase = 'checking';
+  update.error = '';
   const r = await fetch('/api/update/channel', { method: 'PUT', body: JSON.stringify({ channel: value }) }).catch(() => null);
+  update.phase = 'idle';
   if (!r?.ok) { update.error = 'Canal non enregistré : réessaie.'; return; }
   update.channel = value;
   update.info = null;

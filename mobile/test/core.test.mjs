@@ -791,8 +791,9 @@ test('fichiers publiés : annonces.json valide, nouveautes.json décrit la versi
 
 test('build.gradle : versionCode calculé depuis versionName, avec la même formule que core/version.mjs', async () => {
   const gradle = await readFile(new URL('../android/app/build.gradle', import.meta.url), 'utf8');
-  const poids = [...gradle.matchAll(/toInteger\(\) \* (\d+)/g)].map((m) => Number(m[1]));
-  assert.deepEqual(poids, ['1.0.0', '0.1.0', '0.0.1'].map((v) => versionCode(v) - versionCode('0.0.0')));
+  const poids = Object.fromEntries([...gradle.matchAll(/group\((\d)\)\.toInteger\(\) \* (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  const poidsDe = (v) => versionCode(v) - versionCode('0.0.0');
+  assert.deepEqual(poids, { 1: poidsDe('1.0.0'), 2: poidsDe('0.1.0'), 3: poidsDe('0.0.1') });
   assert.match(gradle, new RegExp(`\\?: '${versionCode('0.0.0')}'`), 'une stable se termine comme dans core/version.mjs');
   assert.doesNotMatch(gradle, /ecampusVersionCode'\) \?: '\d+'/, 'plus de numéro écrit à la main');
 });

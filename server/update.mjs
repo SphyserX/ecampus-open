@@ -41,7 +41,7 @@ export async function setChannel(value, now = nowSec()) {
   if (value !== 'stable' && value !== 'dev') throw new Error('Canal de mise à jour inconnu.');
   if (!channelAvailable()) throw new Error('Le choix du canal n\'est pas disponible sur cette installation.');
   setMeta('update_channel', value);
-  for (const k of ['update_latest', 'update_url', 'update_checked', 'update_notes', 'update_notes_for']) rt.sql.prepare('DELETE FROM meta WHERE key = ?').run(k);
+  for (const k of ['update_latest', 'update_url', 'update_checked', 'update_manual', 'update_notes', 'update_notes_for']) rt.sql.prepare('DELETE FROM meta WHERE key = ?').run(k);
   const result = await checkUpdate(now, true);
   return { channel: value, result, update: updateInfo() };
 }
@@ -134,11 +134,14 @@ async function runCheck(now, force) {
       setMeta('update_checked', now - DAY + RETRY);
       return 'limited';
     }
+    // version.json est retiré un instant quand une nouvelle version dev le remplace : s'il manque alors qu'une version dev était
+    // annoncée, nouvel essai dans l'heure.
+    const at = dev?.none && parseVersion(getMeta('update_latest'))?.dev ? now - DAY + RETRY : now;
     if (dev?.version && (!parseTag(r.tag) || isNewer(dev.version, r.tag))) return await announce(dev.version, dev.url, now);
     if (r.none) { // aucune release publiée
       setMeta('update_latest', '');
       setMeta('update_url', '');
-      setMeta('update_checked', now);
+      setMeta('update_checked', at);
       return 'ok';
     }
     const v = parseTag(r.tag);
@@ -149,7 +152,7 @@ async function runCheck(now, force) {
     }
     if (!v || typeof r.url !== 'string' || r.url.length > 300 || !RELEASE_URL.test(r.url)) throw new Error('réponse inattendue');
     // GitHub désigne « latest » : l'annonce suit cette release, qui est la dernière créée (publier dans l'ordre croissant).
-    return await announce(v.join('.'), r.url, now);
+    return await announce(v.join('.'), r.url, at);
   } catch (e) {
     if (getChannel() !== channel) return 'busy';
     console.warn(`mise à jour : contrôle échoué (${String(e?.message ?? e).slice(0, 80)}), nouvel essai dans une heure`);
@@ -158,10 +161,10 @@ async function runCheck(now, force) {
   }
 }
 
-async function announce(version, url, now) {
+async function announce(version, url, checked) {
   setMeta('update_latest', version);
   setMeta('update_url', url);
-  setMeta('update_checked', now);
+  setMeta('update_checked', checked);
   if (isNewer(version, VERSION)) await fetchNotes(version, url);
   return 'ok';
 }
