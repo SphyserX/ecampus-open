@@ -14,9 +14,21 @@ function dayDiff(ts, now) {
   return Math.round((a - b) / 86400000);
 }
 
+// Encore à rendre ou à faire : ni rendu, ni marqué « fait », ni rangé dans « Anciens » (retard de plus de 30 jours). Sert aux compteurs,
+// à la carte du haut et à la pastille de l'icône.
+export const toDo = (a) => a.state !== 'rendu' && a.state !== 'fait' && !a.old;
+// Ce qui compte maintenant : la prochaine échéance à venir ; s'il n'y en a pas, le retard le plus récent.
+export function nextDue(list, now) {
+  const dated = list.filter((a) => toDo(a) && a.duedate).sort((a, b) => a.duedate - b.duedate);
+  return dated.find((a) => a.duedate >= now) ?? dated.at(-1) ?? null;
+}
+// Devoir ouvert d'office à côté de la liste, sur grand écran.
+export const firstShown = (list, now) => (nextDue(list, now) ?? list.find(toDo) ?? list[0])?.id ?? null;
+
 // Groupes de la vue « à rendre ».
 export function groupOf(a, now) {
-  if (a.state === 'rendu') return 'done';
+  if (a.state === 'rendu' || a.state === 'fait') return 'done';
+  if (a.old) return 'old';
   if (a.state === 'retard') return 'late';
   if (!a.duedate) return 'later';
   const d = dayDiff(a.duedate, now);
@@ -30,6 +42,7 @@ export const GROUPS = [
   ['week', 'Cette semaine'],
   ['later', 'Plus tard'],
   ['done', 'Rendus'],
+  ['old', 'Anciens'],
 ];
 
 // Mention de l'état hors ligne d'un fichier (null : pas téléchargé).
@@ -63,6 +76,7 @@ export function shortCountdown(ts, now) {
 // Urgence d'un devoir non rendu : « late » (dépassé), « soon » (moins de 48 h), sinon vide.
 export const urgency = (ts, now) => (!ts ? '' : ts < now ? 'late' : ts - now < 48 * 3600 ? 'soon' : '');
 const fShort = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, day: 'numeric', month: 'short' });
+export const dayMonth = (ts) => fShort.format(new Date(ts * 1000));
 export const shortDate = (ts) => (ts ? `${fShort.format(new Date(ts * 1000))}, ${time(ts)}` : '');
 
 // Type d'un document d'après son extension : clé de couleur et libellé court de la pastille.

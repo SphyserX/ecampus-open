@@ -833,7 +833,7 @@ test('migration 5 : table du bulletin recréée, données gardées', async () =>
   for (const m of MIGRATIONS.filter((x) => x.version <= 4)) for (const q of m.up) await db.exec(q);
   await db.run("INSERT INTO meta (key, value) VALUES ('schema_version', '4')");
   await db.run("INSERT INTO course_alias (course_id, alias) VALUES (7, 'Réseaux')");
-  await ensureSchema(db);
+  await ensureSchema(db, MIGRATIONS.filter((x) => x.version <= 5));
   const tables = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name);
   assert.ok(tables.includes('scodoc'));
   assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, '5');

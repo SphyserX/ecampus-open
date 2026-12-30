@@ -14,29 +14,19 @@ import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXA
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
 import { finalize, depositRoute } from './deposit.mjs';
 import { activeMessages, dismissMessage } from './messages.mjs';
+import { myAssignments, stateOf, isOpen, dueSql, OLD } from './assignments.mjs';
+import { myQuizzes, cmidOf } from './quizzes.mjs';
+import { setDone, isKind } from './done.mjs';
 import { syncScodoc, semesters, bulletin, newCount, markSeen, gradeSpread } from './scodoc.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 export const err = (c, status, error) => c.json({ error }, status);
 export const body = async (c) => { try { return (await c.req.json()) ?? {}; } catch { return {}; } };
 
-const cmidOf = (url) => Number(url?.match(/[?&]id=(\d+)/)?.[1]) || null;
-// État d'un devoir listé dans un cours ou dans l'agenda, d'après sa ligne { duedate, status }.
-function stateOfRow(r, now) {
-  if (!r || r.status == null) return { state: null, duedate: r?.duedate ?? null };
-  const late = r.duedate && r.duedate < now;
-  return { state: r.status === 'submitted' ? 'rendu' : late ? 'retard' : r.status === 'draft' ? 'brouillon' : 'non_rendu', duedate: r.duedate };
-}
-// Mes devoirs par numéro de module (cmid), avec l'état de leur remise : une seule requête pour toute une liste.
-const myAssignmentsByCmid = async () => new Map((await rt.db.all('SELECT a.id, a.cmid, a.duedate, s.status FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.mine = 1')).map((r) => [r.cmid, r]));
-
-// État affiché : non rendu, brouillon, soumis, en retard.
-export function stateOf(a, now) {
-  const sub = a.sub_status;
-  if (sub === 'submitted') return 'rendu';
-  if (sub === 'draft') return a.duedate && a.duedate < now ? 'retard' : 'brouillon';
-  return a.duedate && a.duedate < now ? 'retard' : 'non_rendu';
-}
+// Mes devoirs par numéro de module (cmid) : une seule requête pour toute une liste.
+const byCmid = (list) => new Map(list.map((a) => [a.cmid, a]));
+// État d'un devoir cité dans un cours ou dans l'agenda ; null tant que sa remise n'a jamais été lue.
+const stateShown = (a) => (!a || a.status == null && a.state !== 'fait' ? null : a.state);
 
 // Fichiers d'une réponse : adresses passées par le relais, puis complétées par la plateforme (état hors ligne sur Android).
 async function filesFor() {
@@ -71,10 +61,9 @@ export function mountCore(app) {
 
   app.get('/api/overview', async (c) => {
     const now = nowSec();
-    const rows = await rt.db.all(`SELECT a.id, a.name, a.duedate, a.course_id, a.direct, s.status AS sub_status, s.modified, s.files_json
-      FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id
-      WHERE a.mine = 1 AND (a.duedate IS NULL OR a.duedate > ? - 30*86400 OR s.status IS NOT NULL AND s.status != 'submitted')
-      ORDER BY a.duedate IS NULL, a.duedate`, now);
+    // Rendus et faits : ceux des 30 derniers jours. Un retard reste tant qu'il est à montrer (core/assignments.mjs).
+    const rows = (await myAssignments(now)).filter((a) => a.listed && (!a.duedate || a.duedate > now - OLD || a.status != null && isOpen(a.state)))
+      .sort((a, b) => (a.duedate ?? Infinity) - (b.duedate ?? Infinity) || a.id - b.id);
     const extra = await rt.overview(now);
     const label = await courseLabels();
     const courses = (await rt.db.all('SELECT id, fullname, shortname FROM courses ORDER BY fullname')).map((x) => ({ ...x, name: label(x.id, x.fullname) }));
@@ -93,9 +82,11 @@ export function mountCore(app) {
       courses,
       assignments: rows.map((r) => ({
         id: r.id, name: r.name, duedate: r.duedate, courseId: r.course_id, direct: !!r.direct,
-        state: stateOf(r, now), filesCount: JSON.parse(r.files_json || '[]').length, modified: r.modified,
+        state: r.state, old: r.old, filesCount: JSON.parse(r.files_json || '[]').length, modified: r.modified,
         ...extra.assignment?.(r.id),
       })),
+      // Tests qui ferment bientôt (core/quizzes.mjs) ; ref : numéro à donner à /api/done/quiz.
+      quizzes: (await myQuizzes(now)).map((q) => ({ id: `quiz-${q.cmid}`, ref: q.cmid, name: q.name, duedate: q.closes, courseId: q.course_id, state: q.state, url: webUrl(q.url) })),
       exams: (await upcomingExams(now)).map((e) => ({
         id: `ex-${e.uid}`, kind: e.kind, name: e.courseId ? label(e.courseId, e.courseFull) : e.title, title: e.title, code: e.code,
         courseId: e.courseId, start: e.start, end: e.end, location: e.location,
@@ -105,19 +96,22 @@ export function mountCore(app) {
 
   app.get('/api/assignments/:id', async (c) => {
     const now = nowSec();
-    const a = await rt.db.get(`SELECT a.*, c.fullname AS course, s.status AS sub_status, s.can_edit, s.modified, s.files_json, s.onlinetext, n.body AS note
+    const a = await rt.db.get(`SELECT a.*, a.duedate AS base_due, ${dueSql('a')} AS duedate, m.done_at, c.fullname AS course, s.status, s.can_edit, s.modified, s.files_json, s.onlinetext, n.body AS note
       FROM assignments a JOIN courses c ON c.id = a.course_id LEFT JOIN submissions s ON s.assign_id = a.id LEFT JOIN notes n ON n.assign_id = a.id
+        LEFT JOIN done_marks m ON m.kind = 'assign' AND m.ref = a.id
       WHERE a.id = ?`, Number(c.req.param('id')));
     if (!a) return err(c, 404, 'devoir inconnu');
     const files = await filesFor();
     return c.json({
       id: a.id, name: a.name, course: await courseLabel(a.course_id, a.course), courseId: a.course_id, state: stateOf(a, now),
-      allowfrom: a.allowfrom, duedate: a.duedate, cutoff: a.cutoff, direct: !!a.direct,
+      // duedate : échéance effective ; dueBefore : celle d'avant la prolongation, qui repousse aussi la date limite de dépôt.
+      allowfrom: a.allowfrom, duedate: a.duedate, dueBefore: a.duedate !== a.base_due ? a.base_due : null, cutoff: a.cutoff && Math.max(a.cutoff, a.extension ?? 0), direct: !!a.direct,
+      gone: !!a.gone_at,
       requiresStatement: !!a.requires_statement, ecampusUrl: `${siteUrl()}/mod/assign/view.php?id=${a.cmid}`,
       intro: cleanHtml(a.intro_html), attachments: files(JSON.parse(a.attachments_json)),
       rules: { maxFiles: a.max_files, maxBytes: a.max_bytes, fileTypes: a.filetypes, files: !!a.file_enabled, text: !!a.text_enabled },
       // canEdit : null tant que l'état du dépôt n'a pas été relu sur eCampus (il l'est juste avant tout envoi).
-      submission: { status: a.sub_status ?? null, canEdit: a.can_edit == null ? null : !!a.can_edit, modified: a.modified, files: files(JSON.parse(a.files_json || '[]')), text: a.onlinetext ? cleanHtml(a.onlinetext) : null },
+      submission: { status: a.status ?? null, canEdit: a.can_edit == null ? null : !!a.can_edit, modified: a.modified, files: files(JSON.parse(a.files_json || '[]')), text: a.onlinetext ? cleanHtml(a.onlinetext) : null },
       note: a.note ?? '',
     });
   });
@@ -135,6 +129,15 @@ export function mountCore(app) {
     let data;
     try { data = await c.req.json(); } catch { return err(c, 400, 'Fichier illisible (JSON attendu).'); }
     try { return c.json(await importNotes(data)); } catch (e) { return err(c, 400, e.message); }
+  });
+
+  // « Marquer comme fait » ou annuler : { done: true | false }. Rien n'est envoyé à eCampus.
+  app.put('/api/done/:kind/:ref', async (c) => {
+    const kind = c.req.param('kind'), { done } = await body(c);
+    if (!isKind(kind) || typeof done !== 'boolean') return err(c, 400, 'demande invalide');
+    if (!(await setDone(kind, Number(c.req.param('ref')), done))) return err(c, 404, 'élément inconnu');
+    await rt.hooks.prefsChanged?.().catch(() => {});
+    return c.json({ ok: true, done });
   });
 
   // La synchro tourne en tâche de fond : la réponse part tout de suite.
@@ -175,7 +178,7 @@ export function mountCore(app) {
     const g = await myGroups(rt.db);
     const now = nowSec();
     const files = await filesFor();
-    const mine = await myAssignmentsByCmid();
+    const mine = byCmid(await myAssignments(now));
     const sections = JSON.parse(row.json || '[]').map((s) => ({
       id: s.id, name: s.name, summary: cleanHtml(s.summary),
       modules: s.modules.filter((m) => isMine(m.name, g)).map((m) => {
@@ -184,7 +187,7 @@ export function mountCore(app) {
           id: m.id, name: m.name, modname: m.modname, badge: m.badge, href: webUrl(m.href),
           desc: cleanHtml(m.desc), files: files(m.files),
           // Un devoir ouvre notre page de devoir ; les autres activités ouvrent eCampus.
-          assignmentId: a?.id ?? null, ...(m.modname === 'assign' ? stateOfRow(a, now) : {}), ecampusUrl: webUrl(m.url),
+          assignmentId: a?.id ?? null, ...(m.modname === 'assign' ? { state: stateShown(a), duedate: a?.duedate ?? null } : {}), ecampusUrl: webUrl(m.url),
         };
       }),
     }));
@@ -201,28 +204,38 @@ export function mountCore(app) {
     const g = await myGroups(rt.db);
     const now = nowSec();
     const label = await courseLabels();
-    const mine = await myAssignmentsByCmid();
+    const assignments = await myAssignments(now), mine = byCmid(assignments);
+    const quizzes = new Map((await myQuizzes(now)).map((q) => [q.cmid, q]));
     // Devoirs connus mais classés hors de mes groupes : leurs échéances ne sont pas les miennes.
     const others = new Set((await rt.db.all('SELECT cmid FROM assignments WHERE mine = 0')).map((r) => r.cmid));
-    const tasks = rows.filter((e) => isMine(e.name, g) && !(e.module === 'assign' && others.has(cmidOf(e.url)))).map((e) => {
+    // Échéance d'un de mes devoirs : sa date vient du devoir (prolongation comprise), pas du calendrier, qui peut citer l'ancienne, la
+    // nouvelle, les deux (« extension ») ou aucune. Le calendrier de Moodle commence au mois en cours.
+    const monthStart = Date.UTC(new Date(now * 1000).getUTCFullYear(), new Date(now * 1000).getUTCMonth(), 1) / 1000;
+    const isDue = (e) => e.module === 'assign' && (e.kind === 'due' || e.kind === 'extension');
+    const cited = new Set(rows.filter(isDue).map((e) => cmidOf(e.url)));
+    const deadlines = assignments.filter((a) => a.duedate && (a.pending || !a.gone_at) && (cited.has(a.cmid) || a.duedate >= monthStart)).map((a) => ({
+      id: `a-${a.id}`, start: a.duedate, kind: 'due', module: 'assign', name: a.name, courseId: a.course_id, course: label(a.course_id, a.course_full),
+      url: `${siteUrl()}/mod/assign/view.php?id=${a.cmid}`, assignmentId: a.id, state: stateShown(a),
+      // « En retard » : d'après l'état réel du dépôt, pas le drapeau de Moodle, et seulement pour un devoir encore à montrer, pas pour un « ancien ».
+      done: !isOpen(a.state), overdue: a.listed && a.state === 'retard' && !a.old,
+    }));
+    const tasks = rows.filter((e) => isMine(e.name, g) && !(e.module === 'assign' && others.has(cmidOf(e.url))) && !(isDue(e) && mine.has(cmidOf(e.url)))).map((e) => {
       const a = e.module === 'assign' ? mine.get(cmidOf(e.url)) : null;
-      const assignmentId = a?.id ?? null;
-      // « En retard » = échéance passée d'un de mes devoirs, pas rendu d'après l'état réel du dépôt (pas le drapeau de
-      // Moodle). Une échéance dont l'appli ne connaît pas le devoir (autre activité, cours terminé) n'est jamais en retard.
-      const done = a?.status === 'submitted';
+      const q = e.module === 'quiz' && e.kind === 'close' ? quizzes.get(cmidOf(e.url)) : null;
       return {
-        id: e.id, start: e.timestart, kind: e.kind, overdue: e.kind === 'due' && !!a && !done && e.timestart < now, done, module: e.module,
+        // Échéance dont l'appli ne connaît pas le devoir (autre activité) : jamais en retard.
+        id: e.id, start: e.timestart, kind: e.kind, overdue: false, done: q?.state === 'fait', module: e.module,
         name: e.kind === 'due' ? e.name.replace(/ doit être rendu$/, '') : e.name,
-        courseId: e.course_id, course: label(e.course_id, e.fullname), url: webUrl(e.url), assignmentId, state: stateOfRow(a, now).state,
+        courseId: e.course_id, course: label(e.course_id, e.fullname), url: webUrl(e.url), assignmentId: a?.id ?? null, state: q?.state === 'fait' ? 'fait' : stateShown(a),
       };
     });
-    return c.json([...edt, ...tasks].sort((a, b) => a.start - b.start));
+    return c.json([...edt, ...deadlines, ...tasks].sort((a, b) => a.start - b.start));
   });
 
   app.get('/api/news', async (c) => {
     const g = await myGroups(rt.db);
     const label = await courseLabels();
-    const mine = await myAssignmentsByCmid();
+    const mine = byCmid(await myAssignments(nowSec()));
     // Les 40 plus récentes, et celle qu'un résultat de recherche demande (?id=).
     const announcements = (await rt.db.all(`SELECT a.*, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id
       WHERE a.id = ? OR a.id IN (SELECT id FROM announcements ORDER BY created DESC LIMIT 40) ORDER BY a.created DESC`, Number(c.req.query('id')) || 0))

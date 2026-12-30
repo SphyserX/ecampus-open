@@ -7,6 +7,8 @@ import { call, sleep } from './moodle.mjs';
 import { groupTokens, isMine } from './groups.mjs';
 import { syncTimetable } from './ical.mjs';
 import { syncScodoc } from './scodoc.mjs';
+import { dueSql } from './assignments.mjs';
+import { readQuizzes, saveQuizzes } from './quizzes.mjs';
 
 const STATUS_WINDOW = 30 * 86400; // statut détaillé : devoirs récents ou à venir seulement
 const STALE_STATE = 2 * 3600; // une synchro commencée il y a plus longtemps est abandonnée
@@ -83,10 +85,17 @@ const TASKS = {
     const info = await call('core_webservice_get_site_info');
     st.userid = info.userid;
     await pause();
-    const courses = (await call('core_enrol_get_users_courses', { userid: info.userid })).filter((c) => !c.enddate || c.enddate > st.t0);
-    st.courses = courses.map((c) => ({ id: c.id, fullname: c.fullname, shortname: c.shortname, enddate: c.enddate || null }));
+    const all = (await call('core_enrol_get_users_courses', { userid: info.userid })).map((c) => ({ id: c.id, fullname: c.fullname, shortname: c.shortname, enddate: c.enddate || null }));
+    // Un cours terminé n'est plus relu, sauf s'il reste un devoir à suivre : à venir, ou pas rendu et échu depuis peu (une prolongation
+    // peut encore arriver). Les autres (st.ended) ne servent qu'à la lecture des devoirs, qui couvre tous les cours en un appel.
+    const tracked = new Set((await rt.db.all(`SELECT DISTINCT a.course_id FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id LEFT JOIN done_marks m ON m.kind = 'assign' AND m.ref = a.id
+      WHERE a.mine = 1 AND a.gone_at IS NULL AND (${dueSql('a')} > ? OR ${dueSql('a')} > ? AND s.status IS NOT 'submitted' AND m.done_at IS NULL)`, st.t0, st.t0 - STATUS_WINDOW)).map((r) => r.course_id));
+    const live = (c) => !c.enddate || c.enddate > st.t0 || tracked.has(c.id);
+    const courses = st.courses = all.filter(live);
+    st.ended = all.filter((c) => !live(c));
+    await rt.db.tx(function* (t) { for (const c of st.ended) yield t.run('UPDATE courses SET enddate = ? WHERE id = ?', c.enddate, c.id); });
     st.queue.push(
-      ...courses.map((c) => `groups:${c.id}`), 'assignments',
+      ...courses.map((c) => `groups:${c.id}`), 'assignments', 'quizzes',
       ...courses.map((c) => `contents:${c.id}`), 'calendar:0', 'calendar:1', 'calendar:2', 'calendar_commit',
       ...(rt.options.moodleGrades ? courses.map((c) => `grades:${c.id}`) : []), 'forums', 'notifs', 'ical', 'scodoc', 'finish',
     );
@@ -112,21 +121,40 @@ const TASKS = {
   },
 
   async assignments(st) {
-    const res = await call('mod_assign_get_assignments', { courseids: st.courses.map((c) => c.id) });
+    const ended = st.ended ?? []; // absent d'une file laissée par une version précédente
+    const res = await call('mod_assign_get_assignments', { courseids: [...st.courses, ...ended].map((c) => c.id) });
+    const rows = new Map((await rt.db.all('SELECT a.id, a.cmid, a.course_id, a.extension, a.gone_at, s.synced_at FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id')).map((r) => [r.id, r]));
+    // Groupes connus : ceux de cette synchro, sinon (cours terminé, pas relu) ceux de la base.
+    const groups = new Map((await rt.db.all('SELECT id, groups_json FROM courses')).map((r) => [r.id, new Set(st.groups[r.id] ?? JSON.parse(r.groups_json))]));
+    // Cours terminé où un de mes devoirs est encore à venir (date de fin mal réglée) : il est suivi comme les autres, ses groupes d'abord.
+    const revived = ended.filter((c) => res.courses.find((x) => x.id === c.id)?.assignments.some((a) => a.duedate > st.t0 && (!groups.has(c.id) || isMine(a.name, groups.get(c.id)))));
+    if (revived.length) {
+      st.courses.push(...revived);
+      st.ended = ended.filter((c) => !revived.includes(c));
+      st.queue.unshift(...revived.map((c) => `groups:${c.id}`), 'assignments', ...revived.map((c) => `contents:${c.id}`));
+      return;
+    }
+    const over = new Set([...ended, ...st.courses.filter((c) => c.enddate && c.enddate <= st.t0)].map((c) => c.id));
     const upAssign = `INSERT INTO assignments(id,cmid,course_id,name,intro_html,attachments_json,allowfrom,duedate,cutoff,direct,requires_statement,
         max_files,max_bytes,filetypes,file_enabled,text_enabled,mine,first_seen,synced_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET cmid=excluded.cmid, course_id=excluded.course_id, name=excluded.name, intro_html=excluded.intro_html,
         attachments_json=excluded.attachments_json, allowfrom=excluded.allowfrom, duedate=excluded.duedate, cutoff=excluded.cutoff, direct=excluded.direct,
         requires_statement=excluded.requires_statement, max_files=excluded.max_files, max_bytes=excluded.max_bytes, filetypes=excluded.filetypes,
-        file_enabled=excluded.file_enabled, text_enabled=excluded.text_enabled, mine=excluded.mine, synced_at=excluded.synced_at`;
-    const knownStatus = new Map((await rt.db.all('SELECT assign_id, synced_at FROM submissions')).map((r) => [r.assign_id, r.synced_at]));
+        file_enabled=excluded.file_enabled, text_enabled=excluded.text_enabled, mine=excluded.mine, synced_at=excluded.synced_at, gone_at=NULL`;
     const toStatus = [];
+    // Avertissements de Moodle : un cours pas lu en entier, ou un devoir refusé (item « module », itemid : cmid), qu'il soit caché par le
+    // prof ou d'accès restreint. La page du cours dira lequel des deux (tâche contents).
+    const warnings = (item) => new Set((res.warnings ?? []).filter((w) => w.item === item).map((w) => w.itemid));
+    const warned = warnings('course'), refused = warnings('module');
+    st.refused = [];
     await rt.db.tx(function* (t) {
       for (const c of res.courses) {
         for (const a of c.assignments) {
+          // Vieux devoir d'un cours terminé, jamais vu : il n'y a rien à suivre.
+          if (over.has(c.id) && !rows.has(a.id) && !(a.duedate > st.t0)) continue;
           const cfg = (plugin, name) => a.configs.find((x) => x.plugin === plugin && x.name === name)?.value;
-          const mine = isMine(a.name, new Set(st.groups[c.id] ?? [])) ? 1 : 0;
+          const mine = isMine(a.name, groups.get(c.id) ?? new Set()) ? 1 : 0;
           yield t.run(upAssign, a.id, a.cmid, c.id, a.name, a.intro || '',
             JSON.stringify((a.introattachments || []).map((f) => ({ name: f.filename, size: f.filesize, url: f.fileurl, time: f.timemodified }))),
             a.allowsubmissionsfromdate || null, a.duedate || null, a.cutoffdate || null,
@@ -137,14 +165,32 @@ const TASKS = {
           st.stats.assignments++;
           if (mine) {
             st.stats.mine++;
-            const known = knownStatus.get(a.id);
-            if (!a.duedate || a.duedate > st.t0 - STATUS_WINDOW || !known || known < st.t0 - 86400) toStatus.push(a.id);
+            const known = rows.get(a.id)?.synced_at, due = Math.max(a.duedate, rows.get(a.id)?.extension ?? 0);
+            // Cours terminé : seulement ce qui est encore à suivre.
+            if (due > st.t0 - STATUS_WINDOW || !a.duedate && !over.has(c.id) || (!known || known < st.t0 - 86400) && (!over.has(c.id) || !a.duedate)) toStatus.push(a.id);
           }
+        }
+        // Devoirs connus que ce cours, lu sans avertissement, ne donne plus : masqués, jamais effacés.
+        if (warned.has(c.id)) continue;
+        const present = new Set(c.assignments.map((a) => a.id));
+        for (const r of rows.values()) {
+          if (r.course_id !== c.id || present.has(r.id)) continue;
+          if (refused.has(r.cmid)) st.refused.push({ id: r.id, cmid: r.cmid, course: c.id });
+          else if (!r.gone_at) yield t.run('UPDATE assignments SET gone_at = ? WHERE id = ?', st.t0, r.id);
         }
       }
     });
     // Les statuts passent avant le reste de la file.
     st.queue.unshift(...toStatus.map((id) => `status:${id}`));
+  },
+
+  // Tests qui ferment bientôt : une page par passage de la tâche, écrits une fois la lecture finie.
+  async quizzes(st, after, page) {
+    const found = (st.quizzes ??= []);
+    const r = await readQuizzes(found, st.t0, Number(after) || 0, Number(page) || 1);
+    if (r.after) { st.queue.unshift(`quizzes:${r.after}:${(Number(page) || 1) + 1}`); return; }
+    await saveQuizzes(found.map((q) => ({ ...q, name: decode(q.name) })), st.t0, r.complete);
+    st.quizzes = [];
   },
 
   async status(st, id) {
@@ -154,7 +200,12 @@ const TASKS = {
 
   // Contenu des cours : sections, fichiers, liens, textes.
   async contents(st, id) {
-    const sections = (await call('core_course_get_contents', { courseid: Number(id) }))
+    const raw = await call('core_course_get_contents', { courseid: Number(id) });
+    // Devoir refusé par eCampus : encore annoncé sur la page du cours (accès restreint, une condition reste à remplir), il reste à
+    // rendre ; absent de la page, il est caché, donc retiré.
+    const shown = new Set(raw.flatMap((s) => s.modules ?? []).map((m) => m.id));
+    for (const r of (st.refused ?? []).filter((x) => x.course === Number(id))) await rt.db.run('UPDATE assignments SET gone_at = ? WHERE id = ?', shown.has(r.cmid) ? null : st.t0, r.id);
+    const sections = raw
       .filter((s) => s.uservisible !== false)
       .map((s) => ({
         id: s.id, name: decode(s.name), summary: s.summary || '',
@@ -342,6 +393,8 @@ export async function syncSubmission(assignId, now = nowSec()) {
     ON CONFLICT(assign_id) DO UPDATE SET status=excluded.status, can_edit=excluded.can_edit, modified=excluded.modified,
       files_json=excluded.files_json, onlinetext=excluded.onlinetext, synced_at=excluded.synced_at`,
   assignId, sub?.status ?? 'new', st.lastattempt?.canedit ? 1 : 0, sub?.timemodified ?? null, JSON.stringify(files), txt, now);
+  // Prolongation propre à l'étudiant (0 : aucune ; NULL en base : jamais lue).
+  await rt.db.run('UPDATE assignments SET extension = ? WHERE id = ?', Number(st.lastattempt?.extensionduedate) || 0, assignId);
 }
 
 export const lastSync = async () => ({ finished: Number(await getMeta('sync_finished')) || null, error: (await getMeta('sync_error')) || null });

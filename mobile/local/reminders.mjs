@@ -4,6 +4,7 @@
 import { rt } from '../../core/runtime.mjs';
 import { getMeta, setMeta } from '../../core/db.mjs';
 import { upcoming, freshNotices, parseReminders, fmtWhen } from '../../core/reminders.mjs';
+import { myAssignments } from '../../core/assignments.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 // Au plus tant de rappels programmés à la fois (Android limite le nombre d'alarmes d'une appli) : les plus proches.
@@ -16,21 +17,23 @@ export function notifId(key) {
   return (h >>> 1) || 1;
 }
 
-// Tous les rappels à venir : { id, at (s), title, body, route }, un par seuil choisi.
+const KEY = { assign: 'due', quiz: 'quiz', exam: 'exam' };
+// Tous les rappels à venir : { id, at (s), title, body, route }, un par seuil choisi. assignId ou quizId, et due (échéance annoncée) :
+// relus par le natif au moment de sonner (Reminders.kt) et refaits par lui appli fermée (ReminderPlan.kt).
 export async function planReminders(now = nowSec()) {
   const out = [];
   for (const u of await upcoming(now)) {
     for (const t of u.thresholds) {
       const at = u.at - t.before;
       if (at <= now) continue;
-      out.push({ id: notifId(`${u.kind === 'assign' ? 'due' : 'exam'}:${u.id}:${u.at}:${t.tag}`), at, title: u.title(t, at), body: u.body, route: u.route, ...(u.kind === 'assign' ? { assignId: u.id } : {}) });
+      out.push({ id: notifId(`${KEY[u.kind]}:${u.id}:${u.at}:${t.tag}`), at, title: u.title(t, at), body: u.body, route: u.route, ...(u.kind === 'assign' ? { assignId: u.id, due: u.at } : u.kind === 'quiz' ? { quizId: u.id, due: u.at } : {}) });
     }
   }
   // Dépôt préparé mais pas envoyé : rappels fixes la veille, 3 h et 1 h avant l'échéance, quels que soient les réglages.
-  for (const a of await rt.db.all('SELECT a.id, a.name, a.duedate FROM pending_deposits p JOIN assignments a ON a.id = p.assign_id WHERE a.duedate > ?', now)) {
+  for (const a of (await myAssignments(now)).filter((x) => x.pending && x.state !== 'fait' && x.duedate > now)) {
     for (const t of parseReminders('1d,3h,1h')) {
       const at = a.duedate - t.before;
-      if (at > now) out.push({ id: notifId(`pending:${a.id}:${a.duedate}:${t.tag}`), at, title: `PAS ENCORE RENDU : ${a.name}`, body: `Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance ${fmtWhen(a.duedate)}.`, route: `#/a/${a.id}`, assignId: a.id, pending: true });
+      if (at > now) out.push({ id: notifId(`pending:${a.id}:${a.duedate}:${t.tag}`), at, title: `PAS ENCORE RENDU : ${a.name}`, body: `Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance ${fmtWhen(a.duedate)}.`, route: `#/a/${a.id}`, assignId: a.id, due: a.duedate, pending: true });
     }
   }
   return out.sort((x, y) => x.at - y.at).slice(0, MAX_SCHEDULED);

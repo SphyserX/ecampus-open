@@ -7,6 +7,8 @@ import { isMine, myGroups } from './groups.mjs';
 import { courseLabels } from './names.mjs';
 import { upcomingExams, matchCourse } from './ical.mjs';
 import { takeChangeNotices } from './timetable-changes.mjs';
+import { myAssignments, isOpen } from './assignments.mjs';
+import { myQuizzes } from './quizzes.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -67,23 +69,37 @@ export function relativeDay(ts, from) {
   return d <= 0 ? "aujourd'hui" : d === 1 ? 'demain' : `dans ${d} jours`;
 }
 
-// Devoirs pas encore rendus et épreuves à venir, avec leurs seuils : { kind, id, at (échéance ou début), thresholds, title(seuil,
-// moment où le rappel est lu), body, route }.
+// Délai qui reste vraiment au moment où le rappel est lu : un seuil franchi en retard (devoir publié ou déplacé tard, synchro
+// espacée) n'annonce pas « dans 3 jours » pour le lendemain.
+function lead(t, at, from) {
+  if (t.tag.startsWith('j')) return relativeDay(at, from);
+  const m = Math.max(1, Math.round((at - from) / 60)), h = Math.round(m / 60);
+  if (m < 55) return `dans ${m} minute${m > 1 ? 's' : ''}`;
+  if (m >= 180 || Math.abs(m - h * 60) <= 10) return `dans ${h} heure${h > 1 ? 's' : ''}`;
+  return `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+}
+
+// Devoirs pas encore rendus, tests pas encore terminés et épreuves à venir, avec leurs seuils : { kind, id, at (échéance, fermeture
+// ou début), thresholds, title(seuil, moment où le rappel est lu), body, route }. Le natif Android refait la liste des devoirs et
+// des tests appli fermée, avec les mêmes textes (ReminderPlan.kt).
 export async function upcoming(now = nowSec()) {
   const prefs = await getPrefs();
   const label = await courseLabels();
   const out = [];
   const assignThr = parseReminders(prefs.assign.join(','));
-  for (const a of await rt.db.all(`SELECT a.id, a.name, a.duedate, a.course_id, c.fullname, s.status FROM assignments a
-    JOIN courses c ON c.id = a.course_id LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.mine = 1 AND a.duedate > ?`, now)) {
-    if (a.status === 'submitted') continue; // rendu : plus de rappel
-    out.push({ kind: 'assign', id: a.id, at: a.duedate, thresholds: assignThr, title: (t) => `À rendre ${t.label} : ${a.name}`, body: `${label(a.course_id, a.fullname)} · ${fmtWhen(a.duedate)}`, route: `#/a/${a.id}` });
+  for (const a of await myAssignments(now)) {
+    if (!a.listed || !isOpen(a.state) || !(a.duedate > now)) continue;
+    out.push({ kind: 'assign', id: a.id, at: a.duedate, thresholds: assignThr, title: (t, from) => `À rendre ${lead(t, a.duedate, from)} : ${a.name}`, body: `${label(a.course_id, a.course_full)} · ${fmtWhen(a.duedate)}`, route: `#/a/${a.id}` });
+  }
+  for (const q of await myQuizzes(now)) {
+    if (!isOpen(q.state) || q.closes <= now) continue;
+    out.push({ kind: 'quiz', id: q.cmid, at: q.closes, thresholds: assignThr, title: (t, from) => `Test qui ferme ${lead(t, q.closes, from)} : ${q.name}`, body: [label(q.course_id, q.course_full), fmtWhen(q.closes)].filter(Boolean).join(' · '), route: '#/' });
   }
   const examThr = parseReminders(prefs.exam.join(','));
   for (const e of await upcomingExams(now)) {
     if (e.start <= now) continue;
     const name = e.courseId ? label(e.courseId, e.courseFull) : e.title;
-    out.push({ kind: 'exam', id: e.uid, at: e.start, thresholds: examThr, title: (t, from) => `${e.kind} ${t.tag.startsWith('j') ? relativeDay(e.start, from) : t.label} : ${name}`, body: [fmtWhen(e.start), e.location].filter(Boolean).join(' · '), route: '#/calendar' });
+    out.push({ kind: 'exam', id: e.uid, at: e.start, thresholds: examThr, title: (t, from) => `${e.kind} ${lead(t, e.start, from)} : ${name}`, body: [fmtWhen(e.start), e.location].filter(Boolean).join(' · '), route: '#/calendar' });
   }
   return out;
 }
@@ -95,7 +111,25 @@ async function timetableNotices(now, enabled, label) {
   return takeChangeNotices(rt.db, { now, enabled, name, when: fmtWhen });
 }
 
-// Changements d'emploi du temps, puis annonces et devoirs apparus depuis la dernière fois : { key, title, body, route }. Chacun de ces derniers est réservé (table notif_log) juste avant
+// Échéances effectives déplacées depuis la dernière fois, réservées (due_known) avant d'être rendues : une alerte par changement, même
+// si une autre synchro (Android, appli fermée) tourne en même temps. Rien n'est noté tant que la prolongation n'a jamais été lue, et la
+// première date notée l'est sans alerte. Un devoir masqué garde sa date connue ; un devoir rendu, fait ou qui n'est plus à montrer change sans bruit.
+const CHANGE = (old, due) => (!due ? ['Échéance retirée', `plus d'échéance, au lieu du ${fmtWhen(old)}`] : !old ? ['Échéance fixée', fmtWhen(due)]
+  : [due > old ? 'Échéance repoussée' : 'Échéance avancée', `${fmtWhen(due)} au lieu de ${fmtWhen(old)}`]);
+export async function* movedDeadlines(now = nowSec(), { quiet = false } = {}) {
+  const label = await courseLabels();
+  for (const a of await myAssignments(now)) {
+    const due = a.duedate ?? 0, old = a.due_known;
+    if (a.extension == null || a.gone_at || due === old) continue;
+    if (!(await rt.db.run('UPDATE assignments SET due_known = ? WHERE id = ? AND due_known IS ?', due, a.id, old)).changes) continue;
+    if (quiet || old == null || !a.listed || !isOpen(a.state) || (due && old && fmtWhen(due) === fmtWhen(old))) continue;
+    const [title, what] = CHANGE(old, due);
+    yield { key: `date:${a.id}`, title, body: `${a.name} : ${what} · ${label(a.course_id, a.course_full)}`, route: `#/a/${a.id}` };
+  }
+}
+
+// Tout ce qui est nouveau depuis la dernière fois : changements d'emploi du temps, échéances déplacées, devoirs et annonces, sous la forme
+// { key, title, body, route }. Chacun est réservé en base (retiré de la file, due_known ou notif_log) juste avant
 // d'être rendu, donc jamais signalé deux fois, même si une autre synchro (Android, appli fermée) tourne en même temps. La première
 // fois, tout ce qui existe déjà est noté comme connu, sans alerte.
 export async function* freshNotices(now = nowSec()) {
@@ -107,10 +141,11 @@ export async function* freshNotices(now = nowSec()) {
   const baseline = await getMeta('notif_baseline');
   const baselineAnn = (await getMeta('notif_baseline_ann')) ?? (rt.options.oneBaseline ? baseline : null);
 
-  for (const a of await rt.db.all('SELECT a.id, a.name, a.course_id, c.fullname FROM assignments a JOIN courses c ON c.id = a.course_id WHERE a.mine = 1')) {
+  for (const a of await rt.db.all('SELECT a.id, a.name, a.course_id, c.fullname FROM assignments a JOIN courses c ON c.id = a.course_id WHERE a.mine = 1 AND a.gone_at IS NULL')) {
     if (await claim(`new:${a.id}`) && baseline && prefs.news) yield { key: `new:${a.id}`, title: 'Nouveau devoir', body: `${a.name} · ${label(a.course_id, a.fullname)}`, route: `#/a/${a.id}` };
   }
   if (!baseline) await setMeta('notif_baseline', now);
+  yield* movedDeadlines(now, { quiet: !prefs.news });
   const groups = await myGroups(rt.db);
   for (const a of (await rt.db.all('SELECT a.id, a.subject, a.course_id, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id')).filter((x) => isMine(x.subject, groups))) {
     if (await claim(`ann:${a.id}`) && baselineAnn && prefs.ann) yield { key: `ann:${a.id}`, title: `Annonce : ${a.subject}`, body: label(a.course_id, a.fullname), route: '#/news' };

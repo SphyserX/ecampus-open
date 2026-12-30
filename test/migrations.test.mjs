@@ -168,3 +168,28 @@ test('le refus suit la vraie découpe du Worker : ligne « -- », « ; » + reto
     assert.equal(version(db), undefined);
   }
 });
+
+// ---- Migrations livrées ----
+test('échéances, « fait » et tests : colonnes et tables ajoutées aux bases des deux familles, devoirs et notes gardés', async () => {
+  const mobile = await import('../mobile/local/schema.mjs');
+  const { createSyncDb } = await import('../core/db.mjs');
+  const seed = (db) => {
+    db.exec("INSERT INTO courses(id, fullname) VALUES (3, 'Réseaux')");
+    db.exec("INSERT INTO assignments(id, course_id, name, duedate, first_seen, synced_at) VALUES (7, 3, 'TP', 1800000000, 1, 1)");
+    return db;
+  };
+  const web = seed(legacyDb());
+  ensureSchema(web);
+  const old = openDb(':memory:');
+  for (const q of mobile.SCHEMA) old.exec(q);
+  old.exec("INSERT INTO notes(assign_id, body, updated_at) VALUES (7, 'ma note perso', 1000)");
+  await mobile.ensureSchema(createSyncDb(seed(old)));
+  for (const db of [web, old]) {
+    const a = db.prepare('SELECT name, duedate, extension, gone_at, due_known FROM assignments WHERE id = 7').get();
+    assert.deepEqual({ ...a }, { name: 'TP', duedate: 1800000000, extension: null, gone_at: null, due_known: null }, 'rien n’est déclaré lu avant la première synchro');
+    assert.equal(db.prepare('SELECT body FROM notes WHERE assign_id = 7').get().body, 'ma note perso');
+    db.exec("INSERT INTO done_marks(kind, ref, done_at) VALUES ('assign', 7, 1), ('quiz', 7, 1)");
+    assert.throws(() => db.exec("INSERT INTO done_marks(kind, ref, done_at) VALUES ('quiz', 7, 2)"), /UNIQUE/);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM quizzes').get().n, 0);
+  }
+});

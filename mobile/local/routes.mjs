@@ -62,7 +62,7 @@ export function createApi() {
     for (const id of await pendingIds()) await cancelDeposit(id).catch(() => {});
     await rt.db.tx(function* (t) {
       for (const table of ['submissions', 'notes', 'assignments', 'course_contents', 'calendar_events', 'announcements',
-        'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc']) yield t.exec(`DELETE FROM ${table}`);
+        'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc', 'quizzes', 'done_marks']) yield t.exec(`DELETE FROM ${table}`);
       yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family', 'update_channel') AND key NOT LIKE 'broadcast_%'");
     });
     return c.json({ ok: true });

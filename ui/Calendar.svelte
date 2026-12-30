@@ -118,7 +118,7 @@
         <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener">
           <span class="slot">{time(e.start)}</span>
           <div class="grow"><b>{e.name}</b><p>{e.course} · {KIND[e.kind] ?? e.kind}</p></div>
-          {#if e.assignmentId}<StateChip state={e.state} />{/if}
+          <StateChip state={e.state} />
         </a>
       {/if}
     {/each}</div>

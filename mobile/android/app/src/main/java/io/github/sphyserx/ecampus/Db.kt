@@ -2,7 +2,18 @@ package io.github.sphyserx.ecampus
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Lignes d'une requête, chacune lue par `read`. */
+fun <T> SQLiteDatabase.rows(sql: String, read: (Cursor) -> T): List<T> = rawQuery(sql, null).use { c ->
+    buildList { while (c.moveToNext()) add(read(c)) }
+}
+
+/** Objets d'un tableau JSON. */
+fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
 
 /**
  * Accès natif à la base de l'appli (la même que celle du JS, fichier du plugin SQLite). Utilisé quand le JS ne tourne

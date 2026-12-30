@@ -17,13 +17,17 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Rappels locaux : la liste vient du JS (local/reminders.mjs), gardée ici pour être reprogrammée au redémarrage du
- * téléphone. Chaque alarme revérifie au moment de sonner que le devoir n'a pas été rendu entre-temps (base mise à jour
- * par la synchro, y compris en arrière-plan) : un devoir rendu ne déclenche plus de rappel.
+ * téléphone, et refaite appli fermée par la synchro en arrière-plan pour les devoirs et les tests (ReminderPlan).
+ * Chaque alarme revérifie dans la base, au moment de sonner, que l'élément est encore à faire et pour la même
+ * échéance : un devoir rendu, fait, retiré ou déplacé ne sonne plus.
  */
 object Reminders {
     const val CHANNEL = "rappels"
     private const val PREFS = "ecampus_rappels"
     private const val ROUTE = "route"
+
+    /** Android limite le nombre d'alarmes d'une appli : les plus proches seulement (même plafond que le JS). */
+    private const val MAX_SCHEDULED = 64
     private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     private val ROUTE_FORM = Regex("^#/[a-z]*(/\\d+)?$")
 
@@ -43,13 +47,20 @@ object Reminders {
         return PendingIntent.getBroadcast(c, item.getInt("id"), i, FLAGS)
     }
 
-    /** Remplace tous les rappels programmés par cette liste ({ id, at (s), title, body, route, assignId? }). */
+    /** Remplace tous les rappels programmés par cette liste (forme : planReminders, mobile/local/reminders.mjs). */
     fun replace(c: Context, items: JSONArray) {
         val am = c.getSystemService(AlarmManager::class.java)
         val old = JSONArray(prefs(c).getString("items", "[]"))
         for (k in 0 until old.length()) am.cancel(alarmIntent(c, old.getJSONObject(k)))
         prefs(c).edit { putString("items", items.toString()) }
         arm(c)
+    }
+
+    /** Rappels des devoirs et des tests refaits appli fermée ; ceux des DS, que seul le JS connaît, sont gardés. */
+    fun replan(c: Context, items: List<JSONObject>, now: Long) {
+        val exams = JSONArray(prefs(c).getString("items", "[]")).objects()
+            .filter { !it.has("assignId") && !it.has("quizId") && it.getLong("at") > now }
+        replace(c, JSONArray((exams + items).sortedBy { it.getLong("at") }.take(MAX_SCHEDULED)))
     }
 
     /** (Re)programme les rappels gardés qui sont encore à venir : au remplacement et au redémarrage du téléphone. */
@@ -102,16 +113,18 @@ object Reminders {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val item = intent.getStringExtra("item")?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (item != null && !submittedSince(context, item)) {
+        if (item != null && !isStale(context, item)) {
             val route = item.optString("route", "#/")
             Reminders.show(context, item.getInt("id"), item.getString("title"), item.getString("body"), route)
         }
     }
 
-    /** Rendu entre-temps (synchro en arrière-plan, ou sur le site puis relu) : plus de rappel, sauf dépôt préparé. */
-    private fun submittedSince(context: Context, item: JSONObject): Boolean {
-        val assign = item.optLong("assignId", 0L)
-        return assign > 0 && !item.optBoolean("pending", false) && Db.isSubmitted(context, assign)
+    /** Plus rien à rappeler (Deadlines.isStale). Base pas encore migrée : l'envoi seul compte. */
+    private fun isStale(context: Context, item: JSONObject): Boolean {
+        val now = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
+        val stale = Db.use(context) { db -> if (Deadlines.ready(db)) Deadlines.isStale(db, item, now) else null }
+        val assign = item.optLong("assignId")
+        return stale ?: (assign > 0 && !item.optBoolean("pending", false) && Db.isSubmitted(context, assign))
     }
 }
 

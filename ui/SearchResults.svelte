@@ -44,6 +44,5 @@
 {/each}
 
 <style>
-  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .morehits { padding: 8px 28px 0; font-size: 14px; color: var(--mu); }
 </style>
