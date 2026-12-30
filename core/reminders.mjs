@@ -79,7 +79,7 @@ function lead(t, at, from) {
 
 // Devoirs pas encore rendus, tests pas encore terminés et épreuves à venir, avec leurs seuils : { kind, id, at (échéance, fermeture
 // ou début), thresholds, title(seuil, moment où le rappel est lu), body, route }. Le natif Android refait la liste des devoirs et
-// des tests appli fermée, avec les mêmes textes (Deadlines.kt).
+// des tests appli fermée, avec les mêmes textes (ReminderPlan.kt).
 export async function upcoming(now = nowSec()) {
   const prefs = await getPrefs();
   const label = await courseLabels();

@@ -19,7 +19,7 @@ export function notifId(key) {
 
 const KEY = { assign: 'due', quiz: 'quiz', exam: 'exam' };
 // Tous les rappels à venir : { id, at (s), title, body, route }, un par seuil choisi. assignId ou quizId, et due (échéance annoncée) :
-// relus par le natif au moment de sonner (Reminders.kt) et refaits par lui appli fermée (Deadlines.kt).
+// relus par le natif au moment de sonner (Reminders.kt) et refaits par lui appli fermée (ReminderPlan.kt).
 export async function planReminders(now = nowSec()) {
   const out = [];
   for (const u of await upcoming(now)) {

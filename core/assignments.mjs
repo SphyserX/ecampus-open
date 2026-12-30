@@ -1,5 +1,5 @@
 // Ce qu'il reste à rendre et pour quand : une seule lecture des devoirs pour la liste, l'agenda, les cours, les rappels et les
-// alertes. Le natif Android applique les mêmes règles appli fermée (Deadlines.kt).
+// alertes. Le natif Android applique les mêmes règles appli fermée (Deadlines.kt, ReminderPlan.kt).
 import { rt } from './runtime.mjs';
 
 // Échéance effective : la plus tardive entre celle du devoir et la prolongation accordée à l'étudiant. Une prolongation seule ne
@@ -13,6 +13,10 @@ export function stateOf(a, now) {
   if (a.duedate && a.duedate < now) return 'retard';
   return a.status === 'draft' ? 'brouillon' : 'non_rendu';
 }
+// Un retard plus ancien que cela est rangé dans « Anciens » : consultable, mais plus compté ni signalé comme en retard. Beaucoup de cours
+// n'ont pas de date de fin, leurs vieux devoirs resteraient en tête pour toujours.
+export const OLD = 30 * 86400;
+
 export const isOpen = (state) => state !== 'rendu' && state !== 'fait';
 
 // Devoir à montrer dans « À rendre ». Un dépôt préparé et pas envoyé reste toujours visible. Sinon, sont retirés : un devoir disparu
@@ -23,7 +27,8 @@ function isListed(a, now) {
   return !(a.course_end && a.course_end <= now && a.duedate && a.duedate < now && isOpen(a.state));
 }
 
-// Mes devoirs, avec `duedate` (échéance effective), `base_due` (celle du devoir), `state`, `pending`, `listed`.
+// Mes devoirs, avec `duedate` (échéance effective), `base_due` (celle du devoir), `state`, `pending`, `listed`,
+// `old` (retard ancien).
 export async function myAssignments(now) {
   const pending = await rt.pendingDeposits();
   const rows = await rt.db.all(`SELECT a.id, a.cmid, a.name, a.course_id, a.direct, a.duedate AS base_due, ${dueSql('a')} AS duedate, a.extension, a.due_known, a.gone_at,
@@ -35,6 +40,7 @@ export async function myAssignments(now) {
     const a = { ...r, pending: pending.has(r.id) };
     a.state = stateOf(a, now);
     a.listed = isListed(a, now);
+    a.old = a.state === 'retard' && !a.pending && a.duedate < now - OLD;
     return a;
   });
 }

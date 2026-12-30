@@ -44,7 +44,9 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
   // Devoirs ajoutés par /__newassign : numéros propres à ce lancement du faux eCampus, jamais déjà vus par l'appli.
   const extraBase = 20000 + (Date.now() % 100000) * 10;
 
-  // Ce que le prof change, par numéro : assign.get(id) = { duedate, extension (prolongation propre à l'étudiant), removed },
+  // Ce que le prof change, par numéro : assign.get(id) = { duedate, extension (prolongation propre à l'étudiant), removed, access } ;
+  // access : 'hidden' (caché par le prof) ou 'restricted' (accès restreint, encore annoncé sur la page du cours). Moodle ne donne alors pas
+  // le devoir mais un avertissement « module » (itemid : cmid), et core_course_get_contents ne cite que le second (uservisible faux).
   // course.get(id) = { enddate, warning (cours illisible : avertissement, absent de « courses »), empty (cours absent de la réponse, sans avertissement) }.
   // quizzes : tests { cmid, course, name, closes, done } ; un test terminé (done) n'a plus d'évènement à action, comme sur Moodle.
   state.assign = new Map(); state.course = new Map(); state.quizzes = [];
@@ -108,9 +110,12 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       // Comme Moodle : un cours refusé manque dans « courses » et porte un avertissement.
       const asked = Object.entries(p).filter(([k]) => k.startsWith('courseids[')).map(([, v]) => Number(v));
       const list = getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })).filter((c) => !asked.length || asked.includes(c.id));
+      const blocked = list.flatMap((c) => c.assignments).filter((a) => state.assign.get(a.id)?.access);
+      for (const c of list) c.assignments = c.assignments.filter((a) => !blocked.includes(a));
       return {
         courses: list.filter((c) => !state.course.get(c.id)?.warning && !state.course.get(c.id)?.empty),
-        warnings: list.filter((c) => state.course.get(c.id)?.warning).map((c) => ({ item: 'course', itemid: c.id, warningcode: '1', message: 'No access rights in course context' })),
+        warnings: list.filter((c) => state.course.get(c.id)?.warning).map((c) => ({ item: 'course', itemid: c.id, warningcode: '1', message: 'No access rights in course context' }))
+          .concat(blocked.map((a) => ({ item: 'module', itemid: a.cmid, warningcode: '1', message: 'No access rights in module context' }))),
       };
     },
     mod_assign_get_submission_status: (p) => {
@@ -119,7 +124,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const files = (saved?.files ?? []).map((f) => ({ filename: f.name, filepath: '/', filesize: f.bytes.length, mimetype: 'application/octet-stream', isexternalfile: false,
         fileurl: `${state.base}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/${saved.area}/${encodeURIComponent(f.name)}`, timemodified: now() }));
       const status = !saved ? 'new' : a?.submissiondrafts && !state.submitted.includes(Number(p.assignid)) ? 'draft' : 'submitted';
-      const extensionduedate = state.assign.get(Number(p.assignid))?.extension ?? 0;
+      const extensionduedate = state.assign.get(Number(p.assignid))?.extension ?? null;
       const closed = a?.cutoffdate && Math.max(a.cutoffdate, extensionduedate) < now();
       const plugins = [{ type: 'file', name: 'File submissions', fileareas: [{ area: 'submission_files', files }] }];
       if (a?.configs.some((c) => c.plugin === 'onlinetext' && c.value === '1')) plugins.push({ type: 'onlinetext', name: 'Online text', editorfields: [{ name: 'onlinetext', text: saved?.text ?? '', format: 1 }] });
@@ -129,10 +134,10 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       return { lastattempt: { canedit: !closed, extensionduedate, cansubmit: status === 'draft', submission } };
     },
     core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
-      { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [] },
+      { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [], uservisible: !state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.access },
       { id: 9000 + Number(p.courseid), name: 'Support de cours', modname: 'resource', url: `${state.base}/mod/resource/view.php?id=${9000 + Number(p.courseid)}`, description: '',
         contents: [{ type: 'file', filename: 'support.pdf', filesize: state.big ? state.big.kb * 1024 : state.fileBody.length, fileurl: `${state.base}/pluginfile.php/1/mod_resource/content/0/support.pdf`, timemodified: state.fileTime }] },
-    ] }],
+    ].filter((m) => m.modname !== 'assign' || !(state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.removed || state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.access === 'hidden')) }],
     core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: [...(Number(p.month) === new Date().getUTCMonth() + 1
       ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: epoch() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : []), ...quizEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month)), ...extensionEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month))] }] }] }),
     // Évènements qui demandent encore une action, triés par échéance ; 50 au plus par réponse.
@@ -306,12 +311,13 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       state.opts.set(Number(url.searchParams.get('assign')), { text: url.searchParams.get('text') === '1', team: url.searchParams.get('team') === '1' });
       return Response.json({ ok: true });
     }
-    // /__prof?assign=ID&due=H&ext=H&removed=1 : échéance et prolongation dans H heures (H négatif : passées ; ext=0 : retirée), devoir retiré.
+    // /__prof?assign=ID&due=H&ext=H&removed=1 : échéance et prolongation dans H heures (H négatif : passées ; ext=0 : retirée), devoir retiré ;
+    // access=hidden, restricted ou vide : devoir caché, à accès restreint, ou de nouveau ouvert.
     // /__prof?course=ID&end=H&warning=1 : fin du cours dans H heures, cours illisible. /__quiz?cmid=ID&closes=H&done=1&name=… : test.
     if (url.pathname === '/__prof') {
       const q = url.searchParams, at = (k) => (q.has(k) ? now() + Math.round(Number(q.get(k)) * 3600) : undefined);
       const set = (map, id, v) => map.set(id, { ...map.get(id), ...Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) });
-      if (q.has('assign')) set(state.assign, Number(q.get('assign')), { duedate: at('due'), extension: q.get('ext') === '0' ? 0 : at('ext'), removed: q.has('removed') ? q.get('removed') === '1' : undefined });
+      if (q.has('assign')) set(state.assign, Number(q.get('assign')), { duedate: at('due'), extension: q.get('ext') === '0' ? 0 : at('ext'), removed: q.has('removed') ? q.get('removed') === '1' : undefined, access: q.get('access') ?? undefined });
       if (q.has('course')) set(state.course, Number(q.get('course')), { enddate: at('end'), warning: q.has('warning') ? q.get('warning') === '1' : undefined });
       return Response.json({ ok: true });
     }

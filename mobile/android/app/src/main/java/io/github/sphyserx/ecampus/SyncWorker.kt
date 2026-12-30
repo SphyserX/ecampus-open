@@ -24,10 +24,11 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * Synchro en arrière-plan, appli fermée (le JS ne tourne pas) : devoirs de mes cours et état de mes dépôts, écrits dans
- * la même base que l'appli, et bulletin ScoDoc si les identifiants sont gardés (Grades). Signale les nouveaux devoirs, les
- * nouvelles notes et l'expiration de la session. Le reste (contenus des cours,
- * agenda, annonces, rappels des nouveaux devoirs) est relu à la prochaine ouverture de l'appli.
+ * Synchro en arrière-plan, appli fermée (le JS ne tourne pas) : devoirs de mes cours, état de mes dépôts et tests à
+ * faire, écrits dans la même base que l'appli, et bulletin ScoDoc si les identifiants sont gardés (Grades). Signale les
+ * nouveaux devoirs, les échéances déplacées, les nouvelles notes et l'expiration de la session, et refait les rappels
+ * des devoirs et des tests (Deadlines, ReminderPlan). Le reste (contenus des cours, agenda, annonces) est relu à la
+ * prochaine ouverture de l'appli.
  * Ne tourne pas pendant que l'appli est ouverte : c'est alors le JS qui synchronise.
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -70,6 +71,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     private fun run(c: Context, ws: MoodleWs) {
         val now = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
+        // APK mis à jour, appli pas encore ouverte : la base attend sa mise à jour, faite par le JS.
+        if (Db.use(c) { Deadlines.ready(it) } != true) return
         val courses = SyncStore.readCourses(c)
         if (courses.isEmpty()) return
         val ids = courses.mapIndexed { k, co -> "courseids[$k]" to co.id.toString() }.toMap()
@@ -77,15 +80,42 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val (toStatus, fresh) = SyncStore.saveAssignments(c, res, courses, now)
         // État de mes dépôts à venir : un devoir rendu (sur le site par exemple) ne sonnera plus.
         for (id in toStatus.take(MAX_STATUSES)) {
-            val status = ws.call("mod_assign_get_submission_status", mapOf("assignid" to id.toString()))
-            SyncStore.saveSubmission(c, id, status, now)
+            unlessRefused("dépôt") {
+                val status = ws.call("mod_assign_get_submission_status", mapOf("assignid" to id.toString()))
+                SyncStore.saveSubmission(c, id, status, now)
+            }
         }
+        unlessRefused("tests") { readQuizzes(c, ws, now) }
         Db.use(c) { db ->
             Db.setMeta(db, "bg_sync_finished", now.toString())
             if (Db.meta(db, "sync_error") == "invalidtoken") Db.setMeta(db, "sync_error", "")
             Db.setMeta(db, "token_alert", "0")
         }
         notifyNew(c, fresh)
+        for (n in SyncStore.finish(c, courses, now)) Reminders.show(c, n.id, n.title, n.body, n.route)
+    }
+
+    /** Une lecture refusée par eCampus n'arrête pas le reste : ce qui est connu est gardé, relu au prochain passage. */
+    private fun unlessRefused(what: String, read: () -> Unit) {
+        try { read() } catch (e: SyncFailed) { Log.w("SyncWorker", "$what : lecture refusée (${e.message})") }
+    }
+
+    /** Tests à faire (core/quizzes.mjs) : tous les cours en un appel, par pages. */
+    private fun readQuizzes(c: Context, ws: MoodleWs, now: Long) {
+        val found = mutableListOf<JSONObject>()
+        var after = 0L
+        var complete = false
+        while (!complete && found.size < QUIZ_MAX) {
+            val params = mapOf(
+                "timesortfrom" to "$now", "timesortto" to "${now + QUIZ_AHEAD_S}",
+                "limitnum" to "$QUIZ_PAGE", "aftereventid" to "$after",
+            )
+            val events = ws.call("core_calendar_get_action_events_by_timesort", params).getJSONArray("events").objects()
+            found += events
+            complete = events.size < QUIZ_PAGE
+            after = found.lastOrNull()?.getLong("id") ?: 0
+        }
+        Db.use(c) { db -> Deadlines.saveQuizzes(db, found, complete, now) }
     }
 
     private fun sessionExpired(c: Context) {
@@ -117,6 +147,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         /** États relus par passage, au plus : un passage reste court même avec beaucoup de devoirs. */
         private const val MAX_STATUSES = 40
+
+        /** Tests : aussi loin que le rappel le plus lointain, par pages de 50 (maximum de Moodle), 200 au plus. */
+        private val QUIZ_AHEAD_S = TimeUnit.DAYS.toSeconds(QUIZ_AHEAD_D)
+        private const val QUIZ_AHEAD_D = 60L
+        private const val QUIZ_PAGE = 50
+        private const val QUIZ_MAX = 200
 
         /**
          * Synchro toutes les `hours` heures (réseau requis, pas en batterie faible). Réglage gardé : « 0 » la coupe.
@@ -150,7 +186,11 @@ private class TokenRefused : Exception()
 /** eCampus répond en erreur (HTTP ou exception du web service) ou par autre chose que du JSON. */
 private class SyncFailed(why: String) : Exception(why)
 
-private data class Course(val id: Long, val groups: Set<String>)
+private data class Course(val id: Long, val groups: Set<String>, val end: Long) {
+    /** Vieux devoir d'un cours terminé, jamais vu (`known` : devoirs connus) : il n'y a rien à suivre. */
+    fun ignores(a: JSONObject, known: Set<Long>, now: Long) =
+        end in 1..now && a.getLong("id") !in known && a.optLong("duedate") <= now
+}
 
 private data class NewAssignment(val id: Long, val name: String, val due: Long)
 
@@ -207,17 +247,23 @@ private object Groups {
     }
 }
 
+/** Avertissements de Moodle : cours pas lus en entier (« course ») ou devoirs refusés (« module », cmid). */
+private fun warnings(res: JSONObject, item: String): Set<Long> =
+    (res.optJSONArray("warnings") ?: JSONArray()).objects().filter { it.optString("item") == item }
+        .map { it.optLong("itemid") }.toSet()
+
+/** Réglage du devoir dans configs (plugin de dépôt, nom), comme le lit le JS. */
+private fun JSONObject.config(plugin: String, name: String): String? =
+    (optJSONArray("configs") ?: JSONArray()).objects()
+        .firstOrNull { it.optString("plugin") == plugin && it.optString("name") == name }?.optString("value")
+
 /** Écritures de la synchro en arrière-plan, dans les tables et sous les formes qu'écrit le JS (core/sync.mjs). */
 private object SyncStore {
-    private val ONE_DAY_S = TimeUnit.DAYS.toSeconds(1)
 
     fun readCourses(c: Context): List<Course> = Db.use(c) { db ->
-        db.rawQuery("SELECT id, groups_json FROM courses", null).use { cur ->
-            generateSequence {
-                if (!cur.moveToNext()) return@generateSequence null
-                val groups = JSONArray(cur.getString(1))
-                Course(cur.getLong(0), (0 until groups.length()).map { groups.getString(it) }.toSet())
-            }.toList()
+        db.rows("SELECT id, enddate, groups_json FROM courses") { cur ->
+            val groups = JSONArray(cur.getString(cur.getColumnIndexOrThrow("groups_json")))
+            Course(cur.getLong(0), (0 until groups.length()).map { groups.getString(it) }.toSet(), cur.getLong(1))
         }
     } ?: emptyList()
 
@@ -228,33 +274,56 @@ private object SyncStore {
         courses: List<Course>,
         now: Long,
     ): Pair<List<Long>, List<NewAssignment>> {
-        val toStatus = mutableListOf<Long>()
         val fresh = mutableListOf<NewAssignment>()
-        Db.use(c) { db ->
-            val prefs = runCatching { JSONObject(Db.meta(db, "notif_prefs") ?: "{}") }.getOrDefault(JSONObject())
+        val seen = mutableSetOf<Long>()
+        val toStatus = Db.use(c) { db ->
             // Pas d'alerte avant la première synchro complète de l'appli (tout serait « nouveau »).
-            val alert = Db.meta(db, "notif_baseline") != null && prefs.optBoolean("news", true)
+            val alert = Db.meta(db, "notif_baseline") != null && newsWanted(db)
+            val known = db.rows("SELECT id FROM assignments") { it.getLong(0) }.toSet()
+            val warned = warnings(res, "course")
+            val refused = warnings(res, "module")
             db.transaction {
-                val cs = res.getJSONArray("courses")
-                for (i in 0 until cs.length()) {
-                    val co = cs.getJSONObject(i)
-                    val groups = courses.firstOrNull { it.id == co.getLong("id") }?.groups ?: emptySet()
-                    val list = co.getJSONArray("assignments")
-                    for (j in 0 until list.length()) {
-                        val a = list.getJSONObject(j)
+                for (co in res.getJSONArray("courses").objects()) {
+                    val courseId = co.getLong("id")
+                    val course = courses.firstOrNull { it.id == courseId } ?: continue
+                    val list = co.getJSONArray("assignments").objects()
+                    for (a in list.filterNot { course.ignores(it, known, now) }) {
                         val id = a.getLong("id")
-                        val mine = Groups.isMine(a.getString("name"), groups)
-                        upsertAssignment(db, a, co.getLong("id"), mine, now)
-                        val due = a.optLong("duedate", 0)
-                        if (mine && (due == 0L || due > now - ONE_DAY_S)) toStatus += id
+                        val mine = Groups.isMine(a.getString("name"), course.groups)
+                        upsertAssignment(db, a, courseId, mine, now)
+                        if (mine) seen += id
                         val firstSeen = mine && logNew(db, id, now)
-                        if (firstSeen && alert) fresh += NewAssignment(id, a.getString("name"), due)
+                        if (firstSeen && alert) fresh += NewAssignment(id, a.getString("name"), a.optLong("duedate"))
                     }
+                    val present = list.map { it.getLong("id") }.toSet()
+                    if (courseId !in warned) Deadlines.hideMissing(db, courseId, present, refused, now)
                 }
             }
+            toRead(db, seen, now)
         }
-        return toStatus to fresh
+        return (toStatus ?: emptyList()) to fresh
     }
+
+    /** Devoirs dont l'état est à relire : les échéances à venir d'abord, les plus proches en tête, puis les retards. */
+    private fun toRead(db: SQLiteDatabase, seen: Set<Long>, now: Long): List<Long> =
+        Deadlines.tasks(db).filter { it.id in seen && it.toRead(now) }
+            .sortedWith(compareBy({ it.due in 1 until now }, { it.due })).map { it.id }
+
+    private fun prefs(db: SQLiteDatabase) =
+        runCatching { JSONObject(Db.meta(db, "notif_prefs") ?: "{}") }.getOrDefault(JSONObject())
+
+    /** Réglage « Nouveaux devoirs et dates changées ». */
+    private fun newsWanted(db: SQLiteDatabase) = prefs(db).optBoolean("news", true)
+
+    /** D'après la base à jour : rappels refaits, et échéances déplacées à signaler. */
+    fun finish(c: Context, courses: List<Course>, now: Long): List<Notice> = Db.use(c) { db ->
+        val moved = Deadlines.moved(db, now, newsWanted(db))
+        val mine = courses.flatMap { it.groups }.toSet()
+        val quizzes = Deadlines.quizzes(db) { Groups.isMine(it, mine) }
+        val alarms = ReminderPlan.alarms(Deadlines.tasks(db), quizzes, ReminderPlan.reminders(prefs(db)), now)
+        Reminders.replan(c, alarms.map { it.json() }, now)
+        moved
+    } ?: emptyList()
 
     /** Note le devoir comme déjà vu ; vrai s'il ne l'était pas (journal partagé avec le JS : une seule alerte). */
     private fun logNew(db: SQLiteDatabase, id: Long, now: Long): Boolean =
@@ -277,7 +346,12 @@ private object SyncStore {
             put("files_json", submissionFiles(sub).toString())
             put("synced_at", now)
         }
-        Db.use(c) { db -> Db.upsert(db, "submissions", "assign_id", row) }
+        // Prolongation propre à l'étudiant (0 : aucune), lue avec l'état du dépôt.
+        val extension = last?.optLong("extensionduedate") ?: 0
+        Db.use(c) { db ->
+            Db.upsert(db, "submissions", "assign_id", row)
+            db.execSQL("UPDATE assignments SET extension = ? WHERE id = ?", arrayOf(extension, id))
+        }
     }
 
     /** Fichiers déposés, sous la forme que le JS enregistre (syncSubmission). */
@@ -297,13 +371,6 @@ private object SyncStore {
             }
         }
         return out
-    }
-
-    /** Réglage du devoir dans configs (plugin de dépôt, nom), comme le lit le JS. */
-    private fun JSONObject.config(plugin: String, name: String): String? {
-        val cs = optJSONArray("configs") ?: JSONArray()
-        return (0 until cs.length()).map { cs.getJSONObject(it) }
-            .firstOrNull { it.optString("plugin") == plugin && it.optString("name") == name }?.optString("value")
     }
 
     private fun upsertAssignment(db: SQLiteDatabase, a: JSONObject, courseId: Long, mine: Boolean, now: Long) {
@@ -326,6 +393,7 @@ private object SyncStore {
             put("file_enabled", if (a.config("file", "enabled") == "1") 1 else 0)
             put("text_enabled", if (a.config("onlinetext", "enabled") == "1") 1 else 0)
             put("mine", if (mine) 1 else 0)
+            putNull("gone_at")
             put("synced_at", now)
         }
         // first_seen : posé à la création seulement.

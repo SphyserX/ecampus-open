@@ -15,7 +15,9 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
   const state = { calls: 0, byFunction: {}, saved: [], uploads: [], submitted: [] };
   const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: state.course.get(100 + i)?.enddate ?? now() + 200 * day });
 
-  // Ce que le prof change, par numéro : assign.get(id) = { duedate, extension (prolongation propre à l'étudiant), removed },
+  // Ce que le prof change, par numéro : assign.get(id) = { duedate, extension (prolongation propre à l'étudiant), removed, access } ;
+  // access : 'hidden' (caché par le prof) ou 'restricted' (accès restreint, encore annoncé sur la page du cours). Moodle ne donne alors pas
+  // le devoir mais un avertissement « module » (itemid : cmid), et core_course_get_contents ne cite que le second (uservisible faux).
   // course.get(id) = { enddate, warning (cours illisible : avertissement, absent de « courses »), empty (cours absent de la réponse, sans avertissement) }.
   // quizzes : tests { cmid, course, name, closes, done } ; un test terminé (done) n'a plus d'évènement à action, comme sur Moodle.
   state.assign = new Map(); state.course = new Map(); state.quizzes = [];
@@ -44,21 +46,24 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       // Comme Moodle : un cours refusé manque dans « courses » et porte un avertissement.
       const asked = Object.entries(p).filter(([k]) => k.startsWith('courseids[')).map(([, v]) => Number(v));
       const list = getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })).filter((c) => !asked.length || asked.includes(c.id));
+      const blocked = list.flatMap((c) => c.assignments).filter((a) => state.assign.get(a.id)?.access);
+      for (const c of list) c.assignments = c.assignments.filter((a) => !blocked.includes(a));
       return {
         courses: list.filter((c) => !state.course.get(c.id)?.warning && !state.course.get(c.id)?.empty),
-        warnings: list.filter((c) => state.course.get(c.id)?.warning).map((c) => ({ item: 'course', itemid: c.id, warningcode: '1', message: 'No access rights in course context' })),
+        warnings: list.filter((c) => state.course.get(c.id)?.warning).map((c) => ({ item: 'course', itemid: c.id, warningcode: '1', message: 'No access rights in course context' }))
+          .concat(blocked.map((a) => ({ item: 'module', itemid: a.cmid, warningcode: '1', message: 'No access rights in module context' }))),
       };
     },
     mod_assign_get_submission_status: (p) => {
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
       const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 14, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
-      return { lastattempt: { canedit: true, extensionduedate: state.assign.get(Number(p.assignid))?.extension ?? 0, submission: { status: saved ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } } };
+      return { lastattempt: { canedit: true, extensionduedate: state.assign.get(Number(p.assignid))?.extension ?? null, submission: { status: saved ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } } };
     },
     core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
-      { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [] },
+      { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [], uservisible: !state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.access },
       { id: 9000 + Number(p.courseid), name: 'Support de cours', modname: 'resource', url: `${state.base}/mod/resource/view.php?id=${9000 + Number(p.courseid)}`, description: '',
         contents: [{ type: 'file', filename: 'support.pdf', filesize: 12, fileurl: `${state.base}/pluginfile.php/1/mod_resource/content/0/support.pdf`, timemodified: now() }] },
-    ] }],
+    ].filter((m) => m.modname !== 'assign' || !(state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.removed || state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.access === 'hidden')) }],
     core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: [...(Number(p.month) === new Date().getUTCMonth() + 1
       ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: epoch() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : []), ...quizEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month)), ...extensionEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month))] }] }] }),
     // Évènements qui demandent encore une action, triés par échéance ; 50 au plus par réponse.

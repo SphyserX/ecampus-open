@@ -12,7 +12,7 @@ import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXA
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
 import { finalize, depositRoute } from './deposit.mjs';
 import { activeMessages, dismissMessage } from './messages.mjs';
-import { myAssignments, stateOf, isOpen, dueSql } from './assignments.mjs';
+import { myAssignments, stateOf, isOpen, dueSql, OLD } from './assignments.mjs';
 import { myQuizzes, cmidOf } from './quizzes.mjs';
 import { setDone, isKind } from './done.mjs';
 import { syncScodoc, semesters, bulletin, newCount, markSeen, gradeSpread } from './scodoc.mjs';
@@ -60,7 +60,7 @@ export function mountCore(app) {
   app.get('/api/overview', async (c) => {
     const now = nowSec();
     // Rendus et faits : ceux des 30 derniers jours. Un retard reste tant qu'il est à montrer (core/assignments.mjs).
-    const rows = (await myAssignments(now)).filter((a) => a.listed && (!a.duedate || a.duedate > now - 30 * 86400 || a.status != null && isOpen(a.state)))
+    const rows = (await myAssignments(now)).filter((a) => a.listed && (!a.duedate || a.duedate > now - OLD || a.status != null && isOpen(a.state)))
       .sort((a, b) => (a.duedate ?? Infinity) - (b.duedate ?? Infinity) || a.id - b.id);
     const extra = await rt.overview(now);
     const label = await courseLabels();
@@ -80,7 +80,7 @@ export function mountCore(app) {
       courses,
       assignments: rows.map((r) => ({
         id: r.id, name: r.name, duedate: r.duedate, courseId: r.course_id, direct: !!r.direct,
-        state: r.state, filesCount: JSON.parse(r.files_json || '[]').length, modified: r.modified,
+        state: r.state, old: r.old, filesCount: JSON.parse(r.files_json || '[]').length, modified: r.modified,
         ...extra.assignment?.(r.id),
       })),
       // Tests qui ferment bientôt (core/quizzes.mjs) ; ref : numéro à donner à /api/done/quiz.
@@ -204,8 +204,8 @@ export function mountCore(app) {
     const deadlines = assignments.filter((a) => a.duedate && (a.pending || !a.gone_at) && (cited.has(a.cmid) || a.duedate >= monthStart)).map((a) => ({
       id: `a-${a.id}`, start: a.duedate, kind: 'due', module: 'assign', name: a.name, courseId: a.course_id, course: label(a.course_id, a.course_full),
       url: `${siteUrl()}/mod/assign/view.php?id=${a.cmid}`, assignmentId: a.id, state: stateShown(a),
-      // « En retard » : d'après l'état réel du dépôt, pas le drapeau de Moodle, et seulement pour un devoir encore à montrer.
-      done: !isOpen(a.state), overdue: a.listed && a.state === 'retard',
+      // « En retard » : d'après l'état réel du dépôt, pas le drapeau de Moodle, et seulement pour un devoir encore à montrer, pas pour un « ancien ».
+      done: !isOpen(a.state), overdue: a.listed && a.state === 'retard' && !a.old,
     }));
     const tasks = rows.filter((e) => isMine(e.name, g) && !(e.module === 'assign' && others.has(cmidOf(e.url))) && !(isDue(e) && mine.has(cmidOf(e.url)))).map((e) => {
       const a = e.module === 'assign' ? mine.get(cmidOf(e.url)) : null;

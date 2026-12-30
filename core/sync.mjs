@@ -123,7 +123,7 @@ const TASKS = {
   async assignments(st) {
     const ended = st.ended ?? []; // absent d'une file laissée par une version précédente
     const res = await call('mod_assign_get_assignments', { courseids: [...st.courses, ...ended].map((c) => c.id) });
-    const rows = new Map((await rt.db.all('SELECT a.id, a.course_id, a.extension, a.gone_at, s.synced_at FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id')).map((r) => [r.id, r]));
+    const rows = new Map((await rt.db.all('SELECT a.id, a.cmid, a.course_id, a.extension, a.gone_at, s.synced_at FROM assignments a LEFT JOIN submissions s ON s.assign_id = a.id')).map((r) => [r.id, r]));
     // Groupes connus : ceux de cette synchro, sinon (cours terminé, pas relu) ceux de la base.
     const groups = new Map((await rt.db.all('SELECT id, groups_json FROM courses')).map((r) => [r.id, new Set(st.groups[r.id] ?? JSON.parse(r.groups_json))]));
     // Cours terminé où un de mes devoirs est encore à venir (date de fin mal réglée) : il est suivi comme les autres, ses groupes d'abord.
@@ -143,7 +143,11 @@ const TASKS = {
         requires_statement=excluded.requires_statement, max_files=excluded.max_files, max_bytes=excluded.max_bytes, filetypes=excluded.filetypes,
         file_enabled=excluded.file_enabled, text_enabled=excluded.text_enabled, mine=excluded.mine, synced_at=excluded.synced_at, gone_at=NULL`;
     const toStatus = [];
-    const warned = new Set((res.warnings ?? []).filter((w) => w.item === 'course').map((w) => w.itemid));
+    // Avertissements de Moodle : un cours pas lu en entier, ou un devoir refusé (item « module », itemid : cmid), qu'il soit caché par le
+    // prof ou d'accès restreint. La page du cours dira lequel des deux (tâche contents).
+    const warnings = (item) => new Set((res.warnings ?? []).filter((w) => w.item === item).map((w) => w.itemid));
+    const warned = warnings('course'), refused = warnings('module');
+    st.refused = [];
     await rt.db.tx(function* (t) {
       for (const c of res.courses) {
         for (const a of c.assignments) {
@@ -169,7 +173,11 @@ const TASKS = {
         // Devoirs connus que ce cours, lu sans avertissement, ne donne plus : masqués, jamais effacés.
         if (warned.has(c.id)) continue;
         const present = new Set(c.assignments.map((a) => a.id));
-        for (const r of rows.values()) if (r.course_id === c.id && !r.gone_at && !present.has(r.id)) yield t.run('UPDATE assignments SET gone_at = ? WHERE id = ?', st.t0, r.id);
+        for (const r of rows.values()) {
+          if (r.course_id !== c.id || present.has(r.id)) continue;
+          if (refused.has(r.cmid)) st.refused.push({ id: r.id, cmid: r.cmid, course: c.id });
+          else if (!r.gone_at) yield t.run('UPDATE assignments SET gone_at = ? WHERE id = ?', st.t0, r.id);
+        }
       }
     });
     // Les statuts passent avant le reste de la file.
@@ -192,7 +200,12 @@ const TASKS = {
 
   // Contenu des cours : sections, fichiers, liens, textes.
   async contents(st, id) {
-    const sections = (await call('core_course_get_contents', { courseid: Number(id) }))
+    const raw = await call('core_course_get_contents', { courseid: Number(id) });
+    // Devoir refusé par eCampus : encore annoncé sur la page du cours (accès restreint, une condition reste à remplir), il reste à
+    // rendre ; absent de la page, il est caché, donc retiré.
+    const shown = new Set(raw.flatMap((s) => s.modules ?? []).map((m) => m.id));
+    for (const r of (st.refused ?? []).filter((x) => x.course === Number(id))) await rt.db.run('UPDATE assignments SET gone_at = ? WHERE id = ?', shown.has(r.cmid) ? null : st.t0, r.id);
+    const sections = raw
       .filter((s) => s.uservisible !== false)
       .map((s) => ({
         id: s.id, name: decode(s.name), summary: s.summary || '',

@@ -594,7 +594,7 @@ public class EcampusPlugin extends Plugin {
 
     // ---- Rappels et synchro en arrière-plan (Reminders.kt, SyncWorker.kt) ----
 
-    /** Remplace les rappels programmés : { items: [{ id, at, title, body, route, assignId?, pending? }] }. */
+    /** Remplace les rappels programmés : { items: [{ id, at, title, body, route, assignId ou quizId?, due?, pending? }] }. */
     @PluginMethod
     public void setReminders(PluginCall call) {
         try {

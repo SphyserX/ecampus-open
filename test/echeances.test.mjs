@@ -105,7 +105,48 @@ test('devoir retiré : une réponse partielle ou en erreur ne masque rien', asyn
   assert.ok(await listed(1010));
 });
 
-// ---- 3. Cours terminé ----
+test('devoir refusé par eCampus (avertissement « module ») : masqué s’il est caché, gardé si son accès est restreint', async () => {
+  await sync();
+  prof(1010, { access: 'restricted' });
+  prof(1020, { access: 'hidden' });
+  prof(1011, { removed: true });
+  await sync();
+  assert.equal((await listed(1010)).state, 'non_rendu', 'encore annoncé sur la page du cours');
+  assert.ok(await reminded(1010));
+  assert.equal(await listed(1020), undefined);
+  assert.equal(await listed(1011), undefined, 'l’avertissement sur un devoir n’empêche pas de masquer les autres du même cours');
+  // Page du cours illisible : pas de raison sûre, rien ne change.
+  prof(1020, { access: undefined });
+  await sync();
+  assert.ok(await listed(1020));
+  prof(1020, { access: 'hidden' });
+  const net = rt.net;
+  rt.net = { ...net, ws: async (site, fn, ...rest) => (fn === 'core_course_get_contents' ? { status: 500, body: '' } : net.ws(site, fn, ...rest)) };
+  await syncAll();
+  assert.ok(await listed(1020));
+});
+
+// ---- 3. Cours terminé, vieux retards ----
+test('retard de plus de 30 jours, cours sans date de fin : « Anciens », ni compté ni en retard dans l’agenda', async () => {
+  mock.state.course.set(101, { enddate: 0 });
+  prof(1010, { duedate: now() - 31 * D });
+  prof(1011, { duedate: now() - 29 * D });
+  await sync();
+  assert.deepEqual([(await listed(1010)).state, (await listed(1010)).old], ['retard', true]);
+  assert.deepEqual([(await listed(1011)).state, (await listed(1011)).old], ['retard', false]);
+  const due = (await get('/api/calendar')).filter((e) => e.assignmentId === 1010);
+  assert.deepEqual(due.map((e) => e.overdue), [false]);
+  assert.equal((await get('/api/assignments/1010')).state, 'retard', 'la fiche dit toujours ce qu’il en est');
+  await send('PUT', '/api/done/assign/1010', { done: true });
+  assert.ok(!(await listed(1010))?.old);
+  // Prolongé : il redevient à rendre.
+  await send('PUT', '/api/done/assign/1010', { done: false });
+  prof(1010, { extension: now() + D });
+  rt.sql.exec('UPDATE submissions SET synced_at = 0'); // un vieux devoir est relu une fois par jour
+  await sync();
+  assert.deepEqual([(await listed(1010)).state, (await listed(1010)).old], ['non_rendu', false]);
+});
+
 test('cours terminé : un devoir échu sort de la liste, sans être effacé', async () => {
   await sync();
   prof(1020, { duedate: now() - 60 * D });
