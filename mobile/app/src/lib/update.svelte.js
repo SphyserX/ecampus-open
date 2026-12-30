@@ -4,6 +4,7 @@
 import { updateCheck, updateInstall } from '../../../platform/capacitor.mjs';
 
 const LAST_KEY = 'ecampus.update.lastCheck';
+const CHANNEL_KEY = 'ecampus.update.channel';
 const DAY_MS = 24 * 3600 * 1000;
 
 const MESSAGES = {
@@ -18,15 +19,27 @@ const MESSAGES = {
   busy: 'Mise à jour déjà en cours.',
 };
 
-// phase : idle | checking | downloading ; info : dernier résultat de updateCheck ; error : message à afficher.
-export const update = $state({ phase: 'idle', info: null, error: '' });
+const readChannel = () => { try { return localStorage.getItem(CHANNEL_KEY) === 'dev' ? 'dev' : 'stable'; } catch { return 'stable'; } };
+
+// phase : idle | checking | downloading ; info : dernier résultat de updateCheck ; error : message à afficher ;
+// channel : canal choisi, « stable » ou « dev ».
+export const update = $state({ phase: 'idle', info: null, error: '', channel: readChannel() });
+
+// Oublie ce que l'ancien canal annonçait et cherche tout de suite dans le nouveau.
+export async function setChannel(value) {
+  if (update.phase !== 'idle') return;
+  update.channel = value === 'dev' ? 'dev' : 'stable';
+  update.info = null;
+  try { localStorage.setItem(CHANNEL_KEY, update.channel); localStorage.removeItem(LAST_KEY); } catch { /* stockage indisponible : choix gardé jusqu'à la fermeture */ }
+  await checkUpdate();
+}
 
 export async function checkUpdate() {
   if (update.phase !== 'idle') return;
   update.phase = 'checking';
   update.error = '';
   try {
-    update.info = await updateCheck();
+    update.info = await updateCheck(update.channel);
     localStorage.setItem(LAST_KEY, String(Date.now()));
   } catch (e) {
     update.error = MESSAGES[e.code] ?? 'Recherche impossible.';
@@ -49,7 +62,7 @@ export async function installUpdate() {
   update.phase = 'downloading';
   update.error = '';
   try {
-    await updateInstall();
+    await updateInstall(update.channel);
   } catch (e) {
     update.error = e.code === 'permission' ? e.message : (MESSAGES[e.code] ?? 'Mise à jour impossible.');
     if (e.code === 'none') update.info = { ...update.info, available: false };

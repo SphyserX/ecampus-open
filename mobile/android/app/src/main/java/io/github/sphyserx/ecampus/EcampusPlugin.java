@@ -672,8 +672,8 @@ public class EcampusPlugin extends Plugin {
     }
 
     // ---- Mise à jour de l'appli, hors Play Store ----
-    // Manifeste update.json et APK publiés sous BuildConfig.UPDATE_BASE (fixé à la construction ; jamais une adresse venue
-    // du JS). L'APK n'est proposé à l'installateur Android qu'après trois contrôles : empreinte SHA-256 du manifeste, même
+    // Manifeste update.json et APK publiés sous BuildConfig.UPDATE_BASE, et UPDATE_BASE_DEV pour le canal dev (adresses fixées
+    // à la construction ; le JS ne donne que le nom du canal). L'APK n'est proposé à l'installateur Android qu'après trois contrôles : empreinte SHA-256 du manifeste, même
     // nom de paquet et version annoncée, mêmes certificats de signature que l'appli installée. Android refait ce dernier
     // contrôle à l'installation et demande toujours confirmation : rien ne s'installe sans l'accord de l'utilisateur.
 
@@ -686,7 +686,7 @@ public class EcampusPlugin extends Plugin {
 
     /** Ouvre une adresse de mise à jour en suivant 5 redirections au plus (HTTPS seulement ; HTTP vers l'émulateur en test). */
     private HttpURLConnection openUpdate(String url, int readTimeout, AtomicReference<HttpURLConnection> cur) throws Exception {
-        if (!url.startsWith(BuildConfig.UPDATE_BASE)) throw new SecurityException("site");
+        if (!url.startsWith(BuildConfig.UPDATE_BASE) && !url.startsWith(BuildConfig.UPDATE_BASE_DEV)) throw new SecurityException("site");
         for (int hop = 0; hop < 6; hop++) {
             if (!(url.startsWith("https://") || (BuildConfig.DEBUG && url.startsWith("http://10.0.2.2:")))) throw new SecurityException("site");
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
@@ -702,12 +702,27 @@ public class EcampusPlugin extends Plugin {
         throw new IllegalStateException("redirections");
     }
 
+    /** Version publiée : son manifeste, et l'adresse sous laquelle se trouve son APK. */
+    private static final class Release {
+        final JSONObject manifest;
+        final String base;
+        Release(JSONObject manifest, String base) { this.manifest = manifest; this.base = base; }
+    }
+
+    /** Version la plus haute du canal, ou null. Canal dev : la stable compte aussi. Tout autre nom vaut « stable ». */
+    private Release fetchRelease(String channel) throws Exception {
+        JSONObject stable = fetchManifest(BuildConfig.UPDATE_BASE);
+        JSONObject dev = "dev".equals(channel) ? fetchManifest(BuildConfig.UPDATE_BASE_DEV) : null;
+        if (dev != null && (stable == null || dev.getInt("versionCode") > stable.getInt("versionCode"))) return new Release(dev, BuildConfig.UPDATE_BASE_DEV);
+        return stable == null ? null : new Release(stable, BuildConfig.UPDATE_BASE);
+    }
+
     /** Manifeste validé, ou null s'il n'est pas publié (404). 20 s au plus, redirections comprises. */
-    private JSONObject fetchManifest() throws Exception {
+    private JSONObject fetchManifest(String base) throws Exception {
         AtomicReference<HttpURLConnection> cur = new AtomicReference<>();
         ScheduledFuture<?> guard = watchdog.schedule(() -> { HttpURLConnection c = cur.get(); if (c != null) c.disconnect(); }, 20, TimeUnit.SECONDS);
         try {
-            HttpURLConnection c = openUpdate(BuildConfig.UPDATE_BASE + "update.json", 15000, cur);
+            HttpURLConnection c = openUpdate(base + "update.json", 15000, cur);
             int s = c.getResponseCode();
             if (s == 404) return null;
             if (s != 200) throw new IllegalStateException("http");
@@ -773,14 +788,16 @@ public class EcampusPlugin extends Plugin {
     }
 
     /**
-     * { current, currentName, published, available, versionName?, size?, notes? }. published : un manifeste est en ligne.
+     * channel : « stable » ou « dev ». Rend { current, currentName, published, available, versionName?, size?, notes? }.
+     * published : un manifeste est en ligne.
      * Sans version plus récente, l'APK d'une mise à jour déjà faite est effacé.
      */
     @PluginMethod
     public void updateCheck(PluginCall call) {
         pool.execute(() -> {
             try {
-                JSONObject m = fetchManifest();
+                Release release = fetchRelease(call.getString("channel"));
+                JSONObject m = release == null ? null : release.manifest;
                 boolean avail = m != null && m.getInt("versionCode") > BuildConfig.VERSION_CODE;
                 JSObject r = new JSObject();
                 r.put("current", BuildConfig.VERSION_CODE);
@@ -824,15 +841,16 @@ public class EcampusPlugin extends Plugin {
             AtomicBoolean expired = new AtomicBoolean(false);
             ScheduledFuture<?> guard = null;
             try {
-                JSONObject m = fetchManifest();
-                if (m == null || m.getInt("versionCode") <= BuildConfig.VERSION_CODE) { call.reject("Pas de nouvelle version.", "none"); return; }
+                Release release = fetchRelease(call.getString("channel"));
+                if (release == null || release.manifest.getInt("versionCode") <= BuildConfig.VERSION_CODE) { call.reject("Pas de nouvelle version.", "none"); return; }
+                JSONObject m = release.manifest;
                 String sha = m.getString("sha256");
                 long size = m.getLong("size");
                 if (!(apk.isFile() && sha.equals(sha256(apk)))) {
                     apk.delete();
                     if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("dossier");
                     guard = watchdog.schedule(() -> { expired.set(true); HttpURLConnection c = cur.get(); if (c != null) c.disconnect(); }, 15, TimeUnit.MINUTES);
-                    HttpURLConnection c = openUpdate(BuildConfig.UPDATE_BASE + m.getString("apk"), 30000, cur);
+                    HttpURLConnection c = openUpdate(release.base + m.getString("apk"), 30000, cur);
                     if (c.getResponseCode() != 200) { call.reject("APK indisponible (HTTP " + c.getResponseCode() + ").", "http"); return; }
                     MessageDigest md = MessageDigest.getInstance("SHA-256");
                     long got = 0;

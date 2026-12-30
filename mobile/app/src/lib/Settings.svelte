@@ -1,5 +1,6 @@
 <script>
   import Sheet from '../../../../ui/Sheet.svelte';
+  import ChannelRow from '../../../../ui/ChannelRow.svelte';
   import { app, startSync, loadOverview } from './store.svelte.js';
   import { theme, setTheme } from '../../../../ui/theme.svelte.js';
   import { ui } from './store.svelte.js';
@@ -7,7 +8,7 @@
   import { toast } from './toast.js';
   import { saveDocument, openDocument } from '../../../platform/capacitor.mjs';
   import { notifyState, askNotify, askExact, backgroundHours, setBackgroundHours } from '../../../platform/notify.mjs';
-  import { update, checkUpdate, installUpdate } from './update.svelte.js';
+  import { update, checkUpdate, installUpdate, setChannel } from './update.svelte.js';
 
   let { open = false, onclose } = $props();
   const MODES = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']];
@@ -207,6 +208,7 @@
       {/if}
     </div>
     {#if update.info?.available && update.info.notes}<p class="updnotes">{update.info.notes}</p>{/if}
+    <ChannelRow value={update.channel} version={app.data?.version} disabled={update.phase !== 'idle'} onchange={setChannel} />
     <div class="setrow">
       <span class="lb">Nouveautés<span class="hint">Version {app.data?.version ?? ''}</span></span>
       <button class="tbtn" onclick={() => { onclose?.(); ui.whatsnew = true; }}>Voir</button>

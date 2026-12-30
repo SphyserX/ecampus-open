@@ -1,5 +1,5 @@
 // Cas difficiles sur l'émulateur : APK de test installé et connecté au faux eCampus (npm run mock + tunnels).
-// node tools/e2e-emulator.mjs [cas...]   (tous par défaut, sauf redemarrage, maj, moodle et moodlegros, à lancer seuls).
+// node tools/e2e-emulator.mjs [cas...]   (tous par défaut, sauf redemarrage, maj, canaux, moodle et moodlegros, à lancer seuls).
 // Contre le Moodle de test : E2E_PKG=io.github.sphyserx.ecampus.moodle E2E_SITE=http://10.0.2.2:8789 E2E_ENV=<fichier du compte>
 // node tools/e2e-emulator.mjs connexionui moodle moodlegros (Moodle remis à zéro avant). Affiche OK / ÉCHEC par vérification.
 import { execFileSync } from 'node:child_process';
@@ -268,6 +268,34 @@ async function openAssignment(p, id) {
   await p.until('[...document.querySelectorAll("article.detail")].some(a=>a.querySelector(".deposit, .prose"))', 20000);
   await sleep(500);
 }
+// ---- Mise à jour hors Play Store : dossiers servis par le faux eCampus (canal stable, et « -dev » pour le canal dev).
+const updateDir = (channel = 'stable') => `${process.env.MOCK_UPDATE_DIR || `${process.env.HOME}/build/ecampus-mobile/update-test`}${channel === 'dev' ? '-dev' : ''}`;
+function publishApk(dir, apk, manifest) {
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(apk, `${dir}/ecampus-test.apk`);
+  writeFileSync(`${dir}/update.json`, JSON.stringify({ apk: 'ecampus-test.apk', sha256: createHash('sha256').update(readFileSync(apk)).digest('hex'), size: statSync(apk).size, notes: 'Essai', ...manifest }));
+}
+// Même APK signé par une clé jetable.
+function resign(apk, dir) {
+  const other = `${dir}/autre-cle`;
+  mkdirSync(other, { recursive: true });
+  execFileSync('keytool', ['-genkeypair', '-keystore', `${other}/k.jks`, '-storepass', 'essai-e2e', '-keypass', 'essai-e2e', '-alias', 'x', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '1', '-dname', 'CN=Autre'], { stdio: 'ignore' });
+  execFileSync(`${process.env.ANDROID_HOME}/build-tools/37.0.0/apksigner`, ['sign', '--ks', `${other}/k.jks`, '--ks-pass', 'pass:essai-e2e', '--out', `${other}/autre.apk`, apk], { stdio: 'ignore' });
+  return `${other}/autre.apk`;
+}
+async function installerOpen() {
+  for (let i = 0; i < 40; i++) { await sleep(1000); if (/packageinstaller/i.test(topActivity())) return true; }
+  return false;
+}
+// Touche « Mettre à jour » / « Update » dans l'installateur, puis attend que cette version soit installée.
+async function confirmInstall(code) {
+  const btn = await waitUi((n) => /^(mettre à jour|update|installer|install)$/i.test(n.text));
+  if (!btn) return false;
+  tapAt(btn);
+  for (let i = 0; i < 30; i++) { await sleep(1000); if (new RegExp(`versionCode=${code}\\b`).test(adb('shell', 'dumpsys', 'package', PKG))) return true; }
+  return false;
+}
+
 const CASES = {
   async connexion() {
     console.log('== Déconnexion puis connexion complète (WebView native, faux CAS)');
@@ -1413,20 +1441,15 @@ const CASES = {
     check('après redémarrage, synchro reprise et terminée', o.running === false && !o.error && o.n > 0, JSON.stringify(last));
     p.close();
   },
-  // Mise à jour hors Play Store. Demande UPDATE_APK : APK de test construit avec ECAMPUS_VERSION_CODE=9000
+  // Mise à jour hors Play Store. Demande UPDATE_APK : APK de test construit avec ECAMPUS_VERSION_CODE=9000099
   // (bash tools/build-apk.sh test). Le faux eCampus sert MOCK_UPDATE_DIR ; on y pose manifeste et APK.
   async maj() {
     console.log('== Mise à jour de l\'appli (manifeste, empreinte, signature, installateur Android)');
     const newer = process.env.UPDATE_APK;
     if (!newer) { check('UPDATE_APK fourni', false, 'variable absente'); return; }
-    const dir = process.env.MOCK_UPDATE_DIR || `${process.env.HOME}/build/ecampus-mobile/update-test`;
+    const dir = updateDir();
     rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
-    const publish = (apk, over = {}) => {
-      copyFileSync(apk, `${dir}/ecampus-test.apk`);
-      writeFileSync(`${dir}/update.json`, JSON.stringify({ versionCode: 9000, versionName: '9.0.0', apk: 'ecampus-test.apk', sha256: sha(apk), size: statSync(apk).size, notes: 'Essai', ...over }));
-    };
+    const publish = (apk, over) => publishApk(dir, apk, { versionCode: 9000099, versionName: '9.0.0', ...over });
     const nat = (m) => `Capacitor.Plugins.Ecampus.${m}().then(r=>({ok:true,...r}),e=>({ok:false,code:e.code}))`;
     adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'default');
     let p = await launch(4000);
@@ -1442,16 +1465,12 @@ const CASES = {
     r = await p.js(nat('updateInstall'));
     check('empreinte fausse : refusé', !r.ok && r.code === 'hash', JSON.stringify(r));
 
-    publish(newer, { versionCode: 9001 });
+    publish(newer, { versionCode: 9000199 });
     r = await p.js(nat('updateInstall'));
     check('version annoncée différente de l\'APK : refusé', !r.ok && r.code === 'rejected', JSON.stringify(r));
 
     // Même APK re-signé par une autre clé : Android refuserait la mise à jour, l'appli doit refuser avant.
-    const other = `${dir}/autre-cle`;
-    mkdirSync(other, { recursive: true });
-    execFileSync('keytool', ['-genkeypair', '-keystore', `${other}/k.jks`, '-storepass', 'essai-e2e', '-keypass', 'essai-e2e', '-alias', 'x', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '1', '-dname', 'CN=Autre'], { stdio: 'ignore' });
-    execFileSync(`${process.env.ANDROID_HOME}/build-tools/37.0.0/apksigner`, ['sign', '--ks', `${other}/k.jks`, '--ks-pass', 'pass:essai-e2e', '--out', `${other}/autre.apk`, newer], { stdio: 'ignore' });
-    publish(`${other}/autre.apk`);
+    publish(resign(newer, dir));
     r = await p.js(nat('updateInstall'));
     check('APK signé par une autre clé : refusé', !r.ok && r.code === 'rejected', JSON.stringify(r));
 
@@ -1471,31 +1490,91 @@ const CASES = {
     check('« Rechercher » touché', await p.tap(button('/^Rechercher$/')), 'absent');
     check('version 9.0.0 annoncée à l\'écran, « Installer » proposé', await p.until(button('/^Installer$/'), 20000), await p.js('document.querySelector("dialog[open]")?.innerText.slice(0,300)'));
     await p.tap(button('/^Installer$/'));
-    let top = '';
-    for (let i = 0; i < 40 && !/packageinstaller/i.test(top); i++) { await sleep(1000); top = topActivity(); }
-    check('APK vérifié, installateur Android ouvert (confirmation demandée)', /packageinstaller/i.test(top), top.trim());
+    check('APK vérifié, installateur Android ouvert (confirmation demandée)', await installerOpen(), topActivity().trim());
 
-    // Confirmation dans l'installateur : bouton « Mettre à jour » / « Update ».
     p.close();
-    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
-    const ui = adb('shell', 'cat', '/sdcard/ui.xml');
-    const btn = [...ui.matchAll(/<node [^>]*text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].find((m) => /^(mettre à jour|update|installer|install)$/i.test(m[1]));
-    if (btn) adb('shell', 'input', 'tap', String((+btn[2] + +btn[4]) >> 1), String((+btn[3] + +btn[5]) >> 1));
-    let pkg = '';
-    for (let i = 0; i < 30 && !/versionCode=9000/.test(pkg); i++) { await sleep(1000); pkg = adb('shell', 'dumpsys', 'package', PKG); }
-    check('mise à jour installée après confirmation (versionCode 9000)', /versionCode=9000/.test(pkg), btn ? 'versionCode inchangé' : 'bouton introuvable');
+    check('mise à jour installée après confirmation (versionCode 9000099)', await confirmInstall(9000099), adb('shell', 'dumpsys', 'package', PKG).match(/versionCode=\d+/)?.[0]);
     p = await launch(5000);
     const o = await p.js(overview);
     check('données gardées après la mise à jour', o?.n > 0, JSON.stringify(o));
     r = await p.js(nat('updateCheck'));
-    check('appli à jour : plus rien de proposé', r.ok && r.available === false && r.current === 9000, JSON.stringify(r));
+    check('appli à jour : plus rien de proposé', r.ok && r.available === false && r.current === 9000099, JSON.stringify(r));
     const left = adb('shell', 'run-as', PKG, 'ls', 'files/maj').trim();
     check('APK téléchargé effacé une fois la mise à jour faite', left === '', left);
     p.close();
     adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'default');
     rmSync(dir, { recursive: true, force: true });
   },
+  // Canaux stable et dev. Demande UPDATE_APK (9000099, comme maj) et UPDATE_APK_DEV : APK de test dont versionName et VERSION
+  // valent 9.0.0-dev.2 (versionCode 9000002, calculé). Laisse la version dev installée.
+  async canaux() {
+    console.log('== Canaux de mise à jour');
+    const { UPDATE_APK: stable, UPDATE_APK_DEV: dev } = process.env;
+    if (!stable || !dev) { check('UPDATE_APK et UPDATE_APK_DEV fournis', false, 'variable absente'); return; }
+    const S1 = updateDir(), D1 = updateDir('dev');
+    const clean = () => { for (const d of [S1, D1]) rmSync(d, { recursive: true, force: true }); };
+    const STABLE = { versionCode: 9000099, versionName: '9.0.0' }, OLD = { versionCode: 17, versionName: '1.0.1' }, DEV = { versionCode: 9000002, versionName: '9.0.0-dev.2' };
+    const nat = (m, channel) => `Capacitor.Plugins.Ecampus.${m}(${channel === undefined ? '' : JSON.stringify({ channel })}).then(r=>({ok:true,...r}),e=>({ok:false,code:e.code}))`;
+    clean();
+    adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow');
+    let p = await launch(4000);
+    const seen = async (channel) => { const r = await p.js(nat('updateCheck', channel)); return !r.ok ? r.code : r.available ? r.versionName : r.published ? 'à jour' : 'rien'; };
+
+    publishApk(D1, dev, DEV);
+    for (const c of ['stable', undefined, 'beta', 'http://exemple.test/']) check(`canal ${c} : la version dev n'est pas vue`, await seen(c) === 'rien', await seen(c));
+    check('canal dev, sans stable publiée : version dev proposée', await seen('dev') === '9.0.0-dev.2', await seen('dev'));
+    publishApk(S1, stable, OLD);
+    check('stable plus ancienne : à jour en stable, version dev en dev', await seen('stable') === 'à jour' && await seen('dev') === '9.0.0-dev.2', `${await seen('stable')}, ${await seen('dev')}`);
+    publishApk(S1, stable, STABLE);
+    check('stable plus haute que la version dev : proposée sur les deux canaux', await seen('stable') === '9.0.0' && await seen('dev') === '9.0.0', `${await seen('stable')}, ${await seen('dev')}`);
+    rmSync(D1, { recursive: true, force: true });
+    check('canal dev sans version dev : la stable est proposée', await seen('dev') === '9.0.0', await seen('dev'));
+
+    publishApk(S1, stable, OLD);
+    publishApk(D1, resign(dev, D1), DEV);
+    let r = await p.js(nat('updateInstall', 'dev'));
+    check('canal dev, APK signé par une autre clé : refusé', !r.ok && r.code === 'rejected', JSON.stringify(r));
+    publishApk(D1, dev, DEV);
+    r = await p.js(nat('updateInstall', 'stable'));
+    check('canal stable : la version dev ne s\'installe pas', !r.ok && r.code === 'none', JSON.stringify(r));
+
+    // Par l'interface : choix, texte, choix gardé après fermeture, installation.
+    const sheet = () => p.js('document.querySelector("dialog[open]")?.innerText ?? ""');
+    const pressed = () => p.js('[...document.querySelectorAll("dialog[open] [aria-label=\\"Canal de mise à jour\\"] button")].find((b) => b.getAttribute("aria-pressed") === "true")?.innerText');
+    check('Réglages ouverts', await openSettings(p), 'feuille fermée');
+    check('Stable choisi au départ', await pressed() === 'Stable', await pressed());
+    check('« Dev » touché', await p.tap(button('/^Dev$/')), 'absent');
+    check('« Installer » proposé aussitôt', await p.until(button('/^Installer$/'), 20000), await sheet());
+    check('version dev et avertissement affichés', /9\.0\.0-dev\.2 disponible/.test(await sheet()) && /bugs possibles/.test(await sheet()), await sheet());
+    p.close();
+    adb('shell', 'am', 'force-stop', PKG);
+    p = await launch(4000);
+    await openSettings(p);
+    check('appli fermée puis rouverte : Dev toujours choisi', await pressed() === 'Dev', await pressed());
+    if (!(await p.until(button('/^Installer$/'), 5000))) await p.tap(button('/^Rechercher$/'));
+    await p.until(button('/^Installer$/'), 20000);
+    await p.tap(button('/^Installer$/'));
+    check('installateur Android ouvert', await installerOpen(), topActivity().trim());
+    p.close();
+    check('version dev installée (versionCode 9000002)', await confirmInstall(9000002), adb('shell', 'dumpsys', 'package', PKG).match(/versionCode=\d+/)?.[0]);
+
+    p = await launch(5000);
+    const o = await p.js(overview);
+    check('données gardées', o?.n > 0, JSON.stringify(o));
+    check('nouveautés de la version préparée affichées', await p.until('/Nouveautés/.test(document.querySelector("dialog[open]")?.innerText ?? "") && /9\\.0\\.0/.test(document.querySelector("dialog[open]").innerText)', 10000), await sheet());
+    await p.tap(button('/^Continuer$/'));
+    await sleep(800);
+    await openSettings(p);
+    await p.tap(button('/^Stable$/'));
+    await sleep(3000);
+    check('retour en stable, stable plus ancienne : rien n\'est proposé, l\'appli dit qu\'elle garde la version dev', /Appli à jour/.test(await sheet()) && /Tu gardes la 9\.0\.0-dev\.2 jusqu'à la prochaine version stable/.test(await sheet()), await sheet());
+    publishApk(S1, stable, STABLE);
+    check('stable suivante publiée : proposée', await seen('stable') === '9.0.0', await seen('stable'));
+    p.close();
+    adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'default');
+    clean();
+  },
 };
-for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'maj', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
+for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'maj', 'canaux', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
 console.log(fails ? `${fails} échec(s)` : 'tout est OK');
 process.exit(fails ? 1 : 0);

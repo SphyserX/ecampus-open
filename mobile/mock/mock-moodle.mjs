@@ -248,18 +248,19 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
     }
     // ---- Mise à jour de l'appli : /__update/<nom> redirige vers /__update/f/<nom> (comme les releases GitHub), servi depuis
-    // MOCK_UPDATE_DIR (update.json et APK posés par le test). Absent : 404, comme une release pas encore publiée.
-    if (url.pathname.startsWith('/__update/')) {
-      const rest = url.pathname.slice('/__update/'.length);
-      const name = rest.startsWith('f/') ? rest.slice(2) : rest;
-      if (!/^[A-Za-z0-9._-]+$/.test(name)) return new Response('', { status: 404 });
-      if (!rest.startsWith('f/')) return new Response(null, { status: 302, headers: { location: `/__update/f/${name}` } });
-      const dir = process.env.MOCK_UPDATE_DIR || `${process.env.HOME}/build/ecampus-mobile/update-test`;
+    // MOCK_UPDATE_DIR (update.json et APK posés par le test) ; /__update-dev/ : canal dev, dossier « MOCK_UPDATE_DIR-dev ».
+    // Absent : 404, comme une release pas encore publiée.
+    const maj = url.pathname.match(/^\/__update(-dev)?\/(f\/)?([A-Za-z0-9._-]+)$/);
+    if (maj) {
+      const [, dev = '', direct, name] = maj;
+      if (!direct) return new Response(null, { status: 302, headers: { location: `/__update${dev}/f/${name}` } });
+      const dir = `${process.env.MOCK_UPDATE_DIR || `${process.env.HOME}/build/ecampus-mobile/update-test`}${dev}`;
       try {
         const data = await readFile(`${dir}/${name}`);
         return new Response(data, { headers: { 'content-type': name.endsWith('.json') ? 'application/json' : 'application/vnd.android.package-archive' } });
       } catch { return new Response('', { status: 404 }); }
     }
+    if (url.pathname.startsWith('/__update')) return new Response('', { status: 404 });
     // Redirections : vers le flux (valable) ou vers une adresse interne (à refuser).
     if (url.pathname === '/cal/redirect-ok') return new Response(null, { status: 302, headers: { location: '/cal/ical/G1-FICTIF/schedule.ics' } });
     if (url.pathname === '/cal/redirect-interne') return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });

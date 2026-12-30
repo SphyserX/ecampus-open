@@ -20,6 +20,14 @@ if (!(testSite ==~ /http:\/\/10\.0\.2\.2:\d{1,5}/)) throw new GradleException("e
 // -PecampusReel=1 : APK de debug (WebView inspectable) branché sur le vrai eCampus et le vrai ScoDoc, paquet .reel.
 def reelDebug = project.findProperty('ecampusReel') == '1'
 
+// versionCode calculé depuis versionName, comme dans core/version.mjs (un test compare les deux) : « 1.1.0-dev.2 » donne 1010002
+// et « 1.1.0 » 1010099, donc une stable remplace ses versions dev, et un correctif 1.0.2 ne remplace pas une 1.1.0-dev.
+def codeDeVersion = { String name ->
+    def m = name =~ /(\d{1,4})\.(\d{1,2})\.(\d{1,2})(?:-dev\.([1-9]\d?))?/
+    if (!m.matches() || m.group(4) == '99') throw new GradleException("versionName invalide : ${name}")
+    return m.group(1).toInteger() * 1000000 + m.group(2).toInteger() * 10000 + m.group(3).toInteger() * 100 + (m.group(4) ?: '99').toInteger()
+}
+
 android {
     namespace = "io.github.sphyserx.ecampus"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -27,8 +35,8 @@ android {
         applicationId "io.github.sphyserx.ecampus"
         minSdkVersion rootProject.ext.minSdkVersion
         // ecampusVersionCode : seulement pour l'essai de mise à jour sur émulateur (APK « plus récent » sans changer le code).
-        versionCode Integer.parseInt((project.findProperty('ecampusVersionCode') ?: '17').toString())
         versionName "1.0.1"
+        versionCode Integer.parseInt((project.findProperty('ecampusVersionCode') ?: codeDeVersion(versionName)).toString())
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -55,6 +63,7 @@ android {
             buildConfigField "String", "ECAMPUS_URL", reelDebug ? '"https://ecampus.paris-saclay.fr"' : "\"${testSite}\""
             // Manifeste update.json et APK de mise à jour (faux eCampus en test, releases GitHub en réel).
             buildConfigField "String", "UPDATE_BASE", '"http://10.0.2.2:8788/__update/"'
+            buildConfigField "String", "UPDATE_BASE_DEV", '"http://10.0.2.2:8788/__update-dev/"'
             // Messages de l'auteur (core/messages.mjs lit la même adresse, appli ouverte).
             buildConfigField "String", "BROADCAST_URL", '"http://10.0.2.2:8788/__annonces"'
             // Site des bulletins ScoDoc : faux ScoDoc du faux eCampus en test.
@@ -67,6 +76,7 @@ android {
             signingConfig signingConfigs.ecampus
             buildConfigField "String", "ECAMPUS_URL", '"https://ecampus.paris-saclay.fr"'
             buildConfigField "String", "UPDATE_BASE", '"https://github.com/SphyserX/ecampus-open/releases/download/android/"'
+            buildConfigField "String", "UPDATE_BASE_DEV", '"https://github.com/SphyserX/ecampus-open/releases/download/android-dev/"'
             buildConfigField "String", "BROADCAST_URL", '"https://raw.githubusercontent.com/SphyserX/ecampus-open/main/mobile/annonces.json"'
             buildConfigField "String", "SCODOC_URL", '"https://bulletins.iut-velizy.uvsq.fr"'
             // CAS vers lequel le site des bulletins renvoie (relevé le 28/12/2026) ; s'il change, l'appli refuse d'y envoyer

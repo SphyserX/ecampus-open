@@ -9,6 +9,8 @@ import { runSync } from '../../core/sync.mjs';
 import { createApi } from '../local/routes.mjs';
 import { connect } from '../local/auth.mjs';
 import { VERSION } from '../local/version.mjs';
+import { versionCode } from '../../core/version.mjs';
+import { newsFor, newsToShow } from '../app/src/lib/news.js';
 import { checkMessages, cleanMessage } from '../../core/messages.mjs';
 import { extractToken, checkSignature } from '../../core/token.mjs';
 import { md5 } from '../../core/md5.mjs';
@@ -784,7 +786,29 @@ test('fichiers publiés : annonces.json valide, nouveautes.json décrit la versi
   assert.equal((await read('package.json')).version, VERSION);
   assert.equal((await read('package-lock.json')).version, VERSION);
   assert.match(await readFile(new URL('../android/app/build.gradle', import.meta.url), 'utf8'), new RegExp(`versionName "${VERSION.replaceAll('.', '\\.')}"`));
-  assert.ok(news[VERSION]?.length > 0, `nouveautes.json : rien pour ${VERSION}`);
+  assert.ok(newsFor(news, VERSION)?.length > 0, `nouveautes.json : rien pour ${VERSION}`);
+});
+
+test('build.gradle : versionCode calculé depuis versionName, avec la même formule que core/version.mjs', async () => {
+  const gradle = await readFile(new URL('../android/app/build.gradle', import.meta.url), 'utf8');
+  const poids = [...gradle.matchAll(/toInteger\(\) \* (\d+)/g)].map((m) => Number(m[1]));
+  assert.deepEqual(poids, ['1.0.0', '0.1.0', '0.0.1'].map((v) => versionCode(v) - versionCode('0.0.0')));
+  assert.match(gradle, new RegExp(`\\?: '${versionCode('0.0.0')}'`), 'une stable se termine comme dans core/version.mjs');
+  assert.doesNotMatch(gradle, /ecampusVersionCode'\) \?: '\d+'/, 'plus de numéro écrit à la main');
+});
+
+test('nouveautés après une mise à jour : une version dev montre celles de la version qu\'elle prépare', () => {
+  const news = { '1.1.0': ['c'], '1.0.1': ['b'], '1.0.0': ['a'] };
+  const shown = (version, seen) => newsToShow(news, version, seen).map(([v]) => v);
+  assert.deepEqual(shown('1.0.1', '1.0.0'), ['1.0.1']);
+  assert.deepEqual(shown('1.1.0', '1.0.0'), ['1.1.0', '1.0.1']);
+  assert.deepEqual(shown('1.1.0-dev.1', '1.0.1'), ['1.1.0']);
+  assert.deepEqual(shown('1.1.0-dev.2', '1.1.0-dev.1'), ['1.1.0'], 'la liste a pu s\'allonger');
+  assert.deepEqual(shown('1.1.0', '1.1.0-dev.2'), ['1.1.0']);
+  assert.deepEqual(shown('1.1.0', '1.1.0'), []);
+  assert.deepEqual(shown('1.1.0-dev.2', '1.1.0-dev.2'), []);
+  assert.deepEqual(shown('1.0.1', 'illisible'), ['1.0.1', '1.0.0'], 'valeur gardée illisible : tout ce qui précède');
+  assert.deepEqual(shown('1.0.1', '1.1.0-dev.1'), [], 'jamais les nouveautés d\'une version plus haute que celle installée');
 });
 
 test('migration 5 : table du bulletin recréée, données gardées', async () => {
