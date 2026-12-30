@@ -99,9 +99,10 @@ test('au-delà de 7 jours : rien pour un cours, une alerte pour une épreuve', a
   const w = week(); w[10].room = 'Z1';
   await read(w);
   assert.deepEqual(await notices(), []);
-  await read([...w, s('Partiel de maths', base + 45 * D, { type: 'DS' })]);
+  const later = s('Encore après', base + 60 * D);
+  await read([...w, s('Partiel de maths', base + 45 * D, { type: 'DS' }), later]);
   assert.deepEqual((await notices()).map((n) => n.title), ['DS ajouté : Partiel de maths']);
-  await read(w);
+  await read([...w, later]);
   assert.deepEqual((await notices()).map((n) => n.title), ['DS annulé : Partiel de maths']);
 });
 
@@ -119,6 +120,36 @@ test('séance passée qui sort du fichier : pas une annulation', async () => {
   await notices();
   await read(w);
   assert.deepEqual(await notices(), []);
+});
+
+// Le fichier est une fenêtre qui glisse : ce qui sort par un bord n'est pas annulé.
+test('fin de fenêtre qui recule : une épreuve qui sort n’est pas annulée', async () => {
+  const exam = s('Partiel de maths', base + 45 * D, { type: 'DS' });
+  await read([...week(), exam]);
+  await notices();
+  await read(week());
+  assert.deepEqual(await notices(), []);
+});
+
+test('début de fenêtre qui avance au-delà d’une séance : pas une annulation', async () => {
+  await read(week().slice(1));
+  assert.deepEqual(await notices(), []);
+});
+
+test('plusieurs épreuves qui entrent par la fin de la fenêtre : une seule notification', async () => {
+  await read([...week(), ...[40, 41, 42].map((d) => s(`Épreuve ${d}`, base + d * D, { type: 'DS' }))]);
+  const n = await notices();
+  assert.equal(n.length, 1);
+  assert.equal(n[0].title, 'Emploi du temps : 3 changements');
+});
+
+test('UID stables : une séance déplacée de plus de deux semaines reste un déplacement', async () => {
+  const stable = { uid: (x) => `s-${x.title}` };
+  await read(week(), stable);
+  await notices();
+  const w = week(); w[2].at += 20 * D;
+  await read(w, stable);
+  assert.deepEqual((await notices()).map((n) => n.title), ['Cours déplacé : Cours 2']);
 });
 
 test('nouveau lien : aucune alerte', async () => {

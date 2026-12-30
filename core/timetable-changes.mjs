@@ -66,12 +66,14 @@ export function compareTimetables(before, after, now, isExam) {
   const only = (e, set) => swapped && groupsOf(e).length > 0 && groupsOf(e).every((g) => set.has(g));
 
   const soon = (e) => e.start < now + SOON;
-  // Un cours placé après la fin de l'ancien calendrier : le serveur publie la suite, ce n'est pas un ajout.
-  const horizon = before.reduce((max, e) => Math.max(max, e.start), 0) + DAY;
+  // Le fichier peut être une fenêtre qui glisse. Une séance n'est annulée que si elle manque entre la première et la dernière du
+  // nouveau ; un cours placé après la dernière de l'ancien est la suite qui se publie, pas un ajout (une épreuve, si).
+  const [first, last] = after.reduce(([min, max], e) => [Math.min(min, e.start), Math.max(max, e.start)], [Infinity, 0]);
+  const known = before.reduce((max, e) => Math.max(max, e.start), 0);
   const changes = [];
   const push = (kind, e, from) => changes.push({ kind, type: e.type, code: e.code, title: e.title, start: e.start, end: e.end, location: e.location, ...(from ? { from: { start: from.start, location: from.location } } : {}) });
-  for (const e of gone) if ((soon(e) || isExam(e)) && !only(e, left)) push('cancel', e);
-  for (const e of added) if (e.start > now && (isExam(e) || (soon(e) && e.start < horizon)) && !only(e, joined)) push('add', e);
+  for (const e of gone) if (e.start >= first && e.start <= last && (soon(e) || isExam(e)) && !only(e, left)) push('cancel', e);
+  for (const e of added) if (e.start > now && (isExam(e) || (soon(e) && e.start <= known)) && !only(e, joined)) push('add', e);
   for (const [o, n, newRoom] of pairs) {
     if (only(o, left) && only(n, joined)) continue;
     if (o.start !== n.start || o.end !== n.end) {
