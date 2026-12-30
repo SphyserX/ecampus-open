@@ -210,3 +210,11 @@ test('lien retiré : les changements en attente sont abandonnés', async () => {
   assert.ok(!getMeta('ical_changes'));
   assert.deepEqual(await notices(), []);
 });
+
+test('changement jamais annoncé (aucun appareil abonné) : oublié après un jour', async () => {
+  await read(week().filter((e) => e.title !== 'Cours 3'));
+  const [old] = JSON.parse(getMeta('ical_changes'));
+  setMeta('ical_changes', JSON.stringify([{ ...old, at: old.at - 2 * D }]));
+  await read(week().filter((e) => e.title !== 'Cours 3'));
+  assert.equal(getMeta('ical_changes'), '');
+});

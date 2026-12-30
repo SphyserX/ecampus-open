@@ -95,7 +95,8 @@ export function* recordChanges(t, { source, events, now, isExam }) {
   const first = !table.length || (yield t.get(READ, 'ical_source'))?.value !== from;
   let baseline = first ? null : parse((yield t.get(READ, 'ical_baseline'))?.value, null);
   if (baseline && now - baseline.at > KEEP_BASELINE) baseline = null;
-  let pending = first ? [] : parse((yield t.get(READ, 'ical_changes'))?.value, []);
+  // Changements jamais annoncés (aucun appareil abonné) : oubliés au bout d'un jour, la liste ne grossit pas.
+  const pending = first ? [] : parse((yield t.get(READ, 'ical_changes'))?.value, []).filter((c) => now - c.at < KEEP_PENDING);
   if (!first) {
     const before = baseline?.events ?? table;
     const { short, changes } = compareTimetables(before, events, now, isExam);
