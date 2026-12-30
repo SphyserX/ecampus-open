@@ -1,5 +1,5 @@
 // Cas difficiles sur l'émulateur : APK de test installé et connecté au faux eCampus (npm run mock + tunnels).
-// node tools/e2e-emulator.mjs [cas...]   (tous par défaut, sauf redemarrage, maj, canaux, moodle et moodlegros, à lancer seuls).
+// node tools/e2e-emulator.mjs [cas...]   (tous par défaut, sauf redemarrage, maj, canaux, reel, moodle et moodlegros, à lancer seuls).
 // Contre le Moodle de test : E2E_PKG=io.github.sphyserx.ecampus.moodle E2E_SITE=http://10.0.2.2:8789 E2E_ENV=<fichier du compte>
 // node tools/e2e-emulator.mjs connexionui moodle moodlegros (Moodle remis à zéro avant). Affiche OK / ÉCHEC par vérification.
 import { execFileSync } from 'node:child_process';
@@ -109,11 +109,12 @@ function uiNodes() {
     .replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   return [...xml.matchAll(/<node [^>]*>/g)].map(([n]) => {
     const b = attr(n, 'bounds').match(/\d+/g)?.map(Number) ?? [0, 0, 0, 0];
-    return { text: dec(attr(n, 'text')), id: attr(n, 'resource-id'), desc: dec(attr(n, 'content-desc')), pkg: attr(n, 'package'), x: (b[0] + b[2]) >> 1, y: (b[1] + b[3]) >> 1 };
+    return { text: dec(attr(n, 'text')), id: attr(n, 'resource-id'), desc: dec(attr(n, 'content-desc')), pkg: attr(n, 'package'), x: (b[0] + b[2]) >> 1, y: (b[1] + b[3]) >> 1, bottom: b[3] };
   });
 }
+// Trois captures au moins : sous charge, une seule peut dépasser `ms` et ne montrer qu'une partie de l'écran.
 async function waitUi(pred, ms = 15000) {
-  for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(700)) { const n = uiNodes().find(pred); if (n) return n; }
+  for (let i = 0, t0 = Date.now(); i < 3 || Date.now() - t0 < ms; i++, await sleep(700)) { const n = uiNodes().find(pred); if (n) return n; }
   return null;
 }
 const tapAt = (n, long = false) => (long ? adb('shell', 'input', 'swipe', String(n.x), String(n.y), String(n.x), String(n.y), '900') : adb('shell', 'input', 'tap', String(n.x), String(n.y)));
@@ -121,8 +122,12 @@ const tapAt = (n, long = false) => (long ? adb('shell', 'input', 'swipe', String
 // Un fichier hors de l'écran est cherché en faisant défiler la liste. En cas d'échec, le sélecteur est fermé (Retour).
 // uiautomator retire les caractères hors du plan de base (emoji) des textes qu'il relève : comparaison sans eux.
 const bmp = (t) => t.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '');
+// Fichiers cochés, d'après le titre de la barre de sélection (« 2 selected »).
+const picked = (nodes) => Number(nodes.find((x) => x.pkg.includes('documentsui') && /selected|sélectionné/i.test(x.text))?.text.match(/\d+/)?.[0] ?? 0);
 async function findInPicker(name) {
-  const seen = (x) => x.pkg.includes('documentsui') && (x.text === name || x.text === bmp(name));
+  // La liste défile sous la barre du haut : un nom relevé derrière elle n'est pas touchable (l'appui irait à « Select »).
+  const seen = (x, _, all) => x.pkg.includes('documentsui') && (x.text === name || x.text === bmp(name))
+    && x.y > Math.max(0, ...all.filter((b) => /documentsui:id\/(toolbar|action_mode_bar)$/.test(b.id)).map((b) => b.bottom));
   let n = await waitUi(seen, 8000);
   for (let i = 0; i < 6 && !n; i++) {
     adb('shell', 'input', 'swipe', '540', '1800', '540', '700', '400');
@@ -158,20 +163,25 @@ async function pickInDocumentsUI(names) {
     return fail(`fichier « ${names[0]} » absent du sélecteur`);
   }
   if (names.length === 1) { tapAt(first); return null; }
-  // E2E_DEBUG : activité au premier plan et nombre de fichiers cochés après chaque appui.
-  const trace = (what) => process.env.E2E_DEBUG && console.log(`       ${what} : ${topActivity().trim().split(' ').pop()} ; ${uiNodes().filter((x) => x.pkg.includes('documentsui') && /selected|sélectionné/i.test(x.text)).map((x) => x.text).join(' | ')}`);
+  // Chaque appui doit cocher un fichier de plus (15 s au plus) avant le suivant ; il n'est jamais refait.
+  const checked = async (count, name) => {
+    let n = 0;
+    await waitUi((x, _, all) => (n = picked(all)) === count);
+    if (process.env.E2E_DEBUG) console.log(`       appui sur ${name} : ${n} coché(s) ; ${topActivity().trim().split(' ').pop()}`);
+    return n === count ? null : `« ${name} » touché : ${n} fichier(s) coché(s) au lieu de ${count}`;
+  };
   tapAt(first, true);
-  await sleep(800);
-  trace(`appui long sur ${names[0]}`);
-  for (const name of names.slice(1)) {
+  let wrong = await checked(1, names[0]);
+  if (wrong) return fail(wrong);
+  for (const [i, name] of names.slice(1).entries()) {
     const n = await findInPicker(name);
     if (!n) {
       if (process.env.E2E_DEBUG) console.log('       sélecteur :', JSON.stringify(uiNodes().filter((x) => x.pkg.includes('documentsui') && /#1/.test(x.text)).map((x) => [...x.text].map((c) => c.codePointAt(0).toString(16)).join(' '))), [...bmp(name)].map((c) => c.codePointAt(0).toString(16)).join(' '));
       return fail(`fichier « ${name} » absent du sélecteur`);
     }
     tapAt(n);
-    await sleep(500);
-    trace(`appui sur ${name}`);
+    wrong = await checked(i + 2, name);
+    if (wrong) return fail(wrong);
   }
   // Une capture uiautomator prend 1,5 à 3 s (plus les nouveaux essais pendant une animation) : 15 s pour voir le bouton.
   const ok = await waitUi((n) => n.pkg.includes('documentsui') && /^(select|sélectionner|ouvrir|open)$/i.test(n.text), 15000);
@@ -304,11 +314,16 @@ const CASES = {
     const empty = await p.js(overview);
     check('déconnexion : tout effacé', empty.n === 0 && !empty.finished, JSON.stringify(empty));
     p.js('fetch("/api/token/login",{method:"POST"}).then(r=>r.json()).then(j=>window.__login=j)');
+    // Chaque page est attendue avant d'y agir, puis la réponse de l'appli : la durée dépend de la charge de l'émulateur.
     let l = await loginPage();
-    await l.js('[...document.links].find(a=>/Versailles/.test(a.textContent)).click()'); l.close(); await sleep(3000);
+    const idp = '[...document.links].find(a=>/Versailles/.test(a.textContent))';
+    check('page de choix de l\'établissement affichée', await l.until(`document.readyState==="complete" && ${idp}`, 30000), 'absente');
+    await l.js(`${idp}.click()`);
+    check('page du CAS affichée', await l.until('location.pathname.startsWith("/cas/") && document.readyState==="complete" && document.forms[0]?.password', 30000), 'absente');
+    l.close();
     l = await loginPage();
     await l.js('(()=>{const f=document.forms[0]; f.username.value="etudiant"; f.password.value="mot-de-passe-fictif"; f.dispatchEvent(new Event("input")); f.querySelector("button").click()})()'); l.close();
-    await sleep(8000);
+    await p.until('window.__login', 60000);
     const res = await p.js('window.__login');
     check(`connexion acceptée (${JSON.stringify(res)})`, res?.ok === true, JSON.stringify(res));
     const o = await settled(p);
@@ -585,8 +600,12 @@ const CASES = {
     const name = await p.js(`(${fileLink})?.textContent.trim().split(/\s/)[0] ?? ""`);
     check(`fichier « ${name} » touché`, await p.tap(fileLink), 'absent');
     let top = '';
-    for (let i = 0; i < 20 && !/Chooser|Resolver|intentresolver/i.test(top); i++) { await sleep(700); top = topActivity(); }
-    if (!/Chooser|Resolver|intentresolver/i.test(top) && process.env.E2E_DEBUG) console.log('       écran :', JSON.stringify(uiNodes().filter((x) => x.text).map((x) => `${x.pkg}:${x.text}`).slice(0, 12)));
+    for (const t0 = Date.now(); Date.now() - t0 < 30000 && !/Chooser|Resolver|intentresolver/i.test(top);) { await sleep(700); top = topActivity(); }
+    // En cas d'échec : message de l'appli, puis ouvertures d'écran demandées à Android (l'appli n'a rien demandé, ou Android n'a rien montré).
+    if (!/Chooser|Resolver|intentresolver/i.test(top)) {
+      console.log(`       message : « ${await p.js('document.querySelector(".toast.on")?.textContent ?? ""')} »`);
+      console.log(tryAdb('logcat', '-d', '-s', 'ActivityTaskManager:I').split('\n').filter((x) => /START u0/.test(x)).slice(-4).map((x) => `       ${x.trim()}`).join('\n'));
+    }
     check(`fichier téléchargé puis proposé aux applis du téléphone (${top.trim().split(' ').slice(-2).join(' ')})`, /Chooser|Resolver|intentresolver/i.test(top), top.trim());
     if (/Chooser|Resolver|intentresolver/i.test(top)) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
     await sleep(1500);
@@ -1605,6 +1624,6 @@ const CASES = {
     clean();
   },
 };
-for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'maj', 'canaux', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
+for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'maj', 'canaux', 'reel', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
 console.log(fails ? `${fails} échec(s)` : 'tout est OK');
 process.exit(fails ? 1 : 0);
