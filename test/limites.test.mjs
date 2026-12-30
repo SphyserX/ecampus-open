@@ -69,6 +69,49 @@ test('notes : mot de passe refusé = une seule tentative, puis arrêt jusqu’à
   await saveCredentials('etudiant', 'mot-de-passe-fictif');
   assert.equal((await syncScodoc()).semestres, 1, 'identifiants corrigés : la synchro repart');
   assert.equal(getMeta('scodoc_error'), '');
+  // La répartition d'une évaluation suit la même règle : un refus arrête aussi la synchro, et inversement.
+  const { gradeSpread } = await import('../core/scodoc.mjs');
+  await saveCredentials('etudiant', 'ancien-mot-de-passe');
+  await assert.rejects(gradeSpread('1'), /refusé/);
+  const after = rt.calls;
+  await assert.rejects(gradeSpread('1'), /refusé/);
+  assert.deepEqual(await syncScodoc(), { skipped: true, blocked: true });
+  assert.equal(rt.calls, after, 'plus aucune tentative sur le CAS');
+  await saveCredentials('etudiant', 'mot-de-passe-fictif');
+  assert.equal((await gradeSpread('1')).total, 28);
+});
+
+test('notes : lectures simultanées avec un mot de passe refusé = un seul envoi au CAS', async () => {
+  const { saveCredentials } = await import('../server/scodoc.mjs');
+  const { syncScodoc, gradeSpread } = await import('../core/scodoc.mjs');
+  await saveCredentials('etudiant', 'mot-de-passe-fictif');
+  setMeta('notes_on', '1');
+  await syncScodoc();
+  await saveCredentials('etudiant', 'ancien-mot-de-passe');
+  const before = mock.state.logins;
+  const all = await Promise.allSettled([gradeSpread('1'), gradeSpread('2'), syncScodoc(), gradeSpread('3')]);
+  assert.equal(mock.state.logins - before, 1);
+  assert.match(all[0].reason.message, /refusé/); assert.match(all[3].reason.message, /refusé/);
+  // Une lecture en échec ne bloque pas les suivantes.
+  await saveCredentials('etudiant', 'mot-de-passe-fictif');
+  assert.equal((await gradeSpread('1')).total, 28);
+});
+
+test('notes : répartition en panne, message lisible et bulletin intact', async () => {
+  const { saveCredentials } = await import('../server/scodoc.mjs');
+  const { gradeSpread } = await import('../core/scodoc.mjs');
+  const url = rt.env.SCODOC_URL;
+  await saveCredentials('etudiant', 'mot-de-passe-fictif');
+  try {
+    rt.env.SCODOC_URL = `${mock.url}/absent`;
+    setMeta('scodoc_error', '');
+    await assert.rejects(gradeSpread('1'), { message: 'Le site des bulletins ne répond pas pour le moment. Réessaie plus tard.' });
+    assert.equal(getMeta('scodoc_error') ?? '', '');
+  } finally { rt.env.SCODOC_URL = url; }
+  const blob = getMeta('scodoc_pass');
+  setMeta('scodoc_pass', 'v2.1.x.y.z');
+  await assert.rejects(gradeSpread('1'), /ressaisis-les dans Réglages/);
+  setMeta('scodoc_pass', blob); setMeta('scodoc_error', '');
 });
 
 test('lien iCal vers le réseau interne refusé, redirections contrôlées', async () => {

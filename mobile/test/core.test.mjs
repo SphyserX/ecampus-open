@@ -824,6 +824,9 @@ test('notes : identifiants gardés à la connexion, bulletin rangé sans état c
   assert.equal(g.bulletin.moyenne, 13.5);
   const m = g.bulletin.modules.find((x) => x.raw === 'R101');
   assert.equal(m.evaluations[0].note, 14);
+  assert.equal(m.evaluations[0].min, 4.5);
+  assert.equal(m.evaluations[0].max, 18);
+  assert.deepEqual(m.evaluations[0].poids.map((p) => [p.titre, p.value]), [['Administrer les réseaux (fictif)', 1], ['Connecter les entreprises (fictif)', 0.5]]);
   assert.equal(m.moyenne, 14);
   assert.equal(m.computed, true);
   assert.deepEqual(g.semesters.map((x) => x.id), ['101']);
@@ -842,6 +845,19 @@ test('notes : une note publiée ensuite est « nouvelle » jusqu\'à ce que l\'�
   assert.deepEqual(m.evaluations.map((e) => e.fresh), [false, true]);
   await send('/api/grades/seen');
   assert.equal((await get('/api/overview')).setup.notesNew, 0);
+});
+
+test('notes : répartition d\'une évaluation, en totaux par tranche', async () => {
+  await send('/api/token/login', { keep: true });
+  await runSync('test');
+  const r = await get('/api/grades/spread/1');
+  assert.deepEqual(Object.keys(r).sort(), ['counts', 'total']);
+  assert.equal(r.total, 28);
+  assert.deepEqual(await get('/api/grades/spread/3'), { few: true });
+  assert.match((await get('/api/grades/spread/999')).error, /introuvable/);
+  rt.net.setCredentials({ user: 'etudiant', password: 'ancien-mot-de-passe', host: new URL(SITE).host });
+  assert.match((await get('/api/grades/spread/1')).error, /refusé/);
+  assert.equal((await rt.net.credentials()).blocked, true, 'un refus bloque tout nouvel envoi');
 });
 
 test('notes : mot de passe changé, refus signalé et plus aucun envoi', async () => {

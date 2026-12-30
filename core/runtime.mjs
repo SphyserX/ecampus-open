@@ -39,8 +39,9 @@ export function ports() {
     auth: { canStart: async () => rt.net.hasToken(), canRenew: async () => false, renew: async () => ({ ok: false }) },
     // Suites d'une synchro : token accepté, token refusé (une alerte par épisode), données fraîches (rappels).
     hooks: { tokenOk: async () => {}, tokenExpired: async () => {}, synced: async () => {} },
-    // Bulletin ScoDoc : read() -> [{ id, semestre, releve }] sans état civil, ou null (rien à lire).
-    bulletin: { enabled: async () => false, read: async () => null, status: async () => ({ configured: false, synced: null, error: null }) },
+    // Bulletin ScoDoc : read() -> [{ id, semestre, releve }] sans état civil, ou null (rien à lire) ; notes(id) -> notes de la
+    // promo à une évaluation, sans nom.
+    bulletin: { enabled: async () => false, read: async () => null, notes: async () => [], status: async () => ({ configured: false, synced: null, error: null }) },
     // Messages de l'auteur : read() -> { status, body } du fichier publié. retryS : nouvel essai après un échec (null : à la
     // prochaine occasion). onScreen : les messages lus sont déjà à l'écran, aucune notification ne suivra ; sinon notify(message).
     messages: { enabled: () => false, read: null, everyS: 6 * 3600, retryS: 3600, onScreen: false, notify: async () => {} },

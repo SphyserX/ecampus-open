@@ -12,6 +12,7 @@
   --ft-doc: #1f56c4; --ft-pdf: #b8323a; --ft-ppt: #b44a0e; --ft-xls: #17794b; --ft-zip: #7d5a00; --ft-img: #6b46b8; --ft-txt: #5b5f68; --ft-code: #0d6a7d; --ft-media: #a02c6a;
   --exam: var(--ac); --exambg: var(--acbg);
   --onsolid: #ffffff; --onlate: #ffffff; --scrim: rgba(20, 18, 15, .38);
+  --bar-g: #8b867e;
   --bar: 56px; --chips: 56px; --tab: 64px; --r: 18px;
   --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
   --ease: cubic-bezier(.22, 1, .36, 1);
@@ -27,7 +28,7 @@
   --late: #ff8378; --latebg: #3a1d1a; --soon: #eaae62; --soonbg: #33271a; --ok: #74d3a0; --okbg: #15291f;
   --glass: rgba(37, 36, 34, .72); --glass-edge: rgba(255, 255, 255, .06); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 14px 36px -16px rgba(0, 0, 0, .7);
   --bar-bg: rgba(18, 18, 17, .82);
-  --exam: var(--ac); --exambg: var(--acbg); --thumb: #45433f;
+  --exam: var(--ac); --exambg: var(--acbg); --thumb: #45433f; --bar-g: #75716a;
   --onlate: #2a0806; --scrim: rgba(0, 0, 0, .55);
   color-scheme: dark;
 }
@@ -514,15 +515,49 @@ details.gmod + details.gmod::before { content: ""; position: absolute; top: 0; l
 details.gmod summary { list-style: none; cursor: pointer; }
 details.gmod summary::-webkit-details-marker { display: none; }
 details.gmod summary > svg { transition: transform .2s var(--ease); }
-details.gmod[open] summary > svg { transform: rotate(180deg); }
-.geval { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; min-height: 56px; padding: 9px 16px 9px 28px; background: var(--raise); }
-.geval + .geval::before { content: ""; position: absolute; top: 0; left: 28px; right: 0; border-top: 1px solid var(--line); }
+details.gmod[open] > summary > svg, .gev > details[open] > summary > svg { transform: rotate(180deg); }
+.gev { position: relative; background: var(--raise); }
+.geval { display: grid; grid-template-columns: 1fr auto 18px; gap: 8px; align-items: center; min-height: 56px; padding: 9px 16px 9px 28px; background: var(--raise); }
+.geval > svg { width: 18px; height: 18px; color: var(--mu2); }
+summary.geval { transition: background .12s ease; }
+summary.geval:active { background: var(--press); }
+.gev + .gev::before { content: ""; position: absolute; top: 0; left: 28px; right: 0; border-top: 1px solid var(--line); }
 .geval .main { min-width: 0; }
 .geval .main span { display: block; font-size: 15px; font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; }
 .geval .main small { display: block; font-size: 13px; color: var(--mu); margin-top: 2px; }
 .geval .when b { font-size: 15px; }
 .geval.none { display: block; font-size: 14px; color: var(--mu); }
 .geval > .chipx { background: var(--surf); color: var(--tx); }
+/* Détail d'une évaluation : plus basse, moyenne, plus haute, répartition de la promo, poids par compétence. */
+.gdet { padding: 4px 16px 18px 28px; }
+.gdet h3 { font-size: 14px; font-weight: 650; line-height: 1.3; }
+.gstat { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; }
+.gstat div:nth-child(2) { text-align: center; } .gstat div:last-child { text-align: right; }
+.gstat dt { font-size: 13px; color: var(--mu); }
+.gstat dd { margin-top: 1px; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.btn.gsee { width: 100%; min-height: 44px; margin-top: 14px; font-size: 15px; }
+.gspread { margin-top: 18px; outline-offset: 6px; }
+.ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: -6px; }
+.ghead .linkbtn { padding: 0; }
+.gread { font-size: 14px; color: var(--tx); }
+.gread.none { color: var(--mu); line-height: 1.4; }
+/* Une colonne par point, de la note 0 à 20 ; la zone à toucher est la colonne entière, plus large que la barre. */
+.gplot { display: flex; height: 132px; margin-top: 6px; border-bottom: 1px solid var(--bar-g); cursor: pointer; border-radius: 0; }
+.gplot.wait { cursor: default; border-color: var(--line2); }
+.gcol { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 20px 1px 0; border-radius: 4px 4px 0 0; transition: background .12s ease; }
+.gcol.on { background: var(--press); }
+.gcol i { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--bar-g); transform-origin: bottom; animation: grise .42s var(--ease) both; transition: background .12s ease; }
+.gcol.mine i { position: relative; background: var(--ac); }
+.gcol b { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 2px; font-size: 12px; font-weight: 650; font-style: normal; line-height: 1.3; color: var(--tx); }
+.gaxis { position: relative; height: 18px; margin-top: 4px; font-size: 12px; color: var(--mu); }
+.gaxis span { position: absolute; transform: translateX(-50%); }
+.gaxis span:first-child { transform: none; } .gaxis span:last-child { transform: translateX(-100%); }
+@keyframes grise { from { transform: scaleY(0); } }
+.gstat + .gpoids, .gdet h3:not(:first-child) { margin-top: 18px; }
+.gdet .ghead h3 { margin-top: 0; }
+.gpoids { margin-top: 6px; }
+.gpoids > div { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; font-size: 14px; line-height: 1.35; }
+.gpoids dt { min-width: 0; color: var(--mu); overflow-wrap: anywhere; } .gpoids dd { font-weight: 600; }
 .empty .gact { margin-top: 12px; }
 .gsum .chipx { margin-top: 8px; }
 .when b.none { font-weight: 500; color: var(--mu); }
@@ -541,7 +576,7 @@ details.gmod[open] summary > svg { transform: rotate(180deg); }
 .keep { display: flex; align-items: center; gap: 14px; margin: 4px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--raise); }
 .keep .lb { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; }
 .keep .hint { display: block; margin-top: 3px; font-size: 13px; font-weight: 400; color: var(--mu); line-height: 1.4; }
-@media (prefers-reduced-motion: reduce) { details.gmod summary > svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { details.gmod summary > svg, .gcol, .gcol i { transition: none; animation: none; } }
 
 /* Classes qui remplacent les styles en ligne. */
 .grp.plain { top: auto; }

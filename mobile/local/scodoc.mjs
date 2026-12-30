@@ -39,6 +39,14 @@ export async function readBulletin() {
   }
 }
 
+// Port rt.bulletin.notes : notes de la promo à une évaluation, sans nom. Une panne ici ne concerne pas le bulletin rangé.
+export async function readNotes(id) {
+  try { return (await rt.net.scodocNotes(id)).notes ?? []; } catch (e) {
+    const code = e.code || 'network';
+    throw Object.assign(new Error(code === 'scodoc' ? 'Le site des bulletins ne donne pas la répartition de cette évaluation.' : scodocMessage(code)), { code });
+  }
+}
+
 export async function scodocStatus() {
   const creds = await credentialsState();
   const error = (await getMeta('scodoc_error')) || null;

@@ -191,6 +191,10 @@ try {
       return r.bulletin ? r : null;
     }, 60000, 'notes synchronisées');
     assert.equal(g.bulletin.moyenne, 13.5);
+    // Répartition des notes d'une évaluation : totaux par tranche.
+    const spread = await (await api('/api/grades/spread/1')).json();
+    assert.deepEqual([spread.total, spread.counts?.length], [28, 20]);
+    assert.equal((await api('/api/grades/spread/999')).status, 404);
     assert.equal((await api('/api/settings/scodoc', { method: 'DELETE' })).status, 200);
     assert.equal((await (await api('/api/grades')).json()).bulletin, null);
   });

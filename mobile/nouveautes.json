@@ -1,4 +1,9 @@
 {
+  "1.1.0": [
+    "Touche une note pour voir la plus basse, la moyenne et la plus haute de la promo, et son poids dans chaque compétence.",
+    "« Voir la répartition » affiche un histogramme des notes de la promo, avec la tienne en bleu.",
+    "Une matière dépliée ne se referme plus quand le bulletin est relu."
+  ],
   "1.0.1": [
     "Un cours dont le titre contient « Contrôle » (« Contrôle de gestion » par exemple) n'est plus pris pour un examen.",
     "Quand tu ajoutes un fichier à un dépôt, ceux que tu gardes sont contrôlés avant l'envoi. Si eCampus répond mal, rien n'est modifié."
