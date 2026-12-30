@@ -13,9 +13,9 @@ import java.util.concurrent.TimeUnit
  * n'est ouverte (gradedOnly, core/assignments.mjs).
  */
 private fun gradedWithout(status: String?, feedback: String?): Boolean {
-    if (status == "submitted" || status == "reopened" || feedback == null || feedback == "null") return false
-    val f = JSONObject(feedback)
-    return !f.isNull("grade") && !f.optBoolean("retry")
+    val f = feedback?.takeIf { it != "null" }?.let(::JSONObject)
+    val over = f != null && !f.isNull("grade") && !f.optBoolean("retry")
+    return over && status != "submitted" && status != "reopened"
 }
 
 /**

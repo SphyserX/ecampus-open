@@ -88,7 +88,8 @@ object WidgetModel {
 
     /**
      * Prochain instant où l'affichage change : minuit (les « demain » deviennent « aujourd'hui »),
-     * une échéance affichée qui passe (une seconde après : elle est alors en retard), son délai qui change, le début ou la fin du cours affiché.
+     * une échéance affichée qui passe (une seconde après : elle est alors en retard), son délai qui change, le début
+     * ou la fin du cours affiché.
      */
     fun nextRefresh(dues: List<Long>, lessonTimes: List<Long>, now: Long): Long {
         val midnight = WidgetText.nextMidnight(now)

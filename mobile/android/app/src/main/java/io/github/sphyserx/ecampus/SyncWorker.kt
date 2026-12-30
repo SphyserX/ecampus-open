@@ -241,18 +241,22 @@ private object Feedback {
         val empty = grade == null && comment == null && files.length() == 0
         val graded = f.optJSONObject("grade")
         val attempt = graded?.optInt("attemptnumber") ?: 0
-        val last = status.optJSONObject("lastattempt")
-        val open = last?.optJSONObject("teamsubmission") ?: last?.optJSONObject("submission")
-        val retry = (open?.optInt("attemptnumber") ?: 0) > attempt
         val date = f.optLong("gradeddate").takeIf { it > 0 } ?: graded?.optLong("timemodified")?.takeIf { it > 0 }
         return JSONObject()
             .put("grade", grade ?: JSONObject.NULL)
             .put("date", date ?: JSONObject.NULL)
             .put("attempt", attempt)
-            .apply { if (retry) put("retry", true) }
+            .apply { if (openAttempt(status) > attempt) put("retry", true) }
             .put("comment", comment ?: JSONObject.NULL)
             .put("files", files)
             .takeUnless { empty }
+    }
+
+    /** Numéro de la tentative en cours : plus grand que celui de la note, il reste quelque chose à rendre. */
+    private fun openAttempt(status: JSONObject): Int {
+        val last = status.optJSONObject("lastattempt")
+        val open = last?.optJSONObject("teamsubmission") ?: last?.optJSONObject("submission")
+        return open?.optInt("attemptnumber") ?: 0
     }
 
     private fun comment(f: JSONObject): String? {

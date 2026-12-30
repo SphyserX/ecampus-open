@@ -86,7 +86,8 @@ object Widgets {
             @Suppress("DEPRECATION")
             val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
             if (!sizes.isNullOrEmpty()) {
-                return RemoteViews(sizes.distinct().take(MAX_SIZES).associateWith { views.at(it.width.roundToInt(), it.height.roundToInt()) })
+                val kept = sizes.distinct().take(MAX_SIZES)
+                return RemoteViews(kept.associateWith { views.at(it.width.roundToInt(), it.height.roundToInt()) })
             }
         }
         val minWidth = dp(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, DEFAULT_WIDTH)
