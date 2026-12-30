@@ -634,6 +634,17 @@ const CASES = {
       check('« Fait » : retirée du widget', !widgetNodes().some((x) => (x.desc || x.text).startsWith(title)), 'encore affichée');
       await p.js(`fetch("/api/tasks/${ref}",{method:"DELETE"})`);
 
+      // Emploi du temps ajouté : le grand widget montre aussi le prochain cours, qui ouvre l'agenda à son jour.
+      const ical = await p.js(`fetch("/api/settings/ical",{method:"PUT",body:JSON.stringify({url:"${SITE}/cal/ical/G1-FICTIF/schedule.ics"})}).then(async r=>r.status+" "+await r.text())`);
+      await syncNow(p); await sleep(1500);
+      await showWidget(); await widgetShot('widget-cours');
+      const lesson = widgetNodes().find((x) => x.desc.startsWith('Prochain cours, '));
+      check(`prochain cours sur le widget (${lesson?.desc})`, !!lesson, ical);
+      if (lesson) tapAt(lesson);
+      await sleep(3000);
+      check('cours touché : agenda ouvert', await p.js('location.hash') === '#/calendar', await p.js('location.hash'));
+      await p.js('fetch("/api/settings/ical",{method:"PUT",body:JSON.stringify({url:""})})');
+
       // Petit : la prochaine seule ; la toucher ouvre le devoir.
       await placeWidget(160, 160); await widgetShot('widget-petit');
       shown = widgetNodes();
