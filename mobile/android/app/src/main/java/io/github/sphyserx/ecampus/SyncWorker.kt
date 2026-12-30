@@ -320,7 +320,8 @@ private object SyncStore {
         val moved = Deadlines.moved(db, now, newsWanted(db))
         val mine = courses.flatMap { it.groups }.toSet()
         val quizzes = Deadlines.quizzes(db) { Groups.isMine(it, mine) }
-        val alarms = ReminderPlan.alarms(Deadlines.tasks(db), quizzes, ReminderPlan.reminders(prefs(db)), now)
+        val reminders = ReminderPlan.reminders(prefs(db))
+        val alarms = ReminderPlan.alarms(Deadlines.tasks(db), quizzes, Deadlines.persos(db), reminders, now)
         Reminders.replan(c, alarms.map { it.json() }, now)
         moved
     } ?: emptyList()

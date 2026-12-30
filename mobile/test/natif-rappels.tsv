@@ -15,13 +15,22 @@ devoir	13	Devoir 13	Algèbre	1800777600		1	0	1800086400	0	0	0
 devoir	14	Devoir 14	Algèbre	1800691220	1800691200	1	0	1800086400	0	0	0
 test	74	Sans cours		1800172800
 test	71	QCM	Réseaux locaux	1800345600
+perso	5	Sans date		0	0
+perso	4	Passée	Réseaux locaux	1799913600	0
+perso	2	Acheter un câble		1800176400	0
+perso	3	Déjà faite	Réseaux locaux	1800345600	1
+perso	1	Relire le chapitre 3	Algèbre	1800432000	0
 rappel	1845970943	1800003600	À rendre dans 3 jours : Devoir 6	Électronique · lun. 18 janv., 10h00	#/a/6	assignId	6	1800262800	0
 rappel	589853699	1800086400	À rendre dans 3 jours : Devoir 4	Réseaux locaux · mar. 19 janv., 09h00	#/a/4	assignId	4	1800345600	0
 rappel	561083856	1800086400	Test qui ferme demain : Sans cours	dim. 17 janv., 09h00	#/	quizId	74	1800172800	0
 rappel	1400972841	1800086400	Test qui ferme dans 3 jours : QCM	Réseaux locaux · mar. 19 janv., 09h00	#/	quizId	71	1800345600	0
+rappel	882688897	1800090000	À faire demain : Acheter un câble	dim. 17 janv., 10h00	#/p/2	persoId	2	1800176400	0
 rappel	1550764698	1800162000	Test qui ferme dans 3 heures : Sans cours	dim. 17 janv., 09h00	#/	quizId	74	1800172800	0
+rappel	1000279325	1800165600	À faire dans 3 heures : Acheter un câble	dim. 17 janv., 10h00	#/p/2	persoId	2	1800176400	0
 rappel	1686608596	1800171000	Test qui ferme dans 30 minutes : Sans cours	dim. 17 janv., 09h00	#/	quizId	74	1800172800	0
 rappel	1495442496	1800172800	À rendre dans 3 jours : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
+rappel	207696857	1800172800	À faire dans 3 jours : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
+rappel	225303786	1800174600	À faire dans 30 minutes : Acheter un câble	dim. 17 janv., 10h00	#/p/2	persoId	2	1800176400	0
 rappel	1862748562	1800176400	À rendre demain : Devoir 6	Électronique · lun. 18 janv., 10h00	#/a/6	assignId	6	1800262800	0
 rappel	704945756	1800252000	À rendre dans 3 heures : Devoir 6	Électronique · lun. 18 janv., 10h00	#/a/6	assignId	6	1800262800	0
 rappel	916631957	1800259200	À rendre dans 3 jours : Devoir 1	Réseaux locaux · jeu. 21 janv., 09h00	#/a/1	assignId	1	1800518400	0
@@ -37,8 +46,11 @@ rappel	478560418	1800343800	À rendre dans 30 minutes : Devoir 4	Réseaux locaux
 rappel	1865033221	1800343800	Test qui ferme dans 30 minutes : QCM	Réseaux locaux · mar. 19 janv., 09h00	#/	quizId	71	1800345600	0
 rappel	1512220115	1800345600	À rendre demain : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
 rappel	176358567	1800345600	À rendre dans 3 jours : Devoir 10	Algèbre · ven. 22 janv., 09h00	#/a/10	assignId	10	1800604800	0
+rappel	190919238	1800345600	À faire demain : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
 rappel	556094511	1800421200	À rendre dans 3 heures : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
+rappel	341770714	1800421200	À faire dans 3 heures : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
 rappel	2098918076	1800430200	À rendre dans 30 minutes : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
+rappel	132087733	1800430200	À faire dans 30 minutes : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
 rappel	899854338	1800432000	À rendre demain : Devoir 1	Réseaux locaux · jeu. 21 janv., 09h00	#/a/1	assignId	1	1800518400	0
 rappel	1117091242	1800432000	À rendre dans 3 jours : Devoir 12	Algèbre · sam. 23 janv., 09h00	#/a/12	assignId	12	1800691200	0
 rappel	1244305598	1800432020	À rendre dans 3 jours : Devoir 14	Algèbre · sam. 23 janv., 09h00	#/a/14	assignId	14	1800691220	0

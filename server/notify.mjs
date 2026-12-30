@@ -100,8 +100,8 @@ export function pickReminder(at, now, isSent, list) {
   return { latest, skip: crossed.slice(0, -1), already: isSent(latest.tag) };
 }
 
-const TAG = { assign: 'due', quiz: 'quiz', exam: 'exam' }; // une notification remplace la précédente du même devoir, du même test ou de la même épreuve
-const KEY = { assign: 'remind', quiz: 'quiz', exam: 'exam' };
+const TAG = { assign: 'due', quiz: 'quiz', perso: 'perso', exam: 'exam' }; // une notification remplace la précédente du même devoir, test, tâche ou épreuve
+const KEY = { assign: 'remind', quiz: 'quiz', perso: 'perso', exam: 'exam' };
 export async function runNotifications(now = Math.floor(Date.now() / 1000)) {
   if (!subscriptionCount()) {
     // Personne à prévenir : les dates sont quand même notées, pour qu'un vieux changement ne ressorte pas au premier abonnement.

@@ -30,6 +30,7 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 - **Rappels** réglables, de 7 jours à 1 heure avant une échéance, la fermeture d'un test ou un DS, et une alerte quand une échéance change.
 - **Changements d'emploi du temps** : cours annulé, ajouté, déplacé ou salle changée, signalés quand l'appli relit ton calendrier (à l'ouverture).
 - **Annonces** des profs, et **notes perso** sur chaque devoir.
+- **Tâches perso** à côté des devoirs, avec rappels, gardées sur le téléphone.
 
 Tout ce qui a été synchronisé se lit sans réseau.
 

@@ -31,7 +31,7 @@ test('export puis import dans une base vide : notes et noms de matières retrouv
   assert.deepEqual(out.notes, [{ assign_id: 10, devoir: 'TP câblage', cours: '2026_Réseaux_(RT1R03)', body: 'penser au schéma', updated_at: 500 }]);
   assert.deepEqual(out.aliases, [{ course_id: 1, cours: '2026_Réseaux_(RT1R03)', alias: 'Mon réseau' }]);
   db.exec('DELETE FROM notes'); db.exec('DELETE FROM course_alias'); db.exec('DELETE FROM assignments'); db.exec('DELETE FROM courses');
-  assert.deepEqual(await importing(out), { added: 1, replaced: 0, kept: 0, aliases: 1 });
+  assert.deepEqual(await importing(out), { added: 1, replaced: 0, kept: 0, aliases: 1, tasks: 0 });
   assert.deepEqual(notes(), [{ assign_id: 10, body: 'penser au schéma', updated_at: 500 }]);
   assert.deepEqual(aliases(), [{ course_id: 1, alias: 'Mon réseau' }]);
 });
@@ -41,14 +41,14 @@ test('ajoutées, remplacées, gardées ; un nom de matière déjà choisi ici re
   db.prepare("INSERT INTO notes VALUES(2,'ici, ancienne',10)").run();
   db.prepare("INSERT INTO course_alias VALUES(5,'Choisi ici')").run();
   const r = await importing(file([note(1, 'fichier'), note(2, 'fichier'), note(3, 'fichier')], [{ course_id: 5, alias: 'Du fichier' }, { course_id: 6, alias: '  Nouveau   nom  ' }]));
-  assert.deepEqual(r, { added: 1, replaced: 1, kept: 1, aliases: 1 });
+  assert.deepEqual(r, { added: 1, replaced: 1, kept: 1, aliases: 1, tasks: 0 });
   assert.deepEqual(notes().map((n) => n.body), ['ici, récente', 'fichier', 'fichier']);
   assert.deepEqual(aliases(), [{ course_id: 5, alias: 'Choisi ici' }, { course_id: 6, alias: 'Nouveau nom' }]);
 });
 
 test('ancien fichier (version 1, sans noms de matières)', async () => {
   const r = await importing({ format: 'ecampus-notes', version: 1, exported_at: '2026-12-01T00:00:00.000Z', notes: [{ assign_id: 7, devoir: 'D', cours: null, body: 'ok', updated_at: 5 }] });
-  assert.deepEqual(r, { added: 1, replaced: 0, kept: 0, aliases: 0 });
+  assert.deepEqual(r, { added: 1, replaced: 0, kept: 0, aliases: 0, tasks: 0 });
 });
 
 test('fichier hostile : les entrées invalides sont ignorées, rien ne casse', async () => {
@@ -58,7 +58,7 @@ test('fichier hostile : les entrées invalides sont ignorées, rien ne casse', a
     note(0, 'numéro nul'), note(-3, 'négatif'), note('12', 'numéro en texte'), note(1.5, 'à virgule'), note(1e300, 'immense'),
     note(1, { toString: 1 }), note(2, ['a']), note(3, ''), { assign_id: 4, body: 'sans date' }, note(5, 'futur', 1e308), note(6, 'x'.repeat(30000), 'hier'),
   ], [null, { course_id: 'a', alias: 'x' }, { course_id: 1, alias: { toString: 1 } }, { course_id: 2, alias: '   ' }, { course_id: 3, alias: 'y'.repeat(500) }]));
-  assert.deepEqual(r, { added: 3, replaced: 0, kept: 0, aliases: 1 });
+  assert.deepEqual(r, { added: 3, replaced: 0, kept: 0, aliases: 1, tasks: 0 });
   const got = notes();
   assert.deepEqual(got.map((n) => n.assign_id), [4, 5, 6]);
   assert.equal(got[0].updated_at, 0);

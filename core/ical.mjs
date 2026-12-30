@@ -34,7 +34,7 @@ function parisOffset(t) {
   const g = Object.fromEntries(PARIS.formatToParts(new Date(t)).map((p) => [p.type, Number(p.value)]));
   return Date.UTC(g.year, g.month - 1, g.day, g.hour, g.minute, g.second) - t;
 }
-function parisToEpoch(y, mo, d, h, mi, s) {
+export function parisToEpoch(y, mo, d, h, mi, s) {
   const wall = Date.UTC(y, mo - 1, d, h, mi, s);
   const first = wall - parisOffset(wall);
   return Math.floor((wall - parisOffset(first)) / 1000);

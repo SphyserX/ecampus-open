@@ -94,3 +94,30 @@ test('déconnexion : « fait » et tests effacés', async () => {
   await req('POST', '/api/auth/logout');
   for (const t of ['done_marks', 'quizzes']) assert.equal((await rt.db.get(`SELECT COUNT(*) n FROM ${t}`)).n, 0, t);
 });
+
+test('tâches personnelles : rappels programmés pour le natif, refaits à chaque changement, effacés à la déconnexion', async () => {
+  await sync();
+  const plans = [];
+  rt.notify = { cancel: async () => {}, schedule: async (l) => plans.push(l), show: async () => {} };
+  const mine = () => plans.at(-1).filter((r) => r.persoId);
+  const { id } = await req('POST', '/api/tasks', { title: 'Acheter un câble', date: '2099-01-15', time: '12:00' });
+  const due = Date.parse('2099-01-15T12:00:00+01:00') / 1000;
+  assert.deepEqual(mine().map((r) => [r.persoId, r.due, r.at, r.title, r.route]), [
+    [id, due, due - 3 * D, 'À faire dans 3 jours : Acheter un câble', `#/p/${id}`], [id, due, due - D, 'À faire demain : Acheter un câble', `#/p/${id}`], [id, due, due - 10800, 'À faire dans 3 heures : Acheter un câble', `#/p/${id}`],
+  ]);
+  await req('PUT', `/api/tasks/${id}`, { title: 'Acheter un câble', date: '2099-01-16', time: '12:00' });
+  assert.deepEqual([...new Set(mine().map((r) => r.due))], [due + D]);
+  await req('PUT', `/api/done/perso/${id}`, { done: true });
+  assert.deepEqual(mine(), []);
+  await req('PUT', `/api/done/perso/${id}`, { done: false });
+  assert.equal(mine().length, 3);
+  const before = plans.length;
+  const file = await req('GET', '/api/notes/export');
+  await req('DELETE', `/api/tasks/${id}`);
+  assert.deepEqual(mine(), []);
+  await req('POST', '/api/notes/import', file);
+  assert.equal(plans.length, before + 2, 'un import reprogramme aussi les rappels');
+  assert.equal(mine().length, 3);
+  await req('POST', '/api/auth/logout');
+  for (const t of ['personal_tasks', 'done_marks']) assert.equal((await rt.db.get(`SELECT COUNT(*) n FROM ${t}`)).n, 0, t);
+});

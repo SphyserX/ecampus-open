@@ -20,7 +20,8 @@
   import { app, loadOverview, startSync, syncShown, ui } from './lib/store.svelte.js';
   import { initPush } from './lib/push.svelte.js';
   import { NAV as tabs, route, go, flags } from '../../ui/nav.svelte.js';
-  import { toDo, firstShown } from '../../ui/format.js';
+  import TaskSheet from '../../ui/TaskSheet.svelte';
+  import { toDo, workOf, firstShown } from '../../ui/format.js';
 
   checkAuth();
   // Les données ne se chargent qu'une fois connecté.
@@ -36,7 +37,7 @@
   const tabIndex = $derived(Math.max(0, tabs.findIndex((n) => n.key === view)));
   const routeId = $derived(Number(route.hash.match(/^#\/a\/(\d+)/)?.[1]) || null);
   const courseRoute = $derived(Number(route.hash.match(/^#\/courses\/(\d+)/)?.[1]) || null);
-  const late = $derived((app.data?.assignments ?? []).filter((a) => a.state === 'retard' && toDo(a)).length);
+  const late = $derived(workOf(app.data).filter((a) => a.state === 'retard' && toDo(a)).length);
   const detailId = $derived(routeId ?? (wide ? firstShown(app.data?.assignments ?? [], app.now) : null));
   const covered = $derived(!wide && (routeId !== null || (view === 'courses' && courseRoute !== null)));
 
@@ -95,6 +96,7 @@
 <RenewSheet />
 <SelfUpdateSheet />
 <WhatsNew />
+<TaskSheet />
 {:else if auth.phase !== 'loading'}
   <Login />
 {/if}

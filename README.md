@@ -52,7 +52,8 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 - **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
 - **Recherche** depuis « À rendre », sans tenir compte des accents ni des majuscules : devoirs, fichiers, liens et sections des cours, annonces.
 - **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs, des annonces et des changements d'emploi du temps.
-- **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir, que tu peux exporter dans un fichier.
+- **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir.
+- **Tâches perso** à côté des devoirs (« relire le chapitre 3 »), avec échéance et matière facultatives, rappels compris. Elles restent dans l'appli : rien n'est envoyé à eCampus. Notes et tâches perso s'exportent dans un fichier.
 - **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.
 - **Un seul utilisateur par installation** : chacun déploie la sienne (Cloudflare ou Docker), avec son propre token.
 
@@ -346,7 +347,7 @@ docker compose run --rm --no-deps -T ecampus sh -c "cat > /tmp/s.tgz && tar tzf 
 docker compose start
 ```
 
-L'archive contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant, sauf tes notes perso et les noms de matières que tu as changés. Pour les garder : Réglages, Compte, Notes perso, « Exporter » télécharge un fichier, « Importer » le reprend. Le même fichier sert entre la version web et l'appli Android.
+L'archive contient le token, les réglages, tes notes et tâches perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant, sauf tes notes et tâches perso et les noms de matières que tu as changés. Pour les garder : Réglages, Compte, Notes et tâches perso, « Exporter » télécharge un fichier, « Importer » le reprend. Le même fichier sert entre la version web et l'appli Android.
 
 **Désinstaller**
 - Cloudflare : `npx wrangler delete` dans le dossier (ou, dans le tableau de bord, « Workers & Pages », ton Worker, Settings, Delete). Cela supprime aussi sa base, donc ton token et tes réglages.
@@ -453,7 +454,7 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 | Identifiant et mot de passe de la connexion automatique | nulle part, sauf case « Renouveler mon token automatiquement » cochée | utilisés une fois, en mémoire |
 | Identifiants des notes et du renouvellement du token (facultatifs) | base de ton installation | mot de passe chiffré (AES-256-GCM), clé dérivée de `APP_PASSWORD` (PBKDF2) : prends un mot de passe d'appli long |
 | Lien iCal | base de ton installation | en clair, traité comme un secret léger |
-| Devoirs, cours, annonces, notes perso | base de ton installation | copie locale d'eCampus |
+| Devoirs, cours, annonces, notes et tâches perso | base de ton installation | copie locale d'eCampus |
 
 - Le lien iCal est contrôlé : adresses `https://` seulement, redirections vérifiées une à une, et noms ou adresses du réseau local refusés (sur Docker, aussi les noms qui se résolvent vers une adresse privée). Ce contrôle est un garde-fou, pas un pare-feu : un nom qui changerait de réponse au dernier moment pourrait lui échapper.
 - Les fichiers de cours passent par l'appli (le token reste côté serveur) ; les types actifs (HTML, SVG…) sont forcés en téléchargement.

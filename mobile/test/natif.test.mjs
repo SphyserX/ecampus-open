@@ -12,6 +12,7 @@ import { myAssignments } from '../../core/assignments.mjs';
 import { myQuizzes } from '../../core/quizzes.mjs';
 import { courseLabels } from '../../core/names.mjs';
 import { movedDeadlines, setPrefs } from '../../core/reminders.mjs';
+import { myPersonal } from '../../core/personal.mjs';
 import { planReminders, notifId } from '../local/reminders.mjs';
 
 const kt = readFileSync(new URL('../android/app/src/main/java/io/github/sphyserx/ecampus/Deadlines.kt', import.meta.url), 'utf8');
@@ -45,6 +46,13 @@ before(async () => {
   await db.exec("INSERT INTO done_marks(kind,ref,done_at) VALUES ('assign',8,1), ('quiz',72,1), ('quiz',9,1)");
   await db.exec('INSERT INTO pending_deposits(assign_id,created_at,updated_at) VALUES (4,1,1)');
   await db.exec(`INSERT INTO quizzes(cmid,course_id,name,closes,url,todo,synced_at) VALUES (71,1,'QCM',${now + 4 * D},NULL,1,0), (72,1,'Fait',${now + 4 * D},NULL,1,0), (73,1,'Terminé',${now + 4 * D},NULL,0,0), (74,NULL,'Sans cours',${now + 2 * D},NULL,1,0)`);
+  const task = (id, title, due, course) => db.run('INSERT INTO personal_tasks(id,uid,title,due,course_id,updated_at) VALUES(?,?,?,?,?,0)', id, `uid-${id}`, title, due, course);
+  await task(1, 'Relire le chapitre 3', now + 5 * D, 3);
+  await task(2, 'Acheter un câble', now + 2 * D + H, null);
+  await task(3, 'Déjà faite', now + 4 * D, 1);
+  await task(4, 'Passée', now - D, 1);
+  await task(5, 'Sans date', null, null);
+  await db.exec("INSERT INTO done_marks(kind,ref,done_at) VALUES ('perso',3,1)");
   await setPrefs({ assign: ['3d', '1d', '3h', '30m'] });
 });
 
@@ -76,13 +84,25 @@ test('natif : les requêtes des tests et le journal des échéances valent celle
   });
 });
 
-// Une ligne par devoir et par test (ce que lit le natif), par rappel et par alerte attendus.
+test('natif : la requête des tâches personnelles donne ce que donne le cœur', async () => {
+  const label = await courseLabels();
+  const native = (await rt.db.all(sqlOf('PERSO_SQL'))).map((r) => ({ id: r.id, name: r.title, due: r.due ?? 0, done: r.done === 1, course: r.alias ?? label(null, r.fullname) }));
+  const core = (await myPersonal(now)).map((p) => ({ id: p.id, name: p.title, due: p.due ?? 0, done: !!p.done_at, course: label(p.course_id, p.course_full) }));
+  assert.equal(native.length, 5);
+  assert.deepEqual(native, core);
+});
+
+// Une ligne par devoir, par test et par tâche personnelle (ce que lit le natif), par rappel et par alerte attendus.
 test('natif : rappels et alertes attendus, relus par ReminderPlanTest.kt', async () => {
   const label = await courseLabels();
   const lines = [['now', now], ['seuils', '3d,1d,3h,30m']];
   for (const a of await myAssignments(now)) lines.push(['devoir', a.id, a.name, label(a.course_id, a.course_full), a.duedate ?? 0, a.due_known ?? '', a.extension == null ? 0 : 1, a.gone_at ? 1 : 0, a.course_end ?? 0, a.status === 'submitted' ? 1 : 0, a.done_at ? 1 : 0, a.pending ? 1 : 0]);
   for (const q of (await myQuizzes(now)).filter((x) => x.state !== 'fait')) lines.push(['test', q.cmid, q.name, label(q.course_id, q.course_full), q.closes]);
-  for (const r of await planReminders(now)) lines.push(['rappel', r.id, r.at, r.title, r.body, r.route, r.assignId ? 'assignId' : 'quizId', r.assignId ?? r.quizId, r.due, r.pending ? 1 : 0]);
+  for (const p of await myPersonal(now)) lines.push(['perso', p.id, p.title, label(p.course_id, p.course_full), p.due ?? 0, p.done_at ? 1 : 0]);
+  for (const r of await planReminders(now)) {
+    const ref = ['assignId', 'quizId', 'persoId'].find((k) => r[k]);
+    lines.push(['rappel', r.id, r.at, r.title, r.body, r.route, ref, r[ref], r.due, r.pending ? 1 : 0]);
+  }
   for await (const n of movedDeadlines(now)) lines.push(['alerte', notifId(n.key), n.title, n.body, n.route]);
   const text = `${lines.map((l) => l.join('\t')).join('\n')}\n`;
   if (process.env.UPDATE_NATIF === '1') writeFileSync(FIXTURE, text);

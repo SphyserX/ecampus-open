@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Rappels locaux : la liste vient du JS (local/reminders.mjs), gardée ici pour être reprogrammée au redémarrage du
- * téléphone, et refaite appli fermée par la synchro en arrière-plan pour les devoirs et les tests (ReminderPlan).
+ * téléphone, et refaite appli fermée par la synchro en arrière-plan pour les devoirs, les tests et les tâches
+ * personnelles (ReminderPlan).
  * Chaque alarme revérifie dans la base, au moment de sonner, que l'élément est encore à faire et pour la même
  * échéance : un devoir rendu, fait, retiré ou déplacé ne sonne plus.
  */
@@ -25,6 +26,9 @@ object Reminders {
     const val CHANNEL = "rappels"
     private const val PREFS = "ecampus_rappels"
     private const val ROUTE = "route"
+
+    /** Ce que désignent les rappels que le natif sait refaire. */
+    private val REBUILT = listOf("assignId", "quizId", "persoId")
 
     /** Android limite le nombre d'alarmes d'une appli : les plus proches seulement (même plafond que le JS). */
     private const val MAX_SCHEDULED = 64
@@ -56,10 +60,10 @@ object Reminders {
         arm(c)
     }
 
-    /** Rappels des devoirs et des tests refaits appli fermée ; ceux des DS, que seul le JS connaît, sont gardés. */
+    /** Rappels des devoirs, tests et tâches refaits appli fermée ; ceux des DS, que seul le JS connaît, sont gardés. */
     fun replan(c: Context, items: List<JSONObject>, now: Long) {
         val exams = JSONArray(prefs(c).getString("items", "[]")).objects()
-            .filter { !it.has("assignId") && !it.has("quizId") && it.getLong("at") > now }
+            .filter { item -> REBUILT.none(item::has) && item.getLong("at") > now }
         replace(c, JSONArray((exams + items).sortedBy { it.getLong("at") }.take(MAX_SCHEDULED)))
     }
 

@@ -17,6 +17,8 @@ function dayDiff(ts, now) {
 // Encore à rendre ou à faire : ni rendu, ni marqué « fait », ni rangé dans « Anciens » (retard de plus de 30 jours). Sert aux compteurs,
 // à la carte du haut et à la pastille de l'icône.
 export const toDo = (a) => a.state !== 'rendu' && a.state !== 'fait' && !a.old;
+// Ce qu'il y a à faire, d'après /api/overview : devoirs, tests et tâches personnelles. Une seule liste pour l'écran et les compteurs.
+export const workOf = (data) => [...(data?.assignments ?? []), ...(data?.quizzes ?? []), ...(data?.personal ?? [])];
 // Ce qui compte maintenant : la prochaine échéance à venir ; s'il n'y en a pas, le retard le plus récent.
 export function nextDue(list, now) {
   const dated = list.filter((a) => toDo(a) && a.duedate).sort((a, b) => a.duedate - b.duedate);
@@ -107,8 +109,8 @@ export function syncAgo(sync, now) {
   return `Synchronisé ${dayLabel(sync.finished, now).toLowerCase()} à ${time(sync.finished)} (${ago})`;
 }
 
-// Compte rendu d'un import de notes ({ added, replaced, kept, aliases }).
+// Compte rendu d'un import de notes ({ added, replaced, kept, aliases, tasks }).
 export function importSummary(r) {
   const s = (n) => (n > 1 ? 's' : '');
-  return `Import : ${r.added} ajoutée${s(r.added)}, ${r.replaced} remplacée${s(r.replaced)}, ${r.kept} gardée${s(r.kept)} (plus récente${s(r.kept)} ici)${r.aliases ? ` · ${r.aliases} matière${s(r.aliases)} renommée${s(r.aliases)}` : ''}.`;
+  return `Import : ${r.added} ajoutée${s(r.added)}, ${r.replaced} remplacée${s(r.replaced)}, ${r.kept} gardée${s(r.kept)} (plus récente${s(r.kept)} ici)${r.aliases ? ` · ${r.aliases} matière${s(r.aliases)} renommée${s(r.aliases)}` : ''}${r.tasks ? ` · ${r.tasks} tâche${s(r.tasks)} reprise${s(r.tasks)}` : ''}.`;
 }
