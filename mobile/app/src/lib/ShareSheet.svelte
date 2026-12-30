@@ -43,8 +43,11 @@
 
   onMount(() => {
     check();
+    // Appli quittée pendant la copie : Android ne laisse pas l'activité de partage la rouvrir, la feuille s'ouvre au retour.
+    const back = () => document.visibilityState === 'visible' && check();
     window.addEventListener('ecampus-share', check);
-    return () => window.removeEventListener('ecampus-share', check);
+    document.addEventListener('visibilitychange', back);
+    return () => { window.removeEventListener('ecampus-share', check); document.removeEventListener('visibilitychange', back); };
   });
 
   function close() {
@@ -80,7 +83,7 @@
   const when = (d) => (!d ? 'Sans date' : `${d < app.now ? 'En retard · ' : ''}${dayLabel(d, app.now)}, ${time(d)}`);
 </script>
 
-<Sheet {open} title="Déposer sur eCampus" onclose={close}>
+<Sheet {open} title="Ajouter à un devoir" onclose={close}>
   {#if share}
     <div class="share">
       {#if share.problem}

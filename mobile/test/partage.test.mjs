@@ -44,5 +44,5 @@ test('devoirs proposés : fichiers acceptés et pas fermés, la prochaine éché
 
 test('lien du widget vers un jour de l’agenda ; le reste est une route ordinaire', () => {
   assert.equal(calendarDay('#/calendar/20270104'), '2027-01-04');
-  for (const hash of ['#/', '#/a/12', '#/p/12', '#/calendar', '#/calendar/2027']) assert.equal(calendarDay(hash), null, hash);
+  for (const hash of ['#/', '#/a/12', '#/p/12', '#/calendar', '#/calendar/2027', '#/calendar/99999999', '#/calendar/20270230']) assert.equal(calendarDay(hash), null, hash);
 });

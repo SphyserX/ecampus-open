@@ -265,19 +265,21 @@ final class Scodoc {
 
     /**
      * Publication des absences par l'IUT : réglage de la passerelle, demandé une fois par jour au plus. Illisible ou
-     * refusé : pas d'absences jusqu'au lendemain ; une panne de réseau, elle, est retentée à la lecture suivante.
+     * refusé par le site : pas d'absences jusqu'au lendemain ; une panne garde le dernier réglage connu et est
+     * retentée à la lecture suivante.
      */
     private static JSONObject absenceSetting(Context c, Credentials.Creds creds) throws Exception {
         SharedPreferences prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         String kept = prefs.getString("setting", "");
-        if (now - prefs.getLong("at", 0) < DAY_MS) return kept.isEmpty() ? null : new JSONObject(kept);
+        JSONObject known = kept.isEmpty() ? null : new JSONObject(kept);
+        if (now - prefs.getLong("at", 0) < DAY_MS) return known;
         JSONObject setting = null;
         try {
             setting = AbsencePublication.setting(query(c, creds, "donnéesAuthentification", null, null));
         } catch (Failure f) {
-            if ("network".equals(f.code) || "timeout".equals(f.code)) return null;
-            if (!"scodoc".equals(f.code) && !"format".equals(f.code)) throw f;
+            if ("refused".equals(f.code) || "host".equals(f.code)) throw f;
+            if (!"scodoc".equals(f.code)) return known;
         }
         prefs.edit().putLong("at", now).putString("setting", setting == null ? "" : setting.toString()).apply();
         return setting;

@@ -196,7 +196,7 @@ button.card:active { transform: scale(.985); }
 /* Ligne d'un test : le lien vers eCampus et, à part, le bouton « Fait ». */
 .qrow { position: relative; display: flex; align-items: center; }
 .qrow .item { flex: 1; min-width: 0; padding-right: 6px; }
-.qrow .tbtn { margin-right: 8px; padding: 0 8px; font-size: 15px; }
+.qrow .tbtn { min-width: 44px; justify-content: center; margin-right: 8px; padding: 0 8px; font-size: 15px; }
 .item + .qrow::before, .qrow + .item::before, .qrow + .qrow::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--line); z-index: 1; }
 .content { display: contents; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -563,6 +563,13 @@ details.mod + .file, details.mod + details.mod, .file + details.mod { margin-top
 .chipx.sm svg { width: 13px; height: 13px; stroke-width: 2.4; }
 .evrow .grow { flex: 1; min-width: 0; }
 .evrow .chipx.sm { align-self: center; }
+/* Écran étroit : l'état passe sous le titre d'une ligne qui a déjà son heure à gauche. */
+@media (max-width: 359px) {
+  .evrow:has(> .slot) { flex-wrap: wrap; row-gap: 6px; }
+  .evrow > .slot + .grow { flex-basis: 70%; }
+  .evrow > .slot ~ .chipx.sm { margin-left: 62px; }
+  .card .count.time { font-size: 21px; } .card b { font-size: 17px; }
+}
 
 .field { width: 100%; min-height: 52px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--raise); font-size: 16px; outline: none; margin-bottom: 14px; box-shadow: inset 0 0 0 1px var(--line); }
 .field:focus { box-shadow: inset 0 0 0 1.5px var(--ac); }

@@ -8,9 +8,15 @@ import androidx.core.text.HtmlCompat
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Le retour gardé porte une note (« null » : lu, sans retour). */
-private fun hasGrade(feedback: String?): Boolean =
-    feedback != null && feedback != "null" && !JSONObject(feedback).isNull("grade")
+/**
+ * Noté sans dépôt : le retour gardé porte une note (« null » : lu, sans retour), et aucune tentative plus récente
+ * n'est ouverte (gradedOnly, core/assignments.mjs).
+ */
+private fun gradedWithout(status: String?, feedback: String?): Boolean {
+    if (status == "submitted" || status == "reopened" || feedback == null || feedback == "null") return false
+    val f = JSONObject(feedback)
+    return !f.isNull("grade") && !f.optBoolean("retry")
+}
 
 /**
  * Devoirs, tests et tâches personnelles tels que la base les connaît, lus et écrits appli fermée avec les règles
@@ -28,7 +34,7 @@ object Deadlines {
     private const val TASKS_SQL = """
         SELECT a.id, a.name, CASE WHEN a.extension > a.duedate THEN a.extension ELSE a.duedate END AS due,
             a.extension IS NOT NULL AS was_read, a.due_known, a.gone_at IS NOT NULL AS gone, c.enddate, c.fullname,
-            al.alias, s.status = 'submitted' AS submitted, m.done_at IS NOT NULL AS done,
+            al.alias, s.status, m.done_at IS NOT NULL AS done,
             p.assign_id IS NOT NULL AS pending, s.feedback_json
         FROM assignments a LEFT JOIN courses c ON c.id = a.course_id
             LEFT JOIN course_alias al ON al.course_id = a.course_id LEFT JOIN submissions s ON s.assign_id = a.id
@@ -63,13 +69,13 @@ object Deadlines {
     fun tasks(db: SQLiteDatabase): List<Task> = db.rows(TASKS_SQL) { c ->
         fun flag(name: String) = c.getInt(c.getColumnIndexOrThrow(name)) == 1
         fun long(name: String) = c.getColumnIndexOrThrow(name).let { if (c.isNull(it)) null else c.getLong(it) }
-        val submitted = flag("submitted")
+        val status = c.getString(c.getColumnIndexOrThrow("status"))
         val feedback = c.getString(c.getColumnIndexOrThrow("feedback_json"))
         Task(
             id = c.getLong(0), name = c.getString(1), course = course(c), due = long("due") ?: 0,
             known = long("due_known"), read = flag("was_read"), gone = flag("gone"), courseEnd = long("enddate") ?: 0,
-            submitted = submitted, done = flag("done"), pending = flag("pending"),
-            gradedOnly = !submitted && hasGrade(feedback),
+            submitted = status == "submitted", done = flag("done"), pending = flag("pending"),
+            gradedOnly = gradedWithout(status, feedback),
         )
     }
 

@@ -14,7 +14,7 @@
     <string name="preview_title_2">QCM réseaux</string>
     <string name="preview_sub_2">R1.01 · lun. 4 janv., 18h00</string>
     <string name="preview_count_2">5 j</string>
-    <string name="share_label">Déposer sur eCampus</string>
+    <string name="share_label">Ajouter à un devoir</string>
     <string name="share_copying">Copie en cours…</string>
     <string name="share_cancel">Annuler</string>
 </resources>

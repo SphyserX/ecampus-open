@@ -343,7 +343,7 @@ Deux cartes blanches de même gabarit (22px de rayon, 16px de marge intérieure,
 Au toucher, « Ajouter des fichiers » est un bouton principal pleine largeur. À la souris, c'est une zone de glisser-déposer : fond carte, pointillés de 1,5px, teinte d'action au survol et quand un fichier la survole. La barre d'action (verre dépoli) apparaît dès qu'un dépôt est prêt.
 
 ### Partage reçu (Android)
-Une feuille « Déposer sur eCampus » : les fichiers reçus (lignes de fichier, fond relevé), puis « Pour quel devoir ? », une ligne par devoir qui accepte un fichier, la prochaine échéance d'abord. Toucher une ligne ajoute au dépôt préparé et ouvre la fiche ; « Annuler » efface les copies. La feuille ne contient jamais de bouton d'envoi.
+Une feuille « Ajouter à un devoir » : les fichiers reçus (lignes de fichier, fond relevé), puis « Pour quel devoir ? », une ligne par devoir qui accepte un fichier, la prochaine échéance d'abord. Toucher une ligne ajoute au dépôt préparé et ouvre la fiche ; « Fermer » efface les copies. La feuille ne contient jamais de bouton d'envoi.
 
 ### Widget Android
 Police du système (un widget ne charge pas Figtree), couleurs du thème et du mode choisis, reprises de `ui/style.css` (test `mobile/test/widget.test.mjs`). Fond carte, liseré 1dp, rayon 22dp. En-tête « À rendre » en couleur d'action, heure de la dernière synchro à droite. Petit (2 × 2) : une échéance, délai à 40sp. Large (4 × 2) : deux lignes. Grand (4 × 3) : trois lignes et le prochain cours. Délai en heures sous 24 h, puis en jours de calendrier (« demain » vaut « 1 j ») ; orange sous 48 h, rouge en retard. Chaque ligne se lit en une phrase.

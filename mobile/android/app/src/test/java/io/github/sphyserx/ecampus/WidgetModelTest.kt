@@ -103,6 +103,9 @@ class WidgetModelTest {
         assertEquals(midnight, WidgetModel.nextRefresh(emptyList(), emptyList(), now))
         // Une échéance qui passe avant.
         assertEquals(now + 600, WidgetModel.nextRefresh(listOf(now + 600), emptyList(), now).coerceAtLeast(now + 600))
+        // À l'heure pile, l'échéance n'est pas encore en retard : une seconde plus tard, elle l'est.
+        assertEquals(now + 121, WidgetModel.nextRefresh(listOf(now + 120), emptyList(), now))
+        assertEquals(now + 1, WidgetModel.nextRefresh(listOf(now), emptyList(), now))
         // La fin du cours affiché.
         assertEquals(now + 900, WidgetModel.nextRefresh(emptyList(), listOf(now + 900), now))
         // Un délai en heures change : « 5 h » devient « 4 h » à 4 h 30 de l'échéance.

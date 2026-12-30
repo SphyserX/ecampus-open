@@ -57,6 +57,9 @@ object Widgets {
     private const val DEFAULT_HEIGHT = 120
     private const val RETRY_S = 300L
 
+    /** Tailles différentes qu'un RemoteViews accepte. */
+    private const val MAX_SIZES = 16
+
     /** Marge laissée à Android sans alarme exacte : sa fenêtre la plus courte. */
     private const val WINDOW_MS = 600_000L
 
@@ -83,7 +86,7 @@ object Widgets {
             @Suppress("DEPRECATION")
             val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
             if (!sizes.isNullOrEmpty()) {
-                return RemoteViews(sizes.associateWith { views.at(it.width.roundToInt(), it.height.roundToInt()) })
+                return RemoteViews(sizes.distinct().take(MAX_SIZES).associateWith { views.at(it.width.roundToInt(), it.height.roundToInt()) })
             }
         }
         val minWidth = dp(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, DEFAULT_WIDTH)

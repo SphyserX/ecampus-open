@@ -373,6 +373,9 @@ export function runSync(reason) {
 export const submissionOf = (st) => st.lastattempt?.teamsubmission ?? st.lastattempt?.submission;
 export const pluginOf = (sub, type) => sub?.plugins?.find((p) => p.type === type);
 
+// Android ne relit pas une ligne de plus de 2 Mo (image collée dans le commentaire).
+const MAX_COMMENT = 200000;
+
 // Retour du professeur (bloc « feedback ») : note telle qu'eCampus l'affiche, date, commentaire (HTML brut) et fichiers
 // rendus annotés. null quand il n'y a rien à montrer. SyncWorker.kt écrit la même forme.
 export function feedbackOf(st) {
@@ -388,7 +391,10 @@ export function feedbackOf(st) {
     .flatMap(([t, area]) => plug(t)?.fileareas?.find((a) => a.area === area)?.files ?? [])
     .map((x) => ({ name: x.filename, size: x.filesize, url: x.fileurl, time: x.timemodified }));
   if (!grade && !comment && !files.length) return null;
-  return { grade, date: f.gradeddate || f.grade?.timemodified || null, attempt: f.grade?.attemptnumber ?? 0, comment, files };
+  const attempt = f.grade?.attemptnumber ?? 0;
+  // retry : une tentative plus récente que celle qui est notée est ouverte, il reste quelque chose à rendre.
+  const retry = (submissionOf(st)?.attemptnumber ?? 0) > attempt;
+  return { grade, date: f.gradeddate || f.grade?.timemodified || null, attempt, ...(retry ? { retry } : {}), comment: comment && comment.slice(0, MAX_COMMENT), files };
 }
 
 // Relit un seul devoir (utilisé aussi avant et après un dépôt).

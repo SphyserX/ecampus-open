@@ -80,7 +80,7 @@ object WidgetModel {
             s < 0 -> Countdown("En retard", "")
             s < HOUR -> Countdown("${max(1, rounded(s, MINUTE))}", "min")
             s < DAY_S -> Countdown("${rounded(s, HOUR)}", "h")
-            else -> Countdown("${WidgetText.days(due, now)}", "j")
+            else -> Countdown("${max(1, WidgetText.days(due, now))}", "j")
         }
     }
 
@@ -88,11 +88,11 @@ object WidgetModel {
 
     /**
      * Prochain instant où l'affichage change : minuit (les « demain » deviennent « aujourd'hui »),
-     * une échéance affichée qui passe, son délai qui change, le début ou la fin du cours affiché.
+     * une échéance affichée qui passe (une seconde après : elle est alors en retard), son délai qui change, le début ou la fin du cours affiché.
      */
     fun nextRefresh(dues: List<Long>, lessonTimes: List<Long>, now: Long): Long {
         val midnight = WidgetText.nextMidnight(now)
-        val steps = dues.filter { it > now }.map { max(nextStep(it, now), now + MIN_STEP).coerceAtMost(it) }
+        val steps = dues.filter { it >= now }.map { max(nextStep(it, now), now + MIN_STEP).coerceAtMost(it + 1) }
         return (steps + lessonTimes.filter { it > now } + midnight).min()
     }
 

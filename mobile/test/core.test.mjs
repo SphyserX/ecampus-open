@@ -242,9 +242,14 @@ test('notes perso : enregistrées tout de suite en local', async () => {
   assert.equal((await get(`/api/assignments/${id}`)).note, 'à relire');
 });
 
-test('déconnexion : jeton et données effacés', async () => {
+test('déconnexion : jeton, données et rappels programmés effacés', async () => {
   await connect(); await runSync('test');
+  const old = rt.notify;
+  let planned = null;
+  rt.notify = { schedule: async (items) => { planned = items; } };
   await api.fetch(new Request('http://app/api/auth/logout', { method: 'POST' }));
+  rt.notify = old;
+  assert.deepEqual(planned, []);
   assert.equal(await rt.net.hasToken(), false);
   const o = await get('/api/overview');
   assert.equal(o.assignments.length, 0);

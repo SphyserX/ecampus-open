@@ -8,8 +8,9 @@ export const dueSql = (a) => `CASE WHEN ${a}.extension > ${a}.duedate THEN ${a}.
 
 // Note du prof, d'après le retour gardé par la synchro (submissions.feedback_json) ; null tant qu'il n'y en a pas.
 export const gradeOf = (a) => JSON.parse(a.feedback_json || 'null')?.grade ?? null;
-// Noté sans dépôt (oral, papier) : plus rien à rendre. Un commentaire seul ne suffit pas.
-export const gradedOnly = (a) => a.status !== 'submitted' && gradeOf(a) != null;
+// Noté sans dépôt (oral, papier) : plus rien à rendre. Un commentaire seul ne suffit pas, ni la note d'une tentative précédente
+// quand le professeur en a ouvert une autre.
+export const gradedOnly = (a) => a.status !== 'submitted' && a.status !== 'reopened' && gradeOf(a) != null && !JSON.parse(a.feedback_json).retry;
 
 // État affiché. « rendu » vient d'eCampus (dépôt, ou note sans dépôt) et passe avant « fait », que l'utilisateur a marqué lui-même.
 export function stateOf(a, now) {

@@ -125,11 +125,11 @@ async function timetableNotices(now, enabled, label) {
 // première date notée l'est sans alerte. Un devoir masqué garde sa date connue ; un devoir rendu, fait ou qui n'est plus à montrer change sans bruit.
 const CHANGE = (old, due) => (!due ? ['Échéance retirée', `plus d'échéance, au lieu du ${fmtWhen(old)}`] : !old ? ['Échéance fixée', fmtWhen(due)]
   : [due > old ? 'Échéance repoussée' : 'Échéance avancée', `${fmtWhen(due)} au lieu de ${fmtWhen(old)}`]);
-export async function* movedDeadlines(now = nowSec(), { quiet = false } = {}) {
+export async function* movedDeadlines(now = nowSec(), { quiet = false, room = () => true } = {}) {
   const label = await courseLabels();
   for (const a of await myAssignments(now)) {
     const due = a.duedate ?? 0, old = a.due_known;
-    if (a.extension == null || a.gone_at || due === old) continue;
+    if (a.extension == null || a.gone_at || due === old || !room()) continue;
     if (!(await rt.db.run('UPDATE assignments SET due_known = ? WHERE id = ? AND due_known IS ?', due, a.id, old)).changes) continue;
     if (quiet || old == null || !a.listed || !isOpen(a.state) || (due && old && fmtWhen(due) === fmtWhen(old))) continue;
     const [title, what] = CHANGE(old, due);
@@ -140,13 +140,14 @@ export async function* movedDeadlines(now = nowSec(), { quiet = false } = {}) {
 // Tout ce qui est nouveau depuis la dernière fois : changements d'emploi du temps, échéances déplacées, devoirs, annonces, notes et
 // absences, sous la forme { key, title, body, route }. Chacun est réservé en base (retiré de la file, due_known ou notif_log) juste avant
 // d'être rendu, donc jamais signalé deux fois, même si une autre synchro (Android, appli fermée) tourne en même temps. La première
-// fois, tout ce qui existe déjà est noté comme connu, sans alerte.
-export async function* freshNotices(now = nowSec()) {
+// fois, tout ce qui existe déjà est noté comme connu, sans alerte. `room` rend faux quand l'appelant ne peut plus rien envoyer : le
+// reste, pas encore réservé, sortira au passage suivant.
+export async function* freshNotices(now = nowSec(), { room = () => true } = {}) {
   const prefs = await getPrefs();
   const label = await courseLabels();
   yield* await timetableNotices(now, prefs.edt, label);
   const known = new Set((await rt.db.all('SELECT key FROM notif_log')).map((r) => r.key));
-  const claim = async (key) => !known.has(key) && (await rt.db.run(CLAIM, key, now)).changes > 0;
+  const claim = async (key) => room() && !known.has(key) && (await rt.db.run(CLAIM, key, now)).changes > 0;
   const baseline = await getMeta('notif_baseline');
   const baselineAnn = (await getMeta('notif_baseline_ann')) ?? (rt.options.oneBaseline ? baseline : null);
 
@@ -154,7 +155,7 @@ export async function* freshNotices(now = nowSec()) {
     if (await claim(`new:${a.id}`) && baseline && prefs.news) yield { key: `new:${a.id}`, title: 'Nouveau devoir', body: `${a.name} · ${label(a.course_id, a.fullname)}`, route: `#/a/${a.id}` };
   }
   if (!baseline) await setMeta('notif_baseline', now);
-  yield* movedDeadlines(now, { quiet: !prefs.news });
+  yield* movedDeadlines(now, { quiet: !prefs.news, room });
   const groups = await myGroups(rt.db);
   for (const a of (await rt.db.all('SELECT a.id, a.subject, a.course_id, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id')).filter((x) => isMine(x.subject, groups))) {
     if (await claim(`ann:${a.id}`) && baselineAnn && prefs.ann) yield { key: `ann:${a.id}`, title: `Annonce : ${a.subject}`, body: label(a.course_id, a.fullname), route: '#/news' };

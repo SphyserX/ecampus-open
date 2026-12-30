@@ -32,6 +32,9 @@ data class Task(
 ) {
     val open get() = !submitted && !gradedOnly && !done
 
+    /** Marqué « fait » ; « rendu » passe avant (stateOf, core/assignments.mjs). */
+    val markedDone get() = done && !submitted
+
     /** À montrer dans « À rendre » : même règle que isListed (core/assignments.mjs). */
     fun listed(now: Long): Boolean {
         val over = courseEnd in 1..now && due in 1 until now && open
@@ -106,7 +109,7 @@ object ReminderPlan {
     ): List<Alarm> {
         val chosen = thresholds(reminders)
         val out = mutableListOf<Alarm>()
-        for (t in tasks.filter { it.due > now && !it.done }) {
+        for (t in tasks.filter { it.due > now && !it.markedDone }) {
             fun alarm(key: String, at: Long, title: String, body: String, pending: Boolean) =
                 Alarm(key, at, "$title : ${t.name}", body, "#/a/${t.id}", "assignId", t.id, t.due, pending)
             if (t.open && t.listed(now)) {
@@ -180,7 +183,7 @@ object ReminderPlan {
      * fait, déplacé, rendu ou plus à montrer ; pour un dépôt préparé (`pending`), dépôt envoyé ou abandonné.
      */
     fun isStale(task: Task?, due: Long, pending: Boolean, now: Long): Boolean = when {
-        task == null || task.done || task.gradedOnly -> true
+        task == null || task.markedDone || task.gradedOnly -> true
         due > 0 && task.due != due -> true
         pending -> !task.pending
         else -> task.submitted || !task.listed(now)

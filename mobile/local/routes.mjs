@@ -65,6 +65,7 @@ export function createApi() {
         'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc', 'quizzes', 'done_marks', 'personal_tasks']) yield t.exec(`DELETE FROM ${table}`);
       yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family', 'update_channel', 'theme_mode', 'theme_palette') AND key NOT LIKE 'broadcast_%'");
     });
+    await rt.notify?.schedule([]).catch(() => {}); // rappels de DS compris : leurs titres ne restent pas non plus
     return c.json({ ok: true });
   });
 

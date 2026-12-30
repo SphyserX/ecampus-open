@@ -33,7 +33,7 @@ async function readBulletin(now) {
       String(s.id), JSON.stringify({ semestre: s.semestre ?? {}, releve: s.releve ?? null, absences: s.absences ?? null }), now);
     }
     // Première lecture des absences publiées : celles déjà là sont notées comme connues, sans alerte.
-    if (list.some((s) => s.absences) && !(yield t.get("SELECT value FROM meta WHERE key = 'absences_read'"))) {
+    if (list.some((s) => s.absences) && !(yield t.get("SELECT value FROM meta WHERE key = 'absences_read'"))?.value) {
       for (const a of list.flatMap((s) => s.absences?.list ?? [])) yield t.run(CLAIM, absenceKey(a), now);
       yield t.run(SET_META, 'absences_read', '1');
     }

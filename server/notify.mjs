@@ -1,6 +1,6 @@
 import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
-import { getPrefs, upcoming, freshNotices, movedDeadlines } from '../core/reminders.mjs';
+import { getPrefs, upcoming, freshNotices } from '../core/reminders.mjs';
 import { internalHostError } from './net.mjs';
 import { encryptSecret, decryptSecret } from './secret.mjs';
 import { generateVapid, sendPush } from './webpush.mjs';
@@ -102,21 +102,25 @@ export function pickReminder(at, now, isSent, list) {
 
 const TAG = { assign: 'due', quiz: 'quiz', perso: 'perso', exam: 'exam' }; // une notification remplace la précédente du même devoir, test, tâche ou épreuve
 const KEY = { assign: 'remind', quiz: 'quiz', perso: 'perso', exam: 'exam' };
+// Envois au plus par passage : un Worker n'a droit qu'à 50 requêtes, synchro comprise. Le reste n'est pas encore réservé et part au
+// passage suivant (5 minutes).
+const MAX_SENDS = 20;
 export async function runNotifications(now = Math.floor(Date.now() / 1000)) {
   if (!subscriptionCount()) {
-    // Personne à prévenir : les dates sont quand même notées, pour qu'un vieux changement ne ressorte pas au premier abonnement.
-    for await (const _ of movedDeadlines(now, { quiet: true }));
+    // Personne à prévenir : tout est quand même noté comme connu, pour que rien d'ancien ne ressorte au premier abonnement.
+    for await (const _ of freshNotices(now));
     return { sent: 0, reason: 'aucun abonné' };
   }
   if (!getMeta('push_seal')) await pruneSubscriptions();
-  let sent = 0;
-  for await (const n of freshNotices(now)) sent += await pushAll({ title: n.title, body: n.body, url: `/${n.route}`, tag: n.key.replace(':', '-') });
+  let sent = 0, left = Math.max(1, Math.floor(MAX_SENDS / subscriptionCount()));
+  for await (const n of freshNotices(now, { room: () => left > 0 })) { left--; sent += await pushAll({ title: n.title, body: n.body, url: `/${n.route}`, tag: n.key.replace(':', '-') }); }
   for (const u of await upcoming(now)) {
     const base = `${KEY[u.kind]}:${u.id}:${u.at}`;
     const r = pickReminder(u.at, now, (tag) => seen(`${base}:${tag}`), u.thresholds);
-    if (!r) continue;
+    if (!r || r.already) continue;
+    if (left <= 0) break;
     for (const t of r.skip) claim(`${base}:${t.tag}`);
-    if (claim(`${base}:${r.latest.tag}`)) sent += await pushAll({ title: u.title(r.latest, now), body: u.body, url: `/${u.route}`, tag: `${TAG[u.kind]}-${u.id}` });
+    if (claim(`${base}:${r.latest.tag}`)) left--, sent += await pushAll({ title: u.title(r.latest, now), body: u.body, url: `/${u.route}`, tag: `${TAG[u.kind]}-${u.id}` });
   }
   return { sent };
 }

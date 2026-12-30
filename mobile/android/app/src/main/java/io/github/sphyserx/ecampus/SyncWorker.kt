@@ -95,22 +95,26 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val ids = courses.mapIndexed { k, co -> "courseids[$k]" to co.id.toString() }.toMap()
         val res = ws.call("mod_assign_get_assignments", ids)
         val (toStatus, fresh) = SyncStore.saveAssignments(c, res, courses, now)
-        // État de mes dépôts à venir : un devoir rendu (sur le site par exemple) ne sonnera plus.
-        val graded = toStatus.take(MAX_STATUSES).mapNotNull { id ->
-            unlessRefused("dépôt") {
+        // Une alerte réservée dans le journal est montrée aussitôt : une coupure de réseau plus loin ne la perd pas.
+        notifyNew(c, fresh)
+        try {
+            // État de mes dépôts à venir : un devoir rendu (sur le site par exemple) ne sonnera plus.
+            for (id in toStatus.take(MAX_STATUSES)) unlessRefused("dépôt") {
                 val status = ws.call("mod_assign_get_submission_status", mapOf("assignid" to id.toString()))
-                SyncStore.saveSubmission(c, id, status, now)
+                SyncStore.saveSubmission(c, id, status, now)?.let { show(c, it) }
             }
+            unlessRefused("tests") { readQuizzes(c, ws, now) }
+        } finally {
+            for (n in SyncStore.finish(c, courses, now)) show(c, n)
         }
-        unlessRefused("tests") { readQuizzes(c, ws, now) }
         Db.use(c) { db ->
             Db.setMeta(db, "bg_sync_finished", now.toString())
             if (Db.meta(db, "sync_error") == "invalidtoken") Db.setMeta(db, "sync_error", "")
             Db.setMeta(db, "token_alert", "0")
         }
-        notifyNew(c, fresh)
-        for (n in graded + SyncStore.finish(c, courses, now)) Reminders.show(c, n.id, n.title, n.body, n.route)
     }
+
+    private fun show(c: Context, n: Notice) = Reminders.show(c, n.id, n.title, n.body, n.route)
 
     /** Une lecture refusée par eCampus n'arrête pas le reste : ce qui est connu est gardé, relu au prochain passage. */
     private fun <T> unlessRefused(what: String, read: () -> T): T? = try {
@@ -216,6 +220,7 @@ private data class NewAssignment(val id: Long, val name: String, val due: Long)
 
 /** Retour du professeur d'un devoir, sous la forme qu'écrit le JS (feedbackOf, core/sync.mjs). */
 private object Feedback {
+    private const val MAX_COMMENT = 200_000
     private val SHOWN_FILES = listOf("file" to "feedback_files", "editpdf" to "download")
 
     private fun text(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
@@ -235,11 +240,16 @@ private object Feedback {
         val files = files(f)
         val empty = grade == null && comment == null && files.length() == 0
         val graded = f.optJSONObject("grade")
+        val attempt = graded?.optInt("attemptnumber") ?: 0
+        val last = status.optJSONObject("lastattempt")
+        val open = last?.optJSONObject("teamsubmission") ?: last?.optJSONObject("submission")
+        val retry = (open?.optInt("attemptnumber") ?: 0) > attempt
         val date = f.optLong("gradeddate").takeIf { it > 0 } ?: graded?.optLong("timemodified")?.takeIf { it > 0 }
         return JSONObject()
             .put("grade", grade ?: JSONObject.NULL)
             .put("date", date ?: JSONObject.NULL)
-            .put("attempt", graded?.optInt("attemptnumber") ?: 0)
+            .put("attempt", attempt)
+            .apply { if (retry) put("retry", true) }
             .put("comment", comment ?: JSONObject.NULL)
             .put("files", files)
             .takeUnless { empty }
@@ -247,7 +257,7 @@ private object Feedback {
 
     private fun comment(f: JSONObject): String? {
         val raw = f.find("plugins", "type", "comments")?.find("editorfields", "name", "comments")?.optString("text")
-        return raw?.takeIf { text(it).isNotEmpty() || it.contains("<img", ignoreCase = true) }
+        return raw?.takeIf { text(it).isNotEmpty() || it.contains("<img", ignoreCase = true) }?.take(MAX_COMMENT)
     }
 
     private fun files(f: JSONObject): JSONArray {
@@ -374,10 +384,10 @@ private object SyncStore {
         return (toStatus ?: emptyList()) to fresh
     }
 
-    /** Devoirs dont l'état est à relire : les échéances à venir d'abord, les plus proches en tête, puis les retards. */
+    /** Devoirs dont l'état est à relire : échéances à venir, les plus proches en tête, puis sans date, puis retards. */
     private fun toRead(db: SQLiteDatabase, seen: Set<Long>, now: Long): List<Long> =
         Deadlines.tasks(db).filter { it.id in seen && it.toRead(now) }
-            .sortedWith(compareBy({ it.due in 1 until now }, { it.due })).map { it.id }
+            .sortedWith(compareBy({ if (it.due >= now) 0 else if (it.due == 0L) 1 else 2 }, { it.due })).map { it.id }
 
     /** Réglage « Nouveaux devoirs et dates changées ». */
     private fun newsWanted(db: SQLiteDatabase) = Db.wanted(db, "news")

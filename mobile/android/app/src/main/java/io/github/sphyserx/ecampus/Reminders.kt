@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -131,8 +132,17 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    /** Plus rien à rappeler (Deadlines.isStale). Base pas encore migrée : l'envoi seul compte. */
-    private fun isStale(context: Context, item: JSONObject): Boolean {
+    /**
+     * Plus rien à rappeler (Deadlines.isStale). Base pas encore migrée : l'envoi seul compte. Base illisible à cet
+     * instant (occupée) : le rappel est montré, un rappel de trop vaut mieux qu'un rappel perdu.
+     */
+    private fun isStale(context: Context, item: JSONObject): Boolean = try {
+        checkStale(context, item)
+    } catch (expected: SQLiteException) {
+        false
+    }
+
+    private fun checkStale(context: Context, item: JSONObject): Boolean {
         val now = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
         val stale = Db.use(context) { db -> if (Deadlines.ready(db)) Deadlines.isStale(db, item, now) else null }
         val assign = item.optLong("assignId")

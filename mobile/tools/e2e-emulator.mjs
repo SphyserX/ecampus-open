@@ -259,7 +259,7 @@ async function openSettings(p) {
 const startActivity = (name, ...extras) => adb('shell', 'am', 'start', '-n', `${PKG}/io.github.sphyserx.ecampus.${name}`, ...extras);
 // Copies d'un partage gardées sur le téléphone (vide : aucune).
 const sharedCopies = () => tryAdb('shell', `run-as ${PKG} ls files/partage`).split(/\s+/).filter((x) => /^[0-9a-f-]{36}$/.test(x));
-const shareSheet = 'document.querySelector("dialog[aria-label=\\"Déposer sur eCampus\\"][open]")';
+const shareSheet = 'document.querySelector("dialog[aria-label=\\"Ajouter à un devoir\\"][open]")';
 const sheetText = (p) => p.js(`${shareSheet}?.innerText ?? ""`);
 // « Partager » depuis une autre appli : fichiers choisis dans le sélecteur d'Android, envoyés à ShareActivity.
 async function shareFiles(names) {
@@ -527,7 +527,8 @@ const CASES = {
     check('partage d\'un fichier, appli fermée : la feuille demande le devoir', !err && await p.until(`${shareSheet}?.querySelector(".targets button")`, 30000), err ?? await sheetText(p));
     check('un seul fichier copié, listé sur la feuille', sharedCopies().length === 1 && (await sheetText(p)).includes(a), JSON.stringify(sharedCopies()));
     const before = await mockSaved();
-    await p.tap(`${shareSheet}.querySelector(".targets button")`);
+    await sleep(1200); // feuille en place : son entrée est lente sur l'émulateur
+    check('devoir touché', await p.tap(`${shareSheet}.querySelector(".targets button")`), await sheetText(p));
     await p.until('location.hash.startsWith("#/a/") && document.querySelector(".file.new")', 20000);
     const id = Number((await p.js('location.hash')).split('/')[2]);
     check(`fiche du devoir ${id} ouverte, fichier au dépôt préparé`, id > 0 && await p.js(`document.querySelectorAll(".file.new").length`) === 1, await p.js('location.hash'));
@@ -545,7 +546,7 @@ const CASES = {
         adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
         adb('shell', 'settings', 'put', 'system', 'user_rotation', '1');
         await p.until('innerWidth > innerHeight', 20000); await sleep(1500);
-        check('rotation : une seule feuille, deux copies', await p.js(`document.querySelectorAll("dialog[aria-label=\\"Déposer sur eCampus\\"][open]").length`) === 1 && sharedCopies().length === 2, JSON.stringify(sharedCopies()));
+        check('rotation : une seule feuille, deux copies', await p.js(`document.querySelectorAll("dialog[aria-label=\\"Ajouter à un devoir\\"][open]").length`) === 1 && sharedCopies().length === 2, JSON.stringify(sharedCopies()));
       } finally { adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); await sleep(2000); }
     }
     await p.tap(`${shareSheet}.querySelector(".tbtn")`); await sleep(1500);
@@ -1723,6 +1724,47 @@ const CASES = {
   },
   // Mise à jour hors Play Store. Demande UPDATE_APK : APK de test construit avec ECAMPUS_VERSION_CODE=9000099
   // (bash tools/build-apk.sh test). Le faux eCampus sert MOCK_UPDATE_DIR ; on y pose manifeste et APK.
+  // Mise à jour depuis une version publiée : OLD_APK (APK de test de cette version), puis NEW_APK par-dessus.
+  async anciennebase() {
+    console.log('== Mise à jour depuis une version publiée : données gardées, aucune rafale d\'alertes');
+    const { OLD_APK, NEW_APK } = process.env;
+    if (!OLD_APK || !NEW_APK) { check('OLD_APK et NEW_APK fournis', false, 'variables absentes'); return; }
+    const version = () => adb('shell', 'dumpsys', 'package', PKG).match(/versionName=(\S+)/)?.[1];
+    const alerts = () => adb('shell', 'dumpsys', 'notification', '--noredact').split('NotificationRecord(').filter((x) => x.includes(`pkg=${PKG}`)).map((x) => x.match(/android.title=String \((.*?)\)/)?.[1]).filter(Boolean);
+    tryAdb('uninstall', PKG);
+    adb('install', OLD_APK);
+    tryAdb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS');
+    // Avant la mise à jour : un devoir déjà noté, un retard, une prolongation et un test, que l'ancienne version ne connaît pas.
+    await fetch(`${MOCK}/__feedback?assign=1011`);
+    await fetch(`${MOCK}/__prof?assign=1012&due=-72`);
+    await fetch(`${MOCK}/__prof?assign=1021&ext=200`);
+    await fetch(`${MOCK}/__quiz?cmid=7001&closes=200`);
+    await CASES.connexion();
+    let p = await launch(); await settled(p); await syncNow(p);
+    const from = version();
+    const put = (path, b) => p.js(`fetch(${JSON.stringify(path)},{method:"PUT",body:${JSON.stringify(JSON.stringify(b))}}).then(r=>r.status)`);
+    check('note et nom de matière enregistrés', await put('/api/assignments/1010/note', { body: 'note d\'avant é' }) === 200 && await put('/api/courses/101/alias', { alias: 'Maths gardées' }) === 200, 'refusés');
+    const read = 'fetch("/api/overview").then(r=>r.json()).then(async o=>({n:o.assignments.length,c:o.courses.map(c=>c.name),note:(await (await fetch("/api/assignments/1010")).json()).note,err:o.sync.error,tok:o.setup.tokenSet}))';
+    const before = await p.js(read);
+    p.close(); adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    const shown = alerts();
+    adb('install', '-r', NEW_APK);
+    check(`version ${from} remplacée par ${version()}`, from !== version(), from);
+    p = await launch(6000);
+    const after = await p.js(read);
+    check('ouverte : session, devoirs, note et nom de matière gardés', after.tok && after.n > 0 && after.note === before.note && after.c.includes('Maths gardées'), `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+    await settled(p); await syncNow(p); await syncNow(p);
+    const o = await p.js(read);
+    check('deux synchros sans erreur', !o.err && o.n > 0, JSON.stringify(o));
+    const fresh = alerts().filter((t) => !shown.includes(t));
+    check(`aucune alerte due à la mise à jour (${fresh.length})`, fresh.length === 0, fresh.join(' | '));
+    p.close();
+    // Appli fermée, rien n'a changé depuis : toujours rien.
+    p = await launch(); await p.js('Capacitor.Plugins.Ecampus.runBackgroundNow()'); p.close();
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'); await sleep(60000);
+    const later = alerts().filter((t) => !shown.includes(t));
+    check(`synchro appli fermée : aucune alerte non plus (${later.length})`, later.length === 0, later.join(' | '));
+  },
   async maj() {
     console.log('== Mise à jour de l\'appli (manifeste, empreinte, signature, installateur Android)');
     const newer = process.env.UPDATE_APK;
@@ -1855,6 +1897,6 @@ const CASES = {
     clean();
   },
 };
-for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'maj', 'canaux', 'reel', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
+for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'anciennebase', 'maj', 'canaux', 'reel', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
 console.log(fails ? `${fails} échec(s)` : 'tout est OK');
 process.exit(fails ? 1 : 0);

@@ -119,12 +119,12 @@ export async function query(q, params = {}, creds = null) {
     let json;
     try { json = JSON.parse(res.text); } catch { throw new Error(`ScoDoc : réponse illisible (HTTP ${res.status})`); }
     if (json?.redirect) { if (session === s) session = null; continue; }
-    if (json?.erreur) throw new Error(`ScoDoc : ${json.erreur}`);
+    if (json?.erreur) throw Object.assign(new Error(`ScoDoc : ${json.erreur}`), { answered: true });
     // Session acceptée par le site : l'hôte de connexion est retenu.
     if (s.loginHost) { setMeta('scodoc_host', s.loginHost); setMeta('scodoc_base', BASE()); s.loginHost = null; }
     return json;
   }
-  throw new AuthError('ScoDoc : session refusée après reconnexion');
+  throw Object.assign(new AuthError('ScoDoc : session refusée après reconnexion'), { answered: true });
 }
 
 // Identifiants bloqués après un échec : une empreinte, gardée chiffrée (seule, elle se casse vite), avec l'adresse du site pour
@@ -165,8 +165,8 @@ async function attempt(run, failed) {
   }
 }
 
-// Publication des absences par l'IUT : réglage de la passerelle, demandé une fois par jour au plus. Illisible ou refusé : pas
-// d'absences jusqu'au lendemain ; une panne de réseau, elle, est retentée à la synchro suivante.
+// Publication des absences par l'IUT : réglage de la passerelle, demandé une fois par jour au plus. Refusé par le site : pas
+// d'absences jusqu'au lendemain ; une panne garde le dernier réglage connu et est retentée à la synchro suivante.
 async function absenceSetting() {
   let kept = null;
   try { kept = JSON.parse(getMeta('absences_config') || 'null'); } catch { kept = null; }
@@ -174,8 +174,8 @@ async function absenceSetting() {
   if (kept && now - kept.at < 86400) return kept.setting;
   let setting = null;
   try { setting = publicationSetting(await query('donnéesAuthentification')); } catch (e) {
-    if (e instanceof AuthError) throw e;
-    if (!e.message.startsWith('ScoDoc : ')) return null;
+    if (e instanceof CredentialsRefused || e instanceof HostChanged) throw e;
+    if (!e.answered) return kept?.setting ?? null;
   }
   setMeta('absences_config', JSON.stringify({ at: now, setting }));
   return setting;
