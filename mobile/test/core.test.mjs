@@ -797,6 +797,21 @@ test('build.gradle : versionCode calculé depuis versionName, avec la même form
   assert.doesNotMatch(gradle, /ecampusVersionCode'\) \?: '\d+'/, 'plus de numéro écrit à la main');
 });
 
+test('canal de mise à jour : stable par défaut, valeur vérifiée, gardé en base même après « Se déconnecter »', async () => {
+  const put = (channel) => send('/api/update/channel', { channel }, 'PUT');
+  const channel = async () => (await get('/api/update/channel')).channel;
+  assert.equal(await channel(), 'stable');
+  for (const bad of ['beta', '', null, 'http://exemple.test/']) assert.equal((await put(bad)).status, 400, String(bad));
+  assert.equal(await channel(), 'stable');
+  const r = await put('dev');
+  assert.deepEqual([r.status, await r.json()], [200, { channel: 'dev' }]);
+  assert.equal(await channel(), 'dev');
+  await send('/api/auth/logout');
+  assert.equal(await channel(), 'dev');
+  await put('stable');
+  assert.equal(await channel(), 'stable');
+});
+
 test('nouveautés après une mise à jour : une version dev montre celles de la version qu\'elle prépare', () => {
   const news = { '1.1.0': ['c'], '1.0.1': ['b'], '1.0.0': ['a'] };
   const shown = (version, seen) => newsToShow(news, version, seen).map(([v]) => v);

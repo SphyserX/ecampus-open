@@ -4,7 +4,6 @@
 import { updateCheck, updateInstall } from '../../../platform/capacitor.mjs';
 
 const LAST_KEY = 'ecampus.update.lastCheck';
-const CHANNEL_KEY = 'ecampus.update.channel';
 const DAY_MS = 24 * 3600 * 1000;
 
 const MESSAGES = {
@@ -19,18 +18,24 @@ const MESSAGES = {
   busy: 'Mise à jour déjà en cours.',
 };
 
-const readChannel = () => { try { return localStorage.getItem(CHANNEL_KEY) === 'dev' ? 'dev' : 'stable'; } catch { return 'stable'; } };
-
 // phase : idle | checking | downloading ; info : dernier résultat de updateCheck ; error : message à afficher ;
 // channel : canal choisi, « stable » ou « dev ».
-export const update = $state({ phase: 'idle', info: null, error: '', channel: readChannel() });
+export const update = $state({ phase: 'idle', info: null, error: '', channel: 'stable' });
+
+// Canal gardé en base (local/routes.mjs), à lire avant la première recherche.
+async function loadChannel() {
+  const r = await fetch('/api/update/channel').then((x) => x.json()).catch(() => null);
+  if (r?.channel) update.channel = r.channel;
+}
 
 // Oublie ce que l'ancien canal annonçait et cherche tout de suite dans le nouveau.
 export async function setChannel(value) {
   if (update.phase !== 'idle') return;
-  update.channel = value === 'dev' ? 'dev' : 'stable';
+  const r = await fetch('/api/update/channel', { method: 'PUT', body: JSON.stringify({ channel: value }) }).catch(() => null);
+  if (!r?.ok) { update.error = 'Canal non enregistré : réessaie.'; return; }
+  update.channel = value;
   update.info = null;
-  try { localStorage.setItem(CHANNEL_KEY, update.channel); localStorage.removeItem(LAST_KEY); } catch { /* stockage indisponible : choix gardé jusqu'à la fermeture */ }
+  try { localStorage.removeItem(LAST_KEY); } catch { /* stockage indisponible */ } // sans réseau : cherché à la prochaine ouverture
   await checkUpdate();
 }
 
@@ -50,6 +55,7 @@ export async function checkUpdate() {
 
 // À l'ouverture : une recherche par jour au plus, sans message en cas d'échec (l'appli reste utilisable hors ligne).
 export async function checkUpdateDaily() {
+  await loadChannel();
   const last = Number(localStorage.getItem(LAST_KEY)) || 0;
   if (Date.now() - last < DAY_MS) return;
   await checkUpdate();
