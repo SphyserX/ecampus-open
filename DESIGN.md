@@ -225,7 +225,7 @@ Un béton neutre chaud porte des cartes blanches ; le bleu d'action est la seule
 ### Status
 - **Rouge retard** (#c2342a, sombre #ff8378), fond #f9e4e1 : en retard, erreur, pastille de la barre d'onglets, déconnexion, moyenne sous 10.
 - **Ambre bientôt** (#95560d, sombre #eaae62), fond #f6e9d6 : échéance proche, brouillon, avertissement, moyenne sous 12.
-- **Vert rendu** (#1f7a4d, sombre #74d3a0), fond #e0f0e6 : rendu, ajout.
+- **Vert rendu** (#1f7a4d, sombre #74d3a0), fond #e0f0e6 : rendu, ajout. Réservé à ce qu'eCampus dit rendu : « Fait », marqué par l'utilisateur, est une pastille neutre avec une coche.
 - **Pastilles de fichiers** (`--ft-*`, neuf teintes : doc, pdf, ppt, xls, zip, img, txt, code, média) : tuiles pleines à lettre blanche, identiques dans les deux thèmes.
 
 ### Named Rules
@@ -281,7 +281,7 @@ Filtres de cours (visibles pendant la recherche) : pilule blanche de 40px avec f
 Le groupe est une carte blanche à 18px de rayon qui contient des lignes séparées par un filet décalé. Le panneau de fiche est une carte blanche à 16px de remplissage. Pas de carte imbriquée dans une carte. Le bulletin ScoDoc suit la même règle : compétences, ressources et SAÉ sont des groupes ; une ressource se déplie sur ses évaluations, sur fond relevé, et une évaluation sur son détail (plus basse, moyenne, plus haute, poids par compétence). La répartition de la promo s'y ouvre à la demande : une barre grise par point, celle de l'utilisateur en bleu avec la mention « Toi ».
 
 ### Row Items
-Ligne de 64px minimum : titre 600 sur 2 lignes maximum, sous-titre gris, échéance à droite (rouge ou ambre selon l'état), chevron gris ; la ligne courante prend la teinte bleue.
+Ligne de 64px minimum : titre 600 sur 2 lignes maximum, sous-titre gris, échéance à droite (rouge ou ambre selon l'état), chevron gris ; la ligne courante prend la teinte bleue. La ligne d'un test (pastille neutre « Test ») ouvre eCampus et porte à droite, à part, un bouton texte « Fait » (« Annuler » une fois marqué). Les groupes « Rendus » (« Rendus et faits » s'il y en a) et « Anciens » (retards de plus de 30 jours, dates en encre et non en rouge) se replient ; « Anciens » est le dernier et part replié.
 
 ### Inputs
 Champ de 52px, fond relevé, filet intérieur d'1px ; focus : filet bleu de 1,5px. Zone de note à rayon 16px, taille automatique. Les champs de connexion à eCampus, de mot de passe d'appli et de token suivent le même gabarit.
@@ -296,7 +296,7 @@ Barre d'onglets de 64px, cinq entrées, icône dans une pilule de 56 x 30, activ
 Les réglages, la connexion à eCampus, le renouvellement du token, les notes ScoDoc, l'emploi du temps, la mise à jour en un clic et les notes de version sont des feuilles. Sur téléphone, elles montent du bas (24px de rayon en haut), se ferment par la poignée, par le bouton « Fermer » ou par Échap ; sur grand écran, ce sont des panneaux centrés de 560px. Les réglages se rangent en cinq groupes de cartes : Rappels, Synchronisation, Compte, Affichage, Appli, puis la déconnexion à part.
 
 ### Signature Component : les deux cartes d'accueil
-Deux cartes blanches de même gabarit (22px de rayon, 16px de marge intérieure, 176px de haut minimum) en tête de l'accueil, empilées sur téléphone, côte à côte de 600 à 860px, empilées dans la colonne de liste au-delà. **Devoir** : tuile bleue à icône d'envoi, « À rendre », titre, décompte, cours et échéance, puis deux boutons, « Voir ce devoir » (principal) et « Voir la liste » (secondaire, fait défiler jusqu'à la liste). **Cours** : tuile bleue à icône d'agenda, « Prochain cours » (ou « Cours en cours »), matière, heure de début en grand, horaire, type, salle et enseignant, puis « Voir l'agenda » ; toute la carte ouvre l'Agenda sur le jour du cours. Le devoir de la carte n'est pas répété dans la liste ; quand sa fiche est ouverte sur grand écran, la carte porte un anneau bleu de 2px. Sans emploi du temps, la carte du cours n'apparaît pas.
+Deux cartes blanches de même gabarit (22px de rayon, 16px de marge intérieure, 176px de haut minimum) en tête de l'accueil, empilées sur téléphone, côte à côte de 600 à 860px, empilées dans la colonne de liste au-delà. **Devoir** : tuile bleue à icône d'envoi, « À rendre », titre, décompte, cours et échéance, puis deux boutons, « Voir ce devoir » (principal) et « Voir la liste » (secondaire, fait défiler jusqu'à la liste). Elle montre la prochaine échéance à venir ; un retard n'y vient que s'il n'y a rien à venir, le plus récent d'abord. Pour un test : icône crayon, « Test à faire », « Ouvrir le test » (principal) et « Fait » (secondaire). **Cours** : tuile bleue à icône d'agenda, « Prochain cours » (ou « Cours en cours »), matière, heure de début en grand, horaire, type, salle et enseignant, puis « Voir l'agenda » ; toute la carte ouvre l'Agenda sur le jour du cours. Le devoir ou le test de la carte n'est pas répété dans la liste ; quand sa fiche est ouverte sur grand écran, la carte porte un anneau bleu de 2px. Sans emploi du temps, la carte du cours n'apparaît pas.
 
 ### Dépôt de fichiers
 Au toucher, « Ajouter des fichiers » est un bouton principal pleine largeur. À la souris, c'est une zone de glisser-déposer : fond carte, pointillés de 1,5px, bleu au survol et quand un fichier la survole. La barre d'action (verre dépoli) apparaît dès qu'un dépôt est prêt.

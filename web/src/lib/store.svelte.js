@@ -1,5 +1,6 @@
 // État partagé : rendu immédiat depuis le cache local du navigateur, rafraîchi en arrière-plan.
 import { auth } from './auth.svelte.js';
+import { toDo } from '../../../ui/format.js';
 
 const KEY = 'overview-v1';
 let initial = null;
@@ -27,8 +28,8 @@ export async function loadOverview() {
     app.data = data;
     app.offline = false;
     localStorage.setItem(KEY, JSON.stringify(app.data));
-    // Pastille sur l'icône de l'application installée : nombre de devoirs encore à rendre.
-    const n = app.data.assignments.filter((a) => a.state !== 'rendu').length;
+    // Pastille sur l'icône de l'application installée : nombre de devoirs et de tests encore à faire.
+    const n = [...app.data.assignments, ...(app.data.quizzes ?? [])].filter(toDo).length;
     if ('setAppBadge' in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   } catch {
     app.offline = true;
