@@ -51,7 +51,7 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 - **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. Les DS et soutenances de l'emploi du temps y figurent aussi.
 - **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
 - **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs, des annonces et des changements d'emploi du temps.
-- **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir.
+- **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir, que tu peux exporter dans un fichier.
 - **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.
 - **Un seul utilisateur par installation** : chacun déploie la sienne (Cloudflare ou Docker), avec son propre token.
 
@@ -345,7 +345,7 @@ docker compose run --rm --no-deps -T ecampus sh -c "cat > /tmp/s.tgz && tar tzf 
 docker compose start
 ```
 
-L'archive contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant (seuls tes notes perso et les noms de matières que tu as changés sont perdus).
+L'archive contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant, sauf tes notes perso et les noms de matières que tu as changés. Pour les garder : Réglages, Compte, Notes perso, « Exporter » télécharge un fichier, « Importer » le reprend. Le même fichier sert entre la version web et l'appli Android.
 
 **Désinstaller**
 - Cloudflare : `npx wrangler delete` dans le dossier (ou, dans le tableau de bord, « Workers & Pages », ton Worker, Settings, Delete). Cela supprime aussi sa base, donc ton token et tes réglages.

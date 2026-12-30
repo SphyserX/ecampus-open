@@ -6,7 +6,8 @@ import { getMeta, setMeta } from './db.mjs';
 import { siteUrl, hasToken } from './moodle.mjs';
 import { startSync, requestTasks, isSyncing, lastSync } from './sync.mjs';
 import { cleanHtml, withProxy, webUrl } from './html.mjs';
-import { courseLabel, courseLabels, defaultName, hasAlias } from './names.mjs';
+import { courseLabel, courseLabels, defaultName, hasAlias, cleanAlias } from './names.mjs';
+import { exportNotes, importNotes } from './notes.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXAM_TYPES } from './ical.mjs';
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
@@ -127,6 +128,14 @@ export function mountCore(app) {
     return c.json({ ok: true });
   });
 
+  // Notes perso et noms de matières : export et import JSON.
+  app.get('/api/notes/export', async (c) => c.json(await exportNotes()));
+  app.post('/api/notes/import', async (c) => {
+    let data;
+    try { data = await c.req.json(); } catch { return err(c, 400, 'Fichier illisible (JSON attendu).'); }
+    try { return c.json(await importNotes(data)); } catch (e) { return err(c, 400, e.message); }
+  });
+
   // La synchro tourne en tâche de fond : la réponse part tout de suite.
   app.post('/api/sync', async (c) => {
     const started = (await startSync('bouton')) || (await isSyncing());
@@ -153,7 +162,7 @@ export function mountCore(app) {
     const id = Number(c.req.param('id'));
     const row = await rt.db.get('SELECT fullname FROM courses WHERE id = ?', id);
     if (!row) return err(c, 404, 'cours inconnu');
-    const alias = String((await body(c)).alias ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const alias = cleanAlias(String((await body(c)).alias ?? ''));
     if (alias) await rt.db.run('INSERT INTO course_alias(course_id, alias) VALUES(?,?) ON CONFLICT(course_id) DO UPDATE SET alias = excluded.alias', id, alias);
     else await rt.db.run('DELETE FROM course_alias WHERE course_id = ?', id);
     return c.json({ ok: true, name: await courseLabel(id, row.fullname) });

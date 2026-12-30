@@ -4,7 +4,7 @@
   import { app, startSync, loadOverview } from './store.svelte.js';
   import { theme, setTheme } from '../../../../ui/theme.svelte.js';
   import { ui } from './store.svelte.js';
-  import { syncAgo, bytes } from '../../../../ui/format.js';
+  import { syncAgo, bytes, importSummary } from '../../../../ui/format.js';
   import { toast } from './toast.js';
   import { saveDocument, openDocument } from '../../../platform/capacitor.mjs';
   import { notifyState, askNotify, askExact, backgroundHours, setBackgroundHours } from '../../../platform/notify.mjs';
@@ -65,7 +65,8 @@
   // Notes perso : export dans un fichier choisi, import d'un export (la note la plus récente l'emporte).
   async function exportNotes() {
     const data = await (await fetch('/api/notes/export')).json();
-    if (!data.notes.length) { toast('Aucune note à exporter.'); return; }
+    const total = data.notes.length + data.aliases.length;
+    if (!total) { toast('Aucune note à exporter.'); return; }
     try { await saveDocument(`notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2)); toast(`${data.notes.length} note${data.notes.length > 1 ? 's' : ''} exportée${data.notes.length > 1 ? 's' : ''}.`); } catch (e) { if (e.code !== 'cancelled') toast(e.code === 'noapp' ? e.message : 'Export impossible.'); }
   }
   async function importNotes() {
@@ -74,7 +75,7 @@
     const r = await fetch('/api/notes/import', { method: 'POST', body: text });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { toast(j.error ?? 'Import impossible.'); return; }
-    toast(`Import : ${j.added} ajoutée(s), ${j.replaced} remplacée(s), ${j.kept} gardée(s) (plus récente ici).`, { ms: 6000 });
+    toast(importSummary(j), { ms: 6000 });
     ui.rev++;
   }
 
@@ -186,7 +187,7 @@
       <button class="switch" role="switch" aria-checked={files?.wifiOnly ?? true} aria-label="Télécharger en Wi-Fi seulement" disabled={!files} onclick={() => setWifi(!files.wifiOnly)}></button>
     </div>
     <div class="setrow">
-      <span class="lb">Notes perso<span class="hint">Sauvegarde dans un fichier, ou reprise d'une sauvegarde</span></span>
+      <span class="lb">Notes perso<span class="hint">Notes et noms de matières, dans un fichier à garder ou à reprendre</span></span>
       <span class="tbtns"><button class="tbtn" onclick={exportNotes}>Exporter</button><button class="tbtn" onclick={importNotes}>Importer</button></span>
     </div>
   </div>
