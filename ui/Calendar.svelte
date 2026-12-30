@@ -93,7 +93,7 @@
       {@const ev = byDay.get(k) ?? []}
       <button class="day" class:today={k === today} class:picked={k === picked} class:has={ev.length} class:out={expanded && !inMonth(k)} onclick={() => (picked = picked === k ? null : k)} aria-label={`${Number(k.slice(8))}${ev.length ? `, ${ev.length} événement${ev.length > 1 ? 's' : ''}` : ''}`}>
         {Number(k.slice(8))}
-        <span class="dots">{#each ev.slice(0, 3) as e}<i class="dot" style="--c:{colorOf(e)}"></i>{/each}</span>
+        <span class="dots">{#each ev.slice(0, 3) as e}<i class="dot" class:due={colorOf(e) === 'var(--ac)'} style="--c:{colorOf(e)}"></i>{/each}</span>
       </button>
     {/each}
   </div>
