@@ -8,6 +8,7 @@ import { startSync, requestTasks, isSyncing, lastSync } from './sync.mjs';
 import { cleanHtml, withProxy, webUrl } from './html.mjs';
 import { courseLabel, courseLabels, defaultName, hasAlias, cleanAlias } from './names.mjs';
 import { exportNotes, importNotes } from './notes.mjs';
+import { searchIndex } from './search.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXAM_TYPES } from './ical.mjs';
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
@@ -190,6 +191,8 @@ export function mountCore(app) {
     return c.json({ id: row.id, name: await courseLabel(row.id, row.fullname), original: defaultName(row.fullname), renamed: await hasAlias(row.id), code: row.fullname.match(/\(([^)]+)\)$/)?.[1] ?? '', ecampusUrl: `${siteUrl()}/course/view.php?id=${row.id}`, sections });
   });
 
+  app.get('/api/search', async (c) => c.json({ items: await searchIndex(await filesFor()) }));
+
   app.get('/api/calendar', async (c) => {
     const edt = (await rt.db.all('SELECT * FROM timetable ORDER BY start')).map((e) => ({
       id: `edt-${e.uid}`, kind: 'edt', start: e.start, end: e.end, name: e.title, code: e.code, type: e.type, exam: EXAM_TYPES.includes(e.type), location: e.location, teacher: e.teacher, group: e.grp,
@@ -220,7 +223,9 @@ export function mountCore(app) {
     const g = await myGroups(rt.db);
     const label = await courseLabels();
     const mine = await myAssignmentsByCmid();
-    const announcements = (await rt.db.all('SELECT a.*, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id ORDER BY a.created DESC LIMIT 40'))
+    // Les 40 plus récentes, et celle qu'un résultat de recherche demande (?id=).
+    const announcements = (await rt.db.all(`SELECT a.*, c.fullname FROM announcements a LEFT JOIN courses c ON c.id = a.course_id
+      WHERE a.id = ? OR a.id IN (SELECT id FROM announcements ORDER BY created DESC LIMIT 40) ORDER BY a.created DESC`, Number(c.req.query('id')) || 0))
       .filter((a) => isMine(a.subject, g)).map((a) => ({ id: a.id, subject: a.subject, message: cleanHtml(a.message), author: a.author, created: a.created, courseId: a.course_id, course: label(a.course_id, a.fullname) }));
     const notifications = (await rt.db.all('SELECT * FROM notifications ORDER BY created DESC')).filter((n) => isMine(n.subject, g)).map((n) => ({
       id: n.id, subject: n.subject, created: n.created, read: !!n.is_read,

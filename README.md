@@ -50,6 +50,7 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 
 - **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. Les DS et soutenances de l'emploi du temps y figurent aussi.
 - **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
+- **Recherche** depuis « À rendre », sans tenir compte des accents ni des majuscules : devoirs, fichiers, liens et sections des cours, annonces.
 - **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs, des annonces et des changements d'emploi du temps.
 - **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir, que tu peux exporter dans un fichier.
 - **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.

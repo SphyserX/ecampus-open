@@ -6,7 +6,7 @@
   import { ui, loadOverview, vignette, FichiersCours } from '$plateforme';
   import SettingsButton from './SettingsButton.svelte';
   import { bytes, shortDate, offLabel } from './format.js';
-  import { go, back, link } from './nav.svelte.js';
+  import { go, back, link, route } from './nav.svelte.js';
   import { ecampusLink } from './ecampus.js';
 
   let { id } = $props();
@@ -24,6 +24,22 @@
     course = null;
     if (!current) return;
     fetch(`/api/courses/${current}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => { if (current === id) course = j; }).catch(() => (error = 'Impossible de charger ce cours.'));
+  });
+
+  // Section demandée par un résultat de recherche (#/courses/<cours>/s/<section>) : montrée une fois le cours affiché.
+  let detailEl = $state();
+  let shown = '';
+  $effect(() => {
+    const hash = route.hash, section = hash.match(/^#\/courses\/\d+\/s\/(\d+)/)?.[1];
+    if (!section) { shown = ''; return; }
+    if (course?.id !== id || !detailEl || shown === hash) return;
+    requestAnimationFrame(() => {
+      const h = detailEl.querySelector(`[data-sec="${section}"]`);
+      if (!h) return;
+      shown = hash;
+      h.scrollIntoView({ block: 'start', behavior: 'instant' });
+      h.focus({ preventScroll: true });
+    });
   });
 
   let renaming = $state(false);
@@ -54,7 +70,7 @@
     {/each}</div>
   </div>
 
-  <article class="pane-detail" aria-label="Contenu du cours">
+  <article class="pane-detail" aria-label="Contenu du cours" bind:this={detailEl}>
     <header class="appbar sub-page">
       <button class="iconbtn back" aria-label="Retour" onclick={() => back('#/courses')}><Icon name="back" /></button>
       <div class="grow"></div>
@@ -70,7 +86,7 @@
         <h1 class="dtitle">{course.name}</h1>
         {#if FichiersCours}<FichiersCours {id} />{/if}
         {#each course.sections as s (s.id)}
-          <h2 class="sec">{s.name}</h2>
+          <h2 class="sec" data-sec={s.id} tabindex="-1">{s.name}</h2>
           {#if s.summary}<div class="prose small">{@html s.summary}</div>{/if}
           {#each s.modules as m (m.id)}
             {#if m.modname === 'label'}

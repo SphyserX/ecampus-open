@@ -949,3 +949,26 @@ test('déconnexion : identifiants gardés et bulletin effacés', async () => {
   assert.equal((await rt.net.credentials()).stored, false);
   assert.equal((await rt.db.all('SELECT * FROM scodoc')).length, 0);
 });
+
+test('emploi du temps relu : le changement est notifié sur le téléphone, une seule fois', async () => {
+  await connect(); await runSync('test');
+  await setMeta('ical_url', `${SITE}/cal/ical/G1-FICTIF/schedule.ics`);
+  await syncTimetable();
+  assert.deepEqual((await refreshReminders()).shown.filter((n) => /Salle/.test(n.title)), []);
+  // Ancienne salle remise en base : la relecture suivante la voit changer.
+  await rt.db.run("UPDATE timetable SET location = 'Salle 12' WHERE title = 'Fondamentaux' AND type = 'DS'");
+  await syncTimetable();
+  const shown = (await refreshReminders()).shown.filter((n) => /Salle/.test(n.title));
+  assert.equal(shown.length, 1);
+  assert.match(shown[0].body, /Salle 12 → Amphi C/);
+  assert.deepEqual((await refreshReminders()).shown.filter((n) => /Salle/.test(n.title)), []);
+});
+
+test('recherche : fichiers lus dans la base, avec leur état hors ligne, même sans réseau', async () => {
+  await connect(); await runSync('test');
+  const first = (await get('/api/search')).items.find((i) => i.type === 'file');
+  assert.equal(first.file, 'support.pdf');
+  assert.equal((await api.fetch(new Request('http://app/api/files/fetch', { method: 'POST', body: JSON.stringify({ u: new URL(first.url, 'http://app').searchParams.get('u') }) }))).status, 200);
+  rt.net = { ...rt.net, ws: async () => { throw Object.assign(new Error('network'), { code: 'network' }); } };
+  assert.equal((await get('/api/search')).items.find((i) => i.key === first.key).offline, 'ok');
+});
