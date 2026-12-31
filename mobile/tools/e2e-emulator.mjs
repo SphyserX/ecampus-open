@@ -1400,6 +1400,27 @@ const CASES = {
     check('nouvelle version sur eCampus signalée', mod.offline === 'modified', JSON.stringify(mod));
     p.close();
   },
+  // Accueil : ordre des deux cartes, repli sans emploi du temps.
+  async accueil() {
+    console.log("== Accueil : le prochain cours au-dessus du prochain devoir");
+    const p = await launch(); await settled(p);
+    const cards = '[...document.querySelectorAll(".pg[data-on=true] .now .card, .screen.list .now .card")].filter(e=>e.offsetWidth).map(e=>({k:e.querySelector(".kind").textContent,y:Math.round(e.getBoundingClientRect().top)}))';
+    const ical = (url) => p.js(`fetch("/api/settings/ical",{method:"PUT",body:${JSON.stringify(JSON.stringify({ url }))}}).then(async r=>r.status+" "+await r.text())`);
+    const set = await ical(`${SITE}/cal/ical/G1-FICTIF/schedule.ics`);
+    try {
+      await syncNow(p);
+      await p.until(`${cards}.length === 2`, 15000);
+      const two = await p.js(cards);
+      check(`cours puis devoir (${JSON.stringify(two)})`, two.length === 2 && /cours/i.test(two[0].k) && !/cours/i.test(two[1].k) && two[0].y < two[1].y, set);
+      shot('accueil');
+      await p.tap('document.querySelector(".pg[data-on=true] .now button.card, .screen.list .now button.card")'); await sleep(1500);
+      check('carte du cours touchée : agenda ouvert', await p.js('location.hash') === '#/calendar', await p.js('location.hash'));
+      await p.js('location.hash="#/"'); await sleep(1000);
+    } finally { await ical(''); }
+    await syncNow(p);
+    check('sans emploi du temps : la carte du devoir seule', await p.until(`${cards}.length === 1`, 15000), JSON.stringify(await p.js(cards)));
+    p.close();
+  },
   async ecrans() {
     console.log('== Étape 2 : tous les écrans lisibles hors ligne');
     let p = await launch(); await settled(p);

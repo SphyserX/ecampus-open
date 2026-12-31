@@ -8,6 +8,8 @@ export { default as Deposit } from './lib/Deposit.svelte';
 export { default as FichiersCours } from './lib/CourseFiles.svelte';
 // Miniature d'une image : la copie du téléphone, si elle existe.
 export const vignette = (f) => f.local;
+// Accueil : la carte du prochain cours passe avant celle du devoir.
+export const coursEnPremier = true;
 // Agenda replié à l'ouverture.
 export const agendaDeplie = () => false;
 export const activerNotes = () => { ui.keep = true; ui.token = true; };

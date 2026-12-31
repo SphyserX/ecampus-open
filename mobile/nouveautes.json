@@ -1,4 +1,7 @@
 {
+  "1.2.1": [
+    "Sur l'accueil, le prochain cours s'affiche maintenant au-dessus du prochain devoir à rendre."
+  ],
   "1.2.0": [
     "Un widget d'écran d'accueil montre tes prochaines échéances et ton prochain cours, sans ouvrir l'appli.",
     "Cinq thèmes de couleurs : Béton, Lagon, Lavande, Rose et Encre, en clair et en sombre (Réglages, Affichage).",
