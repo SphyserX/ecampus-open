@@ -327,11 +327,11 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
         },
         saes: { SAE11: { titre: 'Projet fictif', moyenne: {}, evaluations: [{ id: 5, description: 'Soutenance', date: '2026-12-02', coef: '1', note: { value: '11.50', min: '07.00', max: '15.50', moy: '12.00' }, poids: { 'UE 1.1': 0.3, 'UE 1.2': 0.3, 'UE 1.3': 0.4 } }] } } } });
     }
-    // ---- Faux flux iCal de classe (DS, soutenance et TD à venir) ----
+    // ---- Faux flux iCal de classe (DS, soutenance et TD à venir ; ?encours=1 : en plus, un cours déjà commencé) ----
     if (url.pathname === '/cal/ical/G1-FICTIF/schedule.ics') {
       const at = (h) => new Date((Math.floor(epoch() / 3600) + h) * 3600e3).toISOString().replace(/[-:]|\.\d{3}/g, '');
-      const ev = (uid, h, summary, desc) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${at(h)}\r\nDTEND:${at(h + 1.5)}\r\nSUMMARY:${summary}\r\nLOCATION:Amphi C\r\nDESCRIPTION:${desc}\r\nEND:VEVENT\r\n`;
-      return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
+      const ev = (uid, h, summary, desc, dur = 1.5) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${at(h)}\r\nDTEND:${at(h + dur)}\r\nSUMMARY:${summary}\r\nLOCATION:Amphi C\r\nDESCRIPTION:${desc}\r\nEND:VEVENT\r\n`;
+      return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}${url.searchParams.has('encours') ? ev('td-0', -1, 'R1.01 - Cours commencé; TD', 'MARTIN Léa\\;Groupe B1', 4) : ''}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
     }
     // ---- Mise à jour de l'appli : /__update/<nom> redirige vers /__update/f/<nom> (comme les releases GitHub), servi depuis
     // MOCK_UPDATE_DIR (update.json et APK posés par le test) ; /__update-dev/ : canal dev, dossier « MOCK_UPDATE_DIR-dev ».

@@ -10,6 +10,8 @@ export { default as FichiersCours } from './lib/CourseFiles.svelte';
 export const vignette = (f) => f.local;
 // Accueil : la carte du prochain cours passe avant celle du devoir.
 export const coursEnPremier = true;
+// Premier onglet : son grand titre et son nom dans la barre.
+export const titreAccueil = 'Accueil';
 // Agenda replié à l'ouverture.
 export const agendaDeplie = () => false;
 export const activerNotes = () => { ui.keep = true; ui.token = true; };

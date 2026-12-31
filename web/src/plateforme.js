@@ -10,6 +10,8 @@ export const FichiersCours = null;
 export const vignette = (f) => f.url;
 // Accueil : la carte du devoir passe avant celle du prochain cours.
 export const coursEnPremier = false;
+// Grand titre du premier onglet.
+export const titreAccueil = 'À rendre';
 // Agenda déplié sur grand écran.
 export const agendaDeplie = () => matchMedia('(min-width: 861px)').matches;
 export const activerNotes = () => { ui.notes = true; };

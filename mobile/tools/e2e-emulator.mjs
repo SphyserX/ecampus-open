@@ -642,11 +642,11 @@ const CASES = {
       await p.js(`fetch("/api/tasks/${ref}",{method:"DELETE"})`);
 
       // Emploi du temps ajouté : le grand widget montre aussi le prochain cours, qui ouvre l'agenda à son jour.
-      const ical = await p.js(`fetch("/api/settings/ical",{method:"PUT",body:JSON.stringify({url:"${SITE}/cal/ical/G1-FICTIF/schedule.ics"})}).then(async r=>r.status+" "+await r.text())`);
+      const ical = await p.js(`fetch("/api/settings/ical",{method:"PUT",body:JSON.stringify({url:"${SITE}/cal/ical/G1-FICTIF/schedule.ics?encours=1"})}).then(async r=>r.status+" "+await r.text())`);
       await syncNow(p); await sleep(1500);
       await showWidget(); await widgetShot('widget-cours');
       const lesson = widgetNodes().find((x) => x.desc.startsWith('Prochain cours, '));
-      check(`prochain cours sur le widget (${lesson?.desc})`, !!lesson, ical);
+      check(`prochain cours sur le widget, pas celui déjà commencé (${lesson?.desc})`, !!lesson && !/en cours|R1\.01/.test(lesson.desc), ical);
       if (lesson) tapAt(lesson);
       await sleep(3000);
       check('cours touché : agenda ouvert', await p.js('location.hash') === '#/calendar', await p.js('location.hash'));
@@ -1404,14 +1404,19 @@ const CASES = {
   async accueil() {
     console.log("== Accueil : le prochain cours au-dessus du prochain devoir");
     const p = await launch(); await settled(p);
-    const cards = '[...document.querySelectorAll(".pg[data-on=true] .now .card, .screen.list .now .card")].filter(e=>e.offsetWidth).map(e=>({k:e.querySelector(".kind").textContent,y:Math.round(e.getBoundingClientRect().top)}))';
+    const cards = '[...document.querySelectorAll(".pg[data-on=true] .now .card, .screen.list .now .card")].filter(e=>e.offsetWidth).map(e=>({k:e.querySelector(".kind").textContent,n:e.querySelector(".nmain b").textContent,y:Math.round(e.getBoundingClientRect().top)}))';
     const ical = (url) => p.js(`fetch("/api/settings/ical",{method:"PUT",body:${JSON.stringify(JSON.stringify({ url }))}}).then(async r=>r.status+" "+await r.text())`);
-    const set = await ical(`${SITE}/cal/ical/G1-FICTIF/schedule.ics`);
+    // Un cours a déjà commencé : c'est le suivant qui s'affiche.
+    const set = await ical(`${SITE}/cal/ical/G1-FICTIF/schedule.ics?encours=1`);
     try {
       await syncNow(p);
       await p.until(`${cards}.length === 2`, 15000);
       const two = await p.js(cards);
       check(`cours puis devoir (${JSON.stringify(two)})`, two.length === 2 && /cours/i.test(two[0].k) && !/cours/i.test(two[1].k) && two[0].y < two[1].y, set);
+      const started = await p.js('fetch("/api/calendar").then(r=>r.json()).then(k=>k.filter(e=>e.kind==="edt"&&e.start<Date.now()/1000&&e.end>Date.now()/1000).map(e=>e.name))');
+      check(`cours commencé (${started}) : la carte montre le suivant`, started.length === 1 && two[0]?.k === 'Prochain cours' && /Fondamentaux/.test(two[0].n), JSON.stringify(two));
+      const names = await p.js('[document.querySelector(".screen.list h1").firstChild.textContent, document.querySelector(".tabbar .tab").textContent.trim().replace(/\\d+$/, "").trim()]');
+      check(`titre et onglet : Accueil (${names})`, names.every((n) => n === 'Accueil'), names);
       shot('accueil');
       await p.tap('document.querySelector(".pg[data-on=true] .now button.card, .screen.list .now button.card")'); await sleep(1500);
       check('carte du cours touchée : agenda ouvert', await p.js('location.hash') === '#/calendar', await p.js('location.hash'));

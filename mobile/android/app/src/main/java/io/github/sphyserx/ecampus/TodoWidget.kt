@@ -75,8 +75,7 @@ object Widgets {
         val views = WidgetViews(c, state, now)
         for (id in ids) manager.updateAppWidget(id, sized(views, manager.getAppWidgetOptions(id)))
         val shown = state.items.take(WidgetShape.TALL.rows).map { it.due }
-        val lesson = listOfNotNull(state.lesson?.start, state.lesson?.end)
-        schedule(c, WidgetModel.nextRefresh(shown, lesson, now))
+        schedule(c, WidgetModel.nextRefresh(shown, state.lesson?.start, now))
     }
 
     /** Une vue par taille que le lanceur annonce (Android 12), sinon la paysage et la portrait. */

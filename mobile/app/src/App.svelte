@@ -17,9 +17,13 @@
   import { calendarDay } from './lib/deeplink.js';
   import { untrack } from 'svelte';
   import { app, loadOverview, startSync, syncShown, ui } from './lib/store.svelte.js';
-  import { NAV as tabs, route, go, flags } from '../../../ui/nav.svelte.js';
+  import { NAV, route, go, flags } from '../../../ui/nav.svelte.js';
   import TaskSheet from '../../../ui/TaskSheet.svelte';
   import { toDo, workOf, firstShown } from '../../../ui/format.js';
+  import { titreAccueil } from './plateforme.js';
+
+  // Le premier onglet porte le nom de son écran.
+  const tabs = NAV.map((n) => (n.key === 'todo' ? { ...n, label: titreAccueil } : n));
 
   loadOverview();
 
