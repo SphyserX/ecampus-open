@@ -27,6 +27,8 @@
   });
 
   const toDate = (k) => new Date(`${k}T12:00:00Z`);
+  const fDay = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+  const dayName = (k) => fDay.format(toDate(k));
   const key = (d) => d.toISOString().slice(0, 10);
   const addDays = (k, n) => key(new Date(toDate(k).getTime() + n * 86400000));
   const monday = (k) => addDays(k, -((toDate(k).getUTCDay() + 6) % 7));
@@ -70,11 +72,13 @@
   const hidden = $derived(picked ? 0 : allUpcoming.length - upcoming.length);
   const overdue = $derived(picked ? [] : (events ?? []).filter((e) => e.overdue && e.kind !== 'edt' && dayKeyOf(e.start) < today));
   const target = (e) => (e.assignmentId ? { href: `#/a/${e.assignmentId}`, newTab: false } : ecampusLink(e.url));
-  const KIND = { due: 'À rendre', open: 'Ouverture', close: 'Fermeture', course: 'Cours', user: 'Perso', site: 'Site' };
+  const KIND = { due: 'À rendre', open: 'Ouverture', close: 'Fermeture', course: 'Cours', user: 'Perso', site: 'Site', perso: 'Tâche perso' };
+  // Une tâche personnelle ouvre sa feuille, pas une page.
+  const openTask = (ref) => (ui.task = app.data?.personal?.find((t) => t.ref === ref) ?? null);
   const inMonth = (k) => k.slice(0, 7) === ref.slice(0, 7);
 </script>
 
-<main class="screen page-inner" aria-label="Agenda">
+<section class="screen page-inner" aria-label="Agenda">
   <header class="appbar">
     <div class="grow"><h1>Agenda</h1></div>
     {#if offWeek || picked}<button class="btn sm" onclick={goToday}>Aujourd'hui</button>{/if}
@@ -87,13 +91,13 @@
     <button class="iconbtn" aria-label="Précédent" onclick={() => shift(-1)}><Icon name="back" /></button>
     <button class="iconbtn flip" aria-label="Suivant" onclick={() => shift(1)}><Icon name="back" /></button>
   </div>
-  <div class="strip" role="grid">
+  <div class="strip" role="group" aria-label={expanded ? `Jours de ${title}` : `Semaine du ${dayName(cells[0])}`}>
     {#each ['L', 'M', 'M', 'J', 'V', 'S', 'D'] as d}<span class="dow" aria-hidden="true">{d}</span>{/each}
     {#each cells as k (k)}
       {@const ev = byDay.get(k) ?? []}
-      <button class="day" class:today={k === today} class:picked={k === picked} class:has={ev.length} class:out={expanded && !inMonth(k)} onclick={() => (picked = picked === k ? null : k)} aria-label={`${Number(k.slice(8))}${ev.length ? `, ${ev.length} événement${ev.length > 1 ? 's' : ''}` : ''}`}>
+      <button class="day" class:today={k === today} class:picked={k === picked} class:has={ev.length} class:out={expanded && !inMonth(k)} onclick={() => (picked = picked === k ? null : k)} aria-pressed={k === picked} aria-current={k === today ? 'date' : undefined} aria-label={`${dayName(k)}${ev.length ? `, ${ev.length} événement${ev.length > 1 ? 's' : ''}` : ''}`}>
         {Number(k.slice(8))}
-        <span class="dots">{#each ev.slice(0, 3) as e}<i class="dot" style="--c:{colorOf(e)}"></i>{/each}</span>
+        <span class="dots">{#each ev.slice(0, 3) as e}<i class="dot" class:due={colorOf(e) === 'var(--ac)'} style="--c:{colorOf(e)}"></i>{/each}</span>
       </button>
     {/each}
   </div>
@@ -101,7 +105,11 @@
   {#if overdue.length}
     <h2 class="grp late plain">En retard <span class="n">{overdue.length}</span></h2>
     <div class="group">{#each overdue as e (e.id)}
-      <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener"><div class="grow"><b>{e.name}</b><p>{[e.course, `${dayLabel(e.start, app.now)} ${time(e.start)}`].filter(Boolean).join(' · ')}</p></div><StateChip state={e.state} /></a>
+      {#if e.taskId}
+        <button class="evrow" onclick={() => openTask(e.taskId)}><div class="grow"><b>{e.name}</b><p>{[e.course, `${dayLabel(e.start, app.now)} ${time(e.start)}`, KIND.perso].filter(Boolean).join(' · ')}</p></div><StateChip state={e.state} /></button>
+      {:else}
+        <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener"><div class="grow"><b>{e.name}</b><p>{[e.course, `${dayLabel(e.start, app.now)} ${time(e.start)}`].filter(Boolean).join(' · ')}</p></div><StateChip state={e.state} /></a>
+      {/if}
     {/each}</div>
   {/if}
 
@@ -114,15 +122,21 @@
           <div class="grow"><b>{e.name}</b><p>{[isExam(e) ? '' : e.type, e.location].filter(Boolean).join(' · ')}</p>{#if e.teacher}<p>{e.teacher}</p>{/if}</div>
           {#if isExam(e)}<span class="chipx sm exam">{e.type}</span>{/if}
         </div>
+      {:else if e.taskId}
+        <button class="evrow" onclick={() => openTask(e.taskId)}>
+          <span class="slot">{time(e.start)}</span>
+          <div class="grow"><b>{e.name}</b><p>{[e.course, KIND.perso].filter(Boolean).join(' · ')}</p></div>
+          <StateChip state={e.state} />
+        </button>
       {:else}
         <a class="evrow" href={target(e).href} use:link target={target(e).newTab ? '_blank' : undefined} rel="noopener">
           <span class="slot">{time(e.start)}</span>
           <div class="grow"><b>{e.name}</b><p>{e.course} · {KIND[e.kind] ?? e.kind}</p></div>
-          {#if e.assignmentId}<StateChip state={e.state} />{/if}
+          <StateChip state={e.state} />
         </a>
       {/if}
     {/each}</div>
   {/each}
   {#if hidden > 0}<p class="more"><button class="btn block" onclick={() => (horizon += 14)}>Afficher 14 jours de plus</button></p>{/if}
   {#if events && !upcoming.length && !overdue.length}<div class="empty"><Icon name="cal" /><b>{picked ? 'Rien ce jour-là' : 'Rien à venir'}</b></div>{/if}
-</main>
+</section>

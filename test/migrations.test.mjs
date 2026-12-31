@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { openDb } from '../node/db.mjs';
 import { SCHEMA, MIGRATIONS } from '../server/schema.mjs';
 import { ensureSchema, schemaVersion, SCHEMA_VERSION } from '../server/db.mjs';
+import { createSyncDb } from '../core/db.mjs';
+import { ensureSchema as ensureMobile } from '../mobile/local/schema.mjs';
 
 const cols = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 const version = (db) => db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value;
@@ -166,5 +168,60 @@ test('le refus suit la vraie découpe du Worker : ligne « -- », « ; » + reto
     const db = legacyDb();
     assert.throws(() => ensureSchema(db, [{ version: 2, up: [bad] }]), /Worker/, JSON.stringify(bad));
     assert.equal(version(db), undefined);
+  }
+});
+
+test('retour du professeur : la colonne arrive sur une base existante (web et mobile), les dépôts sont gardés', async () => {
+  const web = legacyDb();
+  web.prepare("INSERT INTO courses(id, fullname) VALUES (1, 'C')").run();
+  web.prepare("INSERT INTO assignments(id, course_id, name, first_seen, synced_at) VALUES (1, 1, 'D', 0, 0)").run();
+  web.prepare("INSERT INTO submissions(assign_id, status, synced_at) VALUES (1, 'submitted', 0)").run();
+  ensureSchema(web);
+  assert.deepEqual({ ...web.prepare('SELECT status, feedback_json FROM submissions').get() }, { status: 'submitted', feedback_json: null });
+  const mobile = openDb(':memory:');
+  await ensureMobile(createSyncDb(mobile));
+  assert.ok(cols(mobile, 'submissions').includes('feedback_json'));
+});
+
+// ---- Migrations livrées ----
+test('échéances, « fait » et tests : colonnes et tables ajoutées aux bases des deux familles, devoirs et notes gardés', async () => {
+  const mobile = await import('../mobile/local/schema.mjs');
+  const { createSyncDb } = await import('../core/db.mjs');
+  const seed = (db) => {
+    db.exec("INSERT INTO courses(id, fullname) VALUES (3, 'Réseaux')");
+    db.exec("INSERT INTO assignments(id, course_id, name, duedate, first_seen, synced_at) VALUES (7, 3, 'TP', 1800000000, 1, 1)");
+    return db;
+  };
+  const web = seed(legacyDb());
+  ensureSchema(web);
+  const old = openDb(':memory:');
+  for (const q of mobile.SCHEMA) old.exec(q);
+  old.exec("INSERT INTO notes(assign_id, body, updated_at) VALUES (7, 'ma note perso', 1000)");
+  await mobile.ensureSchema(createSyncDb(seed(old)));
+  for (const db of [web, old]) {
+    const a = db.prepare('SELECT name, duedate, extension, gone_at, due_known FROM assignments WHERE id = 7').get();
+    assert.deepEqual({ ...a }, { name: 'TP', duedate: 1800000000, extension: null, gone_at: null, due_known: null }, 'rien n’est déclaré lu avant la première synchro');
+    assert.equal(db.prepare('SELECT body FROM notes WHERE assign_id = 7').get().body, 'ma note perso');
+    db.exec("INSERT INTO done_marks(kind, ref, done_at) VALUES ('assign', 7, 1), ('quiz', 7, 1)");
+    assert.throws(() => db.exec("INSERT INTO done_marks(kind, ref, done_at) VALUES ('quiz', 7, 2)"), /UNIQUE/);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM quizzes').get().n, 0);
+  }
+});
+
+test('tâches personnelles : table ajoutée aux bases des deux familles, numéros jamais repris', async () => {
+  const mobile = await import('../mobile/local/schema.mjs');
+  const { createSyncDb } = await import('../core/db.mjs');
+  const web = legacyDb();
+  ensureSchema(web);
+  const old = openDb(':memory:');
+  for (const q of mobile.SCHEMA) old.exec(q);
+  await mobile.ensureSchema(createSyncDb(old), mobile.MIGRATIONS.filter((m) => m.version < 7));
+  await mobile.ensureSchema(createSyncDb(old));
+  for (const db of [web, old]) {
+    const insert = (uid) => db.prepare('INSERT INTO personal_tasks(uid, title, updated_at) VALUES (?, ?, 1)').run(uid, 'x').lastInsertRowid;
+    const first = Number(insert('a'));
+    db.exec('DELETE FROM personal_tasks');
+    assert.equal(Number(insert('b')), first + 1);
+    assert.throws(() => insert('b'), /UNIQUE/);
   }
 });

@@ -19,7 +19,7 @@ const MESSAGES = {
   timeout: 'Site des bulletins trop lent, réessaie plus tard.',
   tls: 'Certificat du site des bulletins refusé.',
 };
-export const scodocMessage = (code) => MESSAGES[code] ?? MESSAGES.format;
+const scodocMessage = (code) => MESSAGES[code] ?? MESSAGES.format;
 const detailOf = (e) => (/^[A-Z][A-Za-z]{2,60}$/.test(e?.detail ?? '') ? e.detail : '');
 // meta scodoc_error : « code » ou « code:NomDeLException ».
 const messageOf = (stored) => { const [code, detail] = String(stored).split(':'); return `${scodocMessage(code)}${detail ? ` (${detail})` : ''}`; };

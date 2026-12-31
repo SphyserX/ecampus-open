@@ -2,16 +2,15 @@
   import Sheet from '../../../../ui/Sheet.svelte';
   import ChannelRow from '../../../../ui/ChannelRow.svelte';
   import { app, startSync, loadOverview } from './store.svelte.js';
-  import { theme, setTheme } from '../../../../ui/theme.svelte.js';
+  import ThemeRows from '../../../../ui/ThemeRows.svelte';
   import { ui } from './store.svelte.js';
-  import { syncAgo, bytes } from '../../../../ui/format.js';
+  import { syncAgo, bytes, importSummary } from '../../../../ui/format.js';
   import { toast } from './toast.js';
   import { saveDocument, openDocument } from '../../../platform/capacitor.mjs';
   import { notifyState, askNotify, askExact, backgroundHours, setBackgroundHours } from '../../../platform/notify.mjs';
   import { update, checkUpdate, installUpdate, setChannel } from './update.svelte.js';
 
   let { open = false, onclose } = $props();
-  const MODES = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']];
   const build = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(__BUILD__)).replace(':', 'h');
   const expired = $derived(/invalidtoken/.test(app.data?.sync?.error ?? ''));
   let confirmOut = $state(false);
@@ -32,7 +31,7 @@
   async function save(patch) {
     const prev = prefs;
     prefs = { ...prefs, ...patch };
-    const r = await fetch('/api/notif-prefs', { method: 'PUT', body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, ann: prefs.ann, msg: prefs.msg }) });
+    const r = await fetch('/api/notif-prefs', { method: 'PUT', body: JSON.stringify({ assign: prefs.assign, exam: prefs.exam, news: prefs.news, grades: prefs.grades, absences: prefs.absences, ann: prefs.ann, msg: prefs.msg, edt: prefs.edt }) });
     prefs = r.ok ? await r.json() : prev;
   }
   const toggle = (key, tok) => save({ [key]: prefs[key].includes(tok) ? prefs[key].filter((x) => x !== tok) : [...prefs[key], tok] });
@@ -62,11 +61,12 @@
   }
   async function deleteAll() { await fetch('/api/files', { method: 'DELETE' }); await loadFiles(); ui.rev++; toast('Fichiers supprimés du téléphone.'); }
 
-  // Notes perso : export dans un fichier choisi, import d'un export (la note la plus récente l'emporte).
+  // Notes et tâches perso : export dans un fichier choisi, import d'un export (la version la plus récente l'emporte).
   async function exportNotes() {
     const data = await (await fetch('/api/notes/export')).json();
-    if (!data.notes.length) { toast('Aucune note à exporter.'); return; }
-    try { await saveDocument(`notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2)); toast(`${data.notes.length} note${data.notes.length > 1 ? 's' : ''} exportée${data.notes.length > 1 ? 's' : ''}.`); } catch (e) { if (e.code !== 'cancelled') toast(e.code === 'noapp' ? e.message : 'Export impossible.'); }
+    const n = data.notes.length, t = data.tasks.length;
+    if (!n && !t && !data.aliases.length) { toast('Aucune note ni tâche à exporter.'); return; }
+    try { await saveDocument(`notes-ecampus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2)); toast(`Exporté : ${n} note${n > 1 ? 's' : ''}${t ? `, ${t} tâche${t > 1 ? 's' : ''}` : ''}.`); } catch (e) { if (e.code !== 'cancelled') toast(e.code === 'noapp' ? e.message : 'Export impossible.'); }
   }
   async function importNotes() {
     let text;
@@ -74,11 +74,11 @@
     const r = await fetch('/api/notes/import', { method: 'POST', body: text });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { toast(j.error ?? 'Import impossible.'); return; }
-    toast(`Import : ${j.added} ajoutée(s), ${j.replaced} remplacée(s), ${j.kept} gardée(s) (plus récente ici).`, { ms: 6000 });
-    ui.rev++;
+    toast(importSummary(j), { ms: 6000 });
+    ui.rev++; loadOverview();
   }
 
-  // Déconnexion : jeton effacé et toutes les données locales supprimées (devoirs, notes perso comprises).
+  // Déconnexion : jeton effacé et toutes les données locales supprimées (devoirs, notes et tâches perso comprises).
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
     confirmOut = false;
@@ -115,12 +115,24 @@
         </div>
       </div>
       <div class="setrow">
-        <span class="lb">Nouveaux devoirs</span>
-        <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs" onclick={() => save({ news: !prefs.news })}></button>
+        <span class="lb">Nouveaux devoirs et dates changées</span>
+        <button class="switch" role="switch" aria-checked={prefs.news} aria-label="Nouveaux devoirs et dates changées" onclick={() => save({ news: !prefs.news })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Nouvelles notes<span class="hint">Devoir noté ou bulletin</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.grades} aria-label="Nouvelles notes" onclick={() => save({ grades: !prefs.grades })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Absences à justifier<span class="hint">Une alerte par nouvelle absence</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.absences} aria-label="Absences à justifier" onclick={() => save({ absences: !prefs.absences })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Annonces des professeurs</span>
         <button class="switch" role="switch" aria-checked={prefs.ann} aria-label="Annonces des professeurs" onclick={() => save({ ann: !prefs.ann })}></button>
+      </div>
+      <div class="setrow">
+        <span class="lb">Changements d'emploi du temps<span class="hint">Cours annulé, ajouté, déplacé ou salle changée. Vérifié à l'ouverture de l'appli</span></span>
+        <button class="switch" role="switch" aria-checked={prefs.edt} aria-label="Changements d'emploi du temps" onclick={() => save({ edt: !prefs.edt })}></button>
       </div>
       <div class="setrow">
         <span class="lb">Messages sur l'appli<span class="hint">Pannes connues, informations importantes</span></span>
@@ -182,19 +194,14 @@
       <button class="switch" role="switch" aria-checked={files?.wifiOnly ?? true} aria-label="Télécharger en Wi-Fi seulement" disabled={!files} onclick={() => setWifi(!files.wifiOnly)}></button>
     </div>
     <div class="setrow">
-      <span class="lb">Notes perso<span class="hint">Sauvegarde dans un fichier, ou reprise d'une sauvegarde</span></span>
+      <span class="lb">Notes et tâches perso<span class="hint">Avec les noms de matières, dans un fichier à garder ou à reprendre</span></span>
       <span class="tbtns"><button class="tbtn" onclick={exportNotes}>Exporter</button><button class="tbtn" onclick={importNotes}>Importer</button></span>
     </div>
   </div>
 
   <h3 class="setlabel">Affichage</h3>
   <div class="group set">
-    <div class="setrow">
-      <span class="lb">Thème</span>
-      <div class="seg" role="group" aria-label="Thème" style="--n:{MODES.length}; --i:{Math.max(0, MODES.findIndex(([k]) => k === theme.pref))}">
-        {#each MODES as [k, label]}<button aria-pressed={theme.pref === k} onclick={() => setTheme(k)}>{label}</button>{/each}
-      </div>
-    </div>
+    <ThemeRows />
   </div>
 
   <h3 class="setlabel">Appli</h3>
@@ -219,7 +226,7 @@
     <div class="group set out">
       {#if confirmOut}
         <div class="setgroup">
-          <span class="lb">Tout effacer de ce téléphone ?<span class="hint">Le jeton et toutes les données de l'appli, notes perso comprises. Tes dépôts sur eCampus ne bougent pas.</span></span>
+          <span class="lb">Tout effacer de ce téléphone ?<span class="hint">Le jeton et toutes les données de l'appli, notes et tâches perso comprises. Tes dépôts sur eCampus ne bougent pas.</span></span>
           <div class="sheet-actions"><button class="btn" onclick={() => (confirmOut = false)}>Annuler</button><button class="btn danger" onclick={logout}>Tout effacer</button></div>
         </div>
       {:else}

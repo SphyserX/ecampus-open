@@ -6,6 +6,7 @@ import { createWriteStream } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { keepAbsences, publicationSetting, published } from '../../core/absences.mjs';
 
 export function nodeDriver(path = ':memory:') {
   const db = new DatabaseSync(path);
@@ -22,8 +23,8 @@ export function nodeDriver(path = ':memory:') {
 }
 
 // Client ScoDoc des tests, même déroulé que Scodoc.java : doAuth.php, formulaire du CAS, ticket, puis data.php.
-// `evaluation` : notes de la promo à cette évaluation au lieu du bulletin.
-async function scodocFetch(fetchImpl, base, creds, evaluation = null) {
+// `evaluation` : notes de la promo à cette évaluation au lieu du bulletin. `setting` : lit le réglage de publication des absences.
+async function scodocFetch(fetchImpl, base, creds, evaluation, setting) {
   const jar = new Map();
   const req = async (url, init = {}) => {
     const u = new URL(url);
@@ -62,13 +63,15 @@ async function scodocFetch(fetchImpl, base, creds, evaluation = null) {
   const out = [];
   for (const s of await query('semestresEtudiant')) {
     const id = String(s.formsemestre_id);
-    const r = (await query('relevéEtudiant', { semestre: id }))['relevé'] ?? {};
+    const response = await query('relevéEtudiant', { semestre: id });
+    const r = response['relevé'] ?? {};
     const { publie, ues, ressources, saes, options } = r;
     const sem = r.semestre ?? {};
     out.push({ id, semestre: { formsemestre_id: s.formsemestre_id, titre_num: s.titre_num, titre: s.titre, date_debut: s.date_debut },
-      releve: { publie, ues, ressources, saes, options, semestre: { numero: sem.numero, annee_universitaire: sem.annee_universitaire, date_debut: sem.date_debut, notes: sem.notes, rang: sem.rang, ECTS: sem.ECTS } } });
+      releve: { publie, ues, ressources, saes, options, semestre: { numero: sem.numero, annee_universitaire: sem.annee_universitaire, date_debut: sem.date_debut, notes: sem.notes, rang: sem.rang, ECTS: sem.ECTS } }, response });
   }
-  return { semestres: out };
+  const publication = out.length ? await setting(query) : null;
+  return { semestres: out.map(({ response, ...s }) => ({ ...s, absences: published(publication, response['relevé']) ? keepAbsences(response) : null })) };
 }
 
 // root : dossier des fichiers téléchargés ; net : état du réseau simulé ({ connected, metered }), modifiable par les tests.
@@ -77,6 +80,13 @@ async function scodocFetch(fetchImpl, base, creds, evaluation = null) {
 export function nodeNet({ fetchImpl = fetch, login = null, root = null, net = { connected: true, metered: false }, scodocBase = null } = {}) {
   let token = null, site = null;
   let creds = null, blocked = false, captured = null;
+  // Réglage de publication des absences, demandé une fois par jour au plus (Scodoc.java le garde de même).
+  let kept = null;
+  const setting = async (query) => {
+    if (kept && Date.now() - kept.at < 86400e3) return kept.setting;
+    kept = { at: Date.now(), setting: publicationSetting(await query('donnéesAuthentification')) };
+    return kept.setting;
+  };
   return {
     net,
     network: async () => ({ ...net }),
@@ -115,14 +125,14 @@ export function nodeNet({ fetchImpl = fetch, login = null, root = null, net = { 
       return back;
     },
     credentials: async () => ({ stored: !!creds, blocked: !!creds && blocked, user: creds?.user ?? null }),
-    forgetCredentials: async () => { creds = null; blocked = false; },
+    forgetCredentials: async () => { creds = null; blocked = false; kept = null; },
     // Pour les tests : identifiants posés ou changés directement.
     setCredentials: (c) => { creds = c; blocked = false; },
     scodocNotes(id) { return this.scodoc(id); },
     async scodoc(evaluation = null) {
       if (!creds) throw Object.assign(new Error('nocreds'), { code: 'nocreds' });
       if (blocked) throw Object.assign(new Error('blocked'), { code: 'blocked' });
-      try { return await scodocFetch(fetchImpl, scodocBase, creds, evaluation); } catch (e) {
+      try { return await scodocFetch(fetchImpl, scodocBase, creds, evaluation, setting); } catch (e) {
         if (e.code === 'refused') blocked = true;
         throw Object.assign(new Error(e.code ?? 'network'), { code: e.code ?? 'network' });
       }

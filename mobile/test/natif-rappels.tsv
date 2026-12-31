@@ -1,0 +1,94 @@
+now	1800000000
+seuils	3d,1d,3h,30m
+devoir	1	Devoir 1	Réseaux locaux	1800518400	1800518400	1	0	0	0	0	0	0
+devoir	2	Devoir 2	Réseaux locaux	1800432000	1799913600	1	0	0	0	0	0	0
+devoir	3	Devoir 3	Réseaux locaux	1800345600	1800345600	1	1	0	0	0	0	0
+devoir	4	Devoir 4	Réseaux locaux	1800345600	1800345600	1	1	0	0	0	1	0
+devoir	5	Devoir 5	Électronique	1799827200	1799827200	1	0	1799913600	0	0	0	0
+devoir	6	Devoir 6	Électronique	1800262800	1800262800	1	0	1799913600	0	0	0	0
+devoir	7	Devoir 7	Algèbre	1800432000	1800432000	1	0	1800086400	1	0	0	0
+devoir	8	Devoir 8	Algèbre	1800432000	1800432000	1	0	1800086400	0	1	0	0
+devoir	9	Devoir 9	Algèbre	0	1800086400	1	0	1800086400	0	0	0	0
+devoir	10	Devoir 10	Algèbre	1800604800	1800777600	1	0	1800086400	0	0	0	0
+devoir	12	Devoir 12	Algèbre	1800691200	0	1	0	1800086400	0	0	0	0
+devoir	13	Devoir 13	Algèbre	1800777600		1	0	1800086400	0	0	0	0
+devoir	14	Devoir 14	Algèbre	1800691220	1800691200	1	0	1800086400	0	0	0	0
+devoir	15	Devoir 15	Algèbre	1800172800	1800172800	1	0	1800086400	0	0	0	1
+devoir	16	Devoir 16	Algèbre	1800172800	1800172800	1	0	1800086400	0	0	0	0
+devoir	17	Devoir 17	Algèbre	1800172800	1800172800	1	0	1800086400	0	0	1	1
+devoir	18	Devoir 18	Algèbre	1799827200	1799827200	1	0	1800086400	0	0	0	1
+devoir	19	Devoir 19	Algèbre	1800172800	1800172800	1	0	1800086400	0	0	0	0
+devoir	20	Devoir 20	Algèbre	1800172800	1800172800	1	0	1800086400	0	0	0	0
+devoir	21	Devoir 21	Algèbre	1800172800	1800172800	1	0	1800086400	1	1	1	0
+test	74	Sans cours		1800172800
+test	71	QCM	Réseaux locaux	1800345600
+perso	5	Sans date		0	0
+perso	4	Passée	Réseaux locaux	1799913600	0
+perso	2	Acheter un câble		1800176400	0
+perso	3	Déjà faite	Réseaux locaux	1800345600	1
+perso	1	Relire le chapitre 3	Algèbre	1800432000	0
+rappel	1845970943	1800003600	À rendre dans 3 jours : Devoir 6	Électronique · lun. 18 janv., 10h00	#/a/6	assignId	6	1800262800	0
+rappel	589853699	1800086400	À rendre dans 3 jours : Devoir 4	Réseaux locaux · mar. 19 janv., 09h00	#/a/4	assignId	4	1800345600	0
+rappel	692710355	1800086400	À rendre demain : Devoir 16	Algèbre · dim. 17 janv., 09h00	#/a/16	assignId	16	1800172800	0
+rappel	416439441	1800086400	À rendre demain : Devoir 19	Algèbre · dim. 17 janv., 09h00	#/a/19	assignId	19	1800172800	0
+rappel	417784633	1800086400	À rendre demain : Devoir 20	Algèbre · dim. 17 janv., 09h00	#/a/20	assignId	20	1800172800	0
+rappel	561083856	1800086400	Test qui ferme demain : Sans cours	dim. 17 janv., 09h00	#/	quizId	74	1800172800	0
+rappel	1400972841	1800086400	Test qui ferme dans 3 jours : QCM	Réseaux locaux · mar. 19 janv., 09h00	#/	quizId	71	1800345600	0
+rappel	1466484451	1800086400	PAS ENCORE RENDU : Devoir 21	Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance dim. 17 janv., 09h00.	#/a/21	assignId	21	1800172800	1
+rappel	882688897	1800090000	À faire demain : Acheter un câble	dim. 17 janv., 10h00	#/p/2	persoId	2	1800176400	0
+rappel	1884068399	1800162000	À rendre dans 3 heures : Devoir 16	Algèbre · dim. 17 janv., 09h00	#/a/16	assignId	16	1800172800	0
+rappel	500474631	1800162000	À rendre dans 3 heures : Devoir 19	Algèbre · dim. 17 janv., 09h00	#/a/19	assignId	19	1800172800	0
+rappel	501819823	1800162000	À rendre dans 3 heures : Devoir 20	Algèbre · dim. 17 janv., 09h00	#/a/20	assignId	20	1800172800	0
+rappel	1550764698	1800162000	Test qui ferme dans 3 heures : Sans cours	dim. 17 janv., 09h00	#/	quizId	74	1800172800	0
+rappel	1282077737	1800162000	PAS ENCORE RENDU : Devoir 21	Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance dim. 17 janv., 09h00.	#/a/21	assignId	21	1800172800	1
+rappel	1000279325	1800165600	À faire dans 3 heures : Acheter un câble	dim. 17 janv., 10h00	#/p/2	persoId	2	1800176400	0
+rappel	1298855356	1800169200	PAS ENCORE RENDU : Devoir 21	Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance dim. 17 janv., 09h00.	#/a/21	assignId	21	1800172800	1
+rappel	401482940	1800171000	À rendre dans 30 minutes : Devoir 16	Algèbre · dim. 17 janv., 09h00	#/a/16	assignId	16	1800172800	0
+rappel	416240219	1800171000	À rendre dans 30 minutes : Devoir 19	Algèbre · dim. 17 janv., 09h00	#/a/19	assignId	19	1800172800	0
+rappel	1360999331	1800171000	À rendre dans 30 minutes : Devoir 20	Algèbre · dim. 17 janv., 09h00	#/a/20	assignId	20	1800172800	0
+rappel	1686608596	1800171000	Test qui ferme dans 30 minutes : Sans cours	dim. 17 janv., 09h00	#/	quizId	74	1800172800	0
+rappel	1495442496	1800172800	À rendre dans 3 jours : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
+rappel	207696857	1800172800	À faire dans 3 jours : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
+rappel	225303786	1800174600	À faire dans 30 minutes : Acheter un câble	dim. 17 janv., 10h00	#/p/2	persoId	2	1800176400	0
+rappel	1862748562	1800176400	À rendre demain : Devoir 6	Électronique · lun. 18 janv., 10h00	#/a/6	assignId	6	1800262800	0
+rappel	704945756	1800252000	À rendre dans 3 heures : Devoir 6	Électronique · lun. 18 janv., 10h00	#/a/6	assignId	6	1800262800	0
+rappel	916631957	1800259200	À rendre dans 3 jours : Devoir 1	Réseaux locaux · jeu. 21 janv., 09h00	#/a/1	assignId	1	1800518400	0
+rappel	606631318	1800259200	À rendre demain : Devoir 4	Réseaux locaux · mar. 19 janv., 09h00	#/a/4	assignId	4	1800345600	0
+rappel	1384195222	1800259200	Test qui ferme demain : QCM	Réseaux locaux · mar. 19 janv., 09h00	#/	quizId	71	1800345600	0
+rappel	648137502	1800259200	PAS ENCORE RENDU : Devoir 4	Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance mar. 19 janv., 09h00.	#/a/4	assignId	4	1800345600	1
+rappel	896887430	1800261000	À rendre dans 30 minutes : Devoir 6	Électronique · lun. 18 janv., 10h00	#/a/6	assignId	6	1800262800	0
+rappel	1596312160	1800334800	À rendre dans 3 heures : Devoir 4	Réseaux locaux · mar. 19 janv., 09h00	#/a/4	assignId	4	1800345600	0
+rappel	461279082	1800334800	Test qui ferme dans 3 heures : QCM	Réseaux locaux · mar. 19 janv., 09h00	#/	quizId	71	1800345600	0
+rappel	1872705010	1800334800	PAS ENCORE RENDU : Devoir 4	Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance mar. 19 janv., 09h00.	#/a/4	assignId	4	1800345600	1
+rappel	1889482629	1800342000	PAS ENCORE RENDU : Devoir 4	Ton dépôt est préparé sur le téléphone mais n'est pas envoyé. Échéance mar. 19 janv., 09h00.	#/a/4	assignId	4	1800345600	1
+rappel	478560418	1800343800	À rendre dans 30 minutes : Devoir 4	Réseaux locaux · mar. 19 janv., 09h00	#/a/4	assignId	4	1800345600	0
+rappel	1865033221	1800343800	Test qui ferme dans 30 minutes : QCM	Réseaux locaux · mar. 19 janv., 09h00	#/	quizId	71	1800345600	0
+rappel	1512220115	1800345600	À rendre demain : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
+rappel	176358567	1800345600	À rendre dans 3 jours : Devoir 10	Algèbre · ven. 22 janv., 09h00	#/a/10	assignId	10	1800604800	0
+rappel	190919238	1800345600	À faire demain : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
+rappel	556094511	1800421200	À rendre dans 3 heures : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
+rappel	341770714	1800421200	À faire dans 3 heures : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
+rappel	2098918076	1800430200	À rendre dans 30 minutes : Devoir 2	Réseaux locaux · mer. 20 janv., 09h00	#/a/2	assignId	2	1800432000	0
+rappel	132087733	1800430200	À faire dans 30 minutes : Relire le chapitre 3	Algèbre · mer. 20 janv., 09h00	#/p/1	persoId	1	1800432000	0
+rappel	899854338	1800432000	À rendre demain : Devoir 1	Réseaux locaux · jeu. 21 janv., 09h00	#/a/1	assignId	1	1800518400	0
+rappel	1117091242	1800432000	À rendre dans 3 jours : Devoir 12	Algèbre · sam. 23 janv., 09h00	#/a/12	assignId	12	1800691200	0
+rappel	1244305598	1800432020	À rendre dans 3 jours : Devoir 14	Algèbre · sam. 23 janv., 09h00	#/a/14	assignId	14	1800691220	0
+rappel	1855979942	1800507600	À rendre dans 3 heures : Devoir 1	Réseaux locaux · jeu. 21 janv., 09h00	#/a/1	assignId	1	1800518400	0
+rappel	1224240809	1800516600	À rendre dans 30 minutes : Devoir 1	Réseaux locaux · jeu. 21 janv., 09h00	#/a/1	assignId	1	1800518400	0
+rappel	159580948	1800518400	À rendre demain : Devoir 10	Algèbre · ven. 22 janv., 09h00	#/a/10	assignId	10	1800604800	0
+rappel	1158923052	1800518400	À rendre dans 3 jours : Devoir 13	Algèbre · dim. 24 janv., 09h00	#/a/13	assignId	13	1800777600	0
+rappel	1115706552	1800594000	À rendre dans 3 heures : Devoir 10	Algèbre · ven. 22 janv., 09h00	#/a/10	assignId	10	1800604800	0
+rappel	9329307	1800603000	À rendre dans 30 minutes : Devoir 10	Algèbre · ven. 22 janv., 09h00	#/a/10	assignId	10	1800604800	0
+rappel	1133868861	1800604800	À rendre demain : Devoir 12	Algèbre · sam. 23 janv., 09h00	#/a/12	assignId	12	1800691200	0
+rappel	1261083217	1800604820	À rendre demain : Devoir 14	Algèbre · sam. 23 janv., 09h00	#/a/14	assignId	14	1800691220	0
+rappel	2056785001	1800680400	À rendre dans 3 heures : Devoir 12	Algèbre · sam. 23 janv., 09h00	#/a/12	assignId	12	1800691200	0
+rappel	304957613	1800680420	À rendre dans 3 heures : Devoir 14	Algèbre · sam. 23 janv., 09h00	#/a/14	assignId	14	1800691220	0
+rappel	1791561246	1800689400	À rendre dans 30 minutes : Devoir 12	Algèbre · sam. 23 janv., 09h00	#/a/12	assignId	12	1800691200	0
+rappel	1052169210	1800689420	À rendre dans 30 minutes : Devoir 14	Algèbre · sam. 23 janv., 09h00	#/a/14	assignId	14	1800691220	0
+rappel	1175700671	1800691200	À rendre demain : Devoir 13	Algèbre · dim. 24 janv., 09h00	#/a/13	assignId	13	1800777600	0
+rappel	2098616811	1800766800	À rendre dans 3 heures : Devoir 13	Algèbre · dim. 24 janv., 09h00	#/a/13	assignId	13	1800777600	0
+rappel	95349712	1800775800	À rendre dans 30 minutes : Devoir 13	Algèbre · dim. 24 janv., 09h00	#/a/13	assignId	13	1800777600	0
+alerte	779409272	Échéance repoussée	Devoir 2 : mer. 20 janv., 09h00 au lieu de jeu. 14 janv., 09h00 · Réseaux locaux	#/a/2
+alerte	687132368	Échéance retirée	Devoir 9 : plus d'échéance, au lieu du sam. 16 janv., 09h00 · Algèbre	#/a/9
+alerte	1231770956	Échéance avancée	Devoir 10 : ven. 22 janv., 09h00 au lieu de dim. 24 janv., 09h00 · Algèbre	#/a/10
+alerte	1248548575	Échéance fixée	Devoir 12 : sam. 23 janv., 09h00 · Algèbre	#/a/12

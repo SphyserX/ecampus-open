@@ -3,16 +3,34 @@
   import SettingsButton from './SettingsButton.svelte';
   import { app, ui } from '$plateforme';
   import { dayLabel, time } from './format.js';
-  import { link } from './nav.svelte.js';
+  import { link, route } from './nav.svelte.js';
   import { ecampusLink } from './ecampus.js';
 
   let data = $state(null);
   let error = $state('');
   let tab = $state('ann');
   let open = $state({});
+  // Annonce demandée par un résultat de recherche (#/news/<annonce>) : dépliée et montrée.
+  const wanted = $derived(Number(route.hash.match(/^#\/news\/(\d+)/)?.[1]) || 0);
   $effect(() => {
     ui.rev; ui.sync;
-    fetch('/api/news').then((r) => r.json()).then((j) => (data = j)).catch(() => (error = 'Impossible de charger les annonces.'));
+    fetch(wanted ? `/api/news?id=${wanted}` : '/api/news').then((r) => r.json()).then((j) => (data = j)).catch(() => (error = 'Impossible de charger les annonces.'));
+  });
+  let pageEl = $state();
+  let shown = 0;
+  $effect(() => {
+    const id = wanted;
+    if (!id) { shown = 0; return; }
+    if (shown === id || !data?.announcements.some((a) => a.id === id) || !pageEl) return;
+    tab = 'ann';
+    open[id] = true;
+    requestAnimationFrame(() => {
+      const el = pageEl.querySelector(`[data-ann="${id}"]`);
+      if (!el) return;
+      shown = id;
+      el.scrollIntoView({ block: 'start', behavior: 'instant' });
+      el.focus({ preventScroll: true });
+    });
   });
 
   // Un seul format de date : « Aujourd'hui, 14h05 », « Hier, 9h00 », « lun. 7 déc., 9h00 ».
@@ -20,7 +38,7 @@
   const long = (html) => html.replace(/<[^>]*>/g, '').length > 260;
 </script>
 
-<main class="screen page-inner" aria-label="Annonces">
+<section class="screen page-inner" aria-label="Annonces" bind:this={pageEl}>
   <header class="appbar"><div class="grow"><h1>Annonces</h1></div><SettingsButton /></header>
   <div class="segbar"><div class="seg wide" role="group" aria-label="Type" style="--n:2; --i:{tab === 'ann' ? 0 : 1}">
     <button aria-pressed={tab === 'ann'} onclick={() => (tab = 'ann')}>Annonces{data?.announcements.length ? ` · ${data.announcements.length}` : ''}</button>
@@ -32,7 +50,7 @@
     {#if data?.announcements.length}
       <div class="group">
         {#each data.announcements as a (a.id)}
-          <article class="news">
+          <article class="news" data-ann={a.id} tabindex="-1">
             <h2>{a.subject}</h2>
             <p class="meta-line">{[a.course, a.author, when(a.created)].filter(Boolean).join(' · ')}</p>
             <div class="prose small" class:clamp={long(a.message) && !open[a.id]}>{@html a.message}</div>
@@ -54,4 +72,4 @@
       </div>
     {:else if data}<div class="empty"><Icon name="bell" /><b>Aucune notification</b></div>{/if}
   {/if}
-</main>
+</section>

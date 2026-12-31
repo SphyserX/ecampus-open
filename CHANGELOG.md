@@ -2,6 +2,32 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.8.0
+
+### Nouveautés
+- **Cinq thèmes de couleurs** : Béton, Lagon, Lavande, Rose et Encre, chacun en clair et en sombre. Réglages, Affichage.
+- **Tâches perso.** Le bouton « + » de « À rendre » ajoute tes propres tâches, avec une date et une matière si tu veux. Elles ont leurs rappels et restent dans l'appli : rien n'est envoyé à eCampus.
+- **Marquer comme fait.** Un devoir rendu autrement, un test ou une tâche se marque « Fait » et ne sonne plus.
+- **Tests eCampus.** Ceux qui ferment bientôt apparaissent dans « À rendre », avec leurs rappels.
+- **Prolongations.** Si un prof t'accorde un délai, l'appli affiche et rappelle la nouvelle date. Une échéance déplacée te prévient.
+- **Retour du prof.** La note, le commentaire et les fichiers corrigés s'affichent sur le devoir, et une notification te prévient. Elle ne montre jamais la note.
+- **Absences et retards**, sous la moyenne de l'onglet Notes, si ton IUT les publie. Une notification te prévient d'une absence à justifier.
+- **Simulateur de moyenne.** Dans Notes, « Simuler » montre l'effet d'une note à venir ou changée sur tes moyennes. Rien n'est enregistré.
+- **Emploi du temps.** Une notification te prévient d'un cours annulé, déplacé ou qui change de salle dans les sept jours, et d'un examen à toute date.
+- **Recherche.** La loupe de « À rendre » trouve aussi les fichiers, les liens et les annonces de tes cours.
+- **Export.** Réglages, Compte : notes et tâches perso s'enregistrent dans un fichier, et s'importent sur un autre appareil.
+
+### Corrections
+- Un devoir supprimé par le prof ne reste plus dans la liste.
+- Les retards de plus de 30 jours sont rangés dans « Anciens » et ne comptent plus dans la pastille rouge.
+- La variable `ICAL_URL` accepte aussi un lien d'emploi du temps en `webcals://`.
+- Un mot de passe déjà refusé, donc pas renvoyé à l'université, ne compte plus comme un essai raté.
+- Accessibilité : chaque page a son contenu principal repéré, et les jours de l'agenda sont annoncés avec leur date.
+
+### À savoir
+- Un devoir noté sans dépôt (oral, papier) passe dans les rendus et n'a plus de rappel.
+- Chaque nouvelle notification se coupe dans Réglages, Rappels.
+
 ## 1.7.0
 
 ### Nouveautés

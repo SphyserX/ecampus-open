@@ -29,6 +29,47 @@ function slowBody({ kb, kbps }) {
   return new Response(stream, { headers: { 'content-type': 'application/pdf', 'content-length': String(kb * 1024) } });
 }
 
+// Absences et retards tels que la passerelle les joint au relevé, dans ses deux formats : lus dans ScoDoc, ou tenus par la
+// passerelle (« passerelle » : justifie en texte, matière en texte, pas de dateFin). `extra` : absences de plus, à justifier.
+function fakeAbsences(format, extra = 0) {
+  const local = format === 'passerelle';
+  const entry = (date, debut, fin, statut, justifie, matiere) => [date, {
+    debut, fin, statut, justifie: local ? String(justifie) : justifie, enseignant: 'PROF-FICTIF',
+    ...(local ? { matiere: 'R101', matiereComplet: matiere === 501 ? 'R101 - Cours fictif 1' : String(matiere) }
+      : { idAbs: debut, idJustif: justifie ? [7] : [], matiereComplet: matiere, dateFin: date }),
+  }];
+  const list = [entry('2026-12-16', 8, 10, 'absent', false, 501), entry('2026-12-16', 14, 16, 'present', false, 501),
+    entry('2026-12-09', 10.5, 12, 'retard', false, 'Non défini'), entry('2026-11-24', 8, 18, 'absent', true, 999),
+    ...Array.from({ length: extra }, (_, i) => entry(`2026-12-${18 + i}`, 14, 16, 'absent', false, 'Non défini'))];
+  const absences = {};
+  for (const [date, a] of list) (absences[date] ??= []).push(a);
+  const n = (demi) => ({ journee: demi / 2, demi, heure: demi * 4, compte: demi });
+  return { absences, totauxAbsences: { present: n(1), retard: { ...n(1), justifie: n(0), non_justifie: n(1) },
+    absent: { ...n(3 + extra), justifie: n(2), non_justifie: n(1 + extra) }, total: n(5 + extra) } };
+}
+
+// Retour du professeur tel que mod_assign_get_submission_status le renvoie (Moodle 4.5, bloc « feedback ») : note mise en
+// forme, date, commentaire (plugin « comments »), fichiers de retour (« file ») et PDF annoté (« editpdf », zone « download » ;
+// ses autres zones sont des fichiers de travail, dont les images de chaque page). f : { grade, comment, files }.
+function feedbackBlock(base, id, f) {
+  const at = f.date ?? Math.floor(Date.now() / 1000);
+  const file = (component, area, filename) => ({ filename, filepath: '/', filesize: 14, mimetype: 'application/pdf', isexternalfile: false,
+    fileurl: `${base}/webservice/pluginfile.php/1/${component}/${area}/${id}/${filename}`, timemodified: at });
+  const area = (component, name, files) => ({ area: name, files: files.map((n) => file(component, name, n)) });
+  return {
+    ...(f.grade == null ? {} : { grade: { id: 800 + id, assignment: id, userid: 42, attemptnumber: f.attempt ?? 0, timecreated: at, timemodified: at, grader: -1, grade: '14.00000' } }),
+    gradefordisplay: f.grade?.replace(' / ', '&nbsp;/&nbsp;') ?? null,
+    gradeddate: f.grade == null ? null : at,
+    plugins: [
+      { type: 'comments', name: 'Feedback comments', fileareas: [area('assignfeedback_comments', 'feedback', [])],
+        editorfields: [{ name: 'comments', description: 'Feedback comments', text: f.comment ?? '', format: 1 }] },
+      { type: 'file', name: 'Feedback files', fileareas: [area('assignfeedback_file', 'feedback_files', f.files ? ['corrige.pdf'] : [])] },
+      { type: 'editpdf', name: 'Annotate PDF', fileareas: [area('assignfeedback_editpdf', 'download', f.files ? ['annote.pdf'] : []),
+        area('assignfeedback_editpdf', 'pages', f.files ? ['image_page0.png'] : [])] },
+    ],
+  };
+}
+
 export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK_TOKEN, samlStyle = 'plain' } = {}) {
   const day = 86400;
   const now = () => Math.floor(Date.now() / 1000);
@@ -39,22 +80,29 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
   // Token en vigueur : /__rotate?to=<32 hex> le change (le token précédent devient invalide, la connexion rend le nouveau).
   let valid = token;
   // fileTime / fileBody : version du support de cours ; /__touch en publie une nouvelle (fichier modifié sur eCampus).
-  const state = { calls: 0, byFunction: {}, saved: [], drafts: new Map(), submitted: [], invalid: [], fileTime: 1798000000, fileBody: 'contenu fictif', extraAssign: 0, opts: new Map() };
-  const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: now() + 200 * day });
+  const state = { calls: 0, byFunction: {}, saved: [], drafts: new Map(), submitted: [], invalid: [], fileTime: 1798000000, fileBody: 'contenu fictif', extraAssign: 0, opts: new Map(), feedback: new Map() };
+  const course = (i) => ({ id: 100 + i, fullname: `2026_Cours fictif ${i}_(RT1R${String(i).padStart(2, '0')})`, shortname: `RT1R${String(i).padStart(2, '0')}`, enddate: state.course.get(100 + i)?.enddate ?? now() + 200 * day });
   // Devoirs ajoutés par /__newassign : numéros propres à ce lancement du faux eCampus, jamais déjà vus par l'appli.
   const extraBase = 20000 + (Date.now() % 100000) * 10;
+
+  // Ce que le prof change, par numéro : assign.get(id) = { duedate, extension (prolongation propre à l'étudiant), removed, access } ;
+  // access : 'hidden' (caché par le prof) ou 'restricted' (accès restreint, encore annoncé sur la page du cours). Moodle ne donne alors pas
+  // le devoir mais un avertissement « module » (itemid : cmid), et core_course_get_contents ne cite que le second (uservisible faux).
+  // course.get(id) = { enddate, warning (cours illisible : avertissement, absent de « courses »), empty (cours absent de la réponse, sans avertissement) }.
+  // quizzes : tests { cmid, course, name, closes, done } ; un test terminé (done) n'a plus d'évènement à action, comme sur Moodle.
+  state.assign = new Map(); state.course = new Map(); state.quizzes = [];
   const aid = (ci, k) => (k < assignmentsPerCourse ? 1000 + ci * 10 + k : extraBase + k - assignmentsPerCourse);
   // /__newassign publie un devoir de plus dans le premier cours (test des alertes « nouveau devoir »).
   const assignments = (c, ci) => Array.from({ length: assignmentsPerCourse + (ci === 1 ? state.extraAssign : 0) }, (_, k) => ({
     id: aid(ci, k), cmid: k < assignmentsPerCourse ? 5000 + ci * 10 + k : aid(ci, k) + 100000, name: k === 2 ? `TP${ci} groupe A2` : `Devoir ${ci}.${k}`,
-    intro: state.evil && ci === 1 && k === 0 ? EVIL : `<p>Consigne du devoir ${ci}.${k}</p>`, introattachments: [], duedate: epoch() + (k + 1) * 2 * day, cutoffdate: 0, allowsubmissionsfromdate: 0,
+    intro: state.evil && ci === 1 && k === 0 ? EVIL : `<p>Consigne du devoir ${ci}.${k}</p>`, introattachments: [], duedate: state.assign.get(aid(ci, k))?.duedate ?? epoch() + (k + 1) * 2 * day, cutoffdate: 0, allowsubmissionsfromdate: 0,
     submissiondrafts: 0, requiresubmissionstatement: 0, teamsubmission: state.opts.get(aid(ci, k))?.team ? 1 : 0,
     configs: [
       { plugin: 'file', name: 'enabled', value: '1' }, { plugin: 'file', name: 'maxfilesubmissions', value: '3' },
       { plugin: 'file', name: 'maxsubmissionsizebytes', value: '10485760' }, { plugin: 'file', name: 'filetypeslist', value: ci === 3 && k === 1 ? 'image' : '.pdf .zip' },
       { plugin: 'onlinetext', name: 'enabled', value: state.opts.get(aid(ci, k))?.text ? '1' : '0' },
     ],
-  }));
+  })).filter((a) => !state.assign.get(a.id)?.removed);
   // Calculée à chaque appel : sur un Worker, Date.now() vaut 0 tant qu'aucune requête n'a commencé.
   const getList = () => Array.from({ length: courses }, (_, i) => course(i + 1));
 
@@ -68,7 +116,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     mod_assign_get_submission_status: { required: [['assignid', 'i']], optional: [['userid', 'i'], ['groupid', 'i']] },
     core_course_get_contents: { required: [['courseid', 'i']], optional: [[/^options\[\d+\]\[(name|value)\]$/, 's']] },
     core_calendar_get_calendar_monthly_view: { required: [['year', 'i'], ['month', 'i']], optional: [['courseid', 'i'], ['categoryid', 'i'], ['includenavigation', 'b'], ['mini', 'b'], ['day', 'i'], ['view', 's']] },
-    gradereport_user_get_grade_items: { required: [['courseid', 'i']], optional: [['userid', 'i'], ['groupid', 'i']] },
+    core_calendar_get_action_events_by_timesort: { optional: [['timesortfrom', 'i'], ['timesortto', 'i'], ['aftereventid', 'i'], ['limitnum', 'i'], ['limittononsuspendedevents', 'b'], ['userid', 'i'], ['searchvalue', 's']] },
     mod_forum_get_forums_by_courses: { optional: [[/^courseids\[\d+\]$/, 'i']] },
     mod_forum_get_forum_discussions: { required: [['forumid', 'i']], optional: [['sortorder', 'i'], ['page', 'i'], ['perpage', 'i'], ['groupid', 'i']] },
     message_popup_get_popup_notifications: { required: [['useridto', 'i']], optional: [['newestfirst', 'b'], ['limit', 'i'], ['offset', 'i']] },
@@ -91,33 +139,57 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
   }
 
   const findAssign = (id) => getList().flatMap((c, i) => assignments(c, i + 1)).find((x) => x.id === id);
+  const quizEvents = () => state.quizzes.map((q) => ({ id: 800000 + q.cmid, name: `${q.name} se termine`, activityname: q.name, timestart: q.closes, timesort: q.closes, course: { id: q.course }, eventtype: 'close', modulename: 'quiz', instance: q.cmid, url: `${state.base}/mod/quiz/view.php?id=${q.cmid}`, overdue: false, done: !!q.done }));
+  // Une prolongation ajoute un évènement personnel (« extension ») ; celui de l'échéance d'origine reste.
+  const extensionEvents = () => getList().flatMap((c, i) => assignments(c, i + 1)).filter((a) => state.assign.get(a.id)?.extension).map((a) => ({ id: 900000 + a.id, name: `Prolongation pour ${a.name}`, activityname: a.name, timestart: state.assign.get(a.id).extension, eventtype: 'extension', modulename: 'assign', instance: a.cmid, url: `${state.base}/mod/assign/view.php?id=${a.cmid}`, overdue: false }));
   const fns = {
     core_webservice_get_site_info: () => ({ userid: 42, sitename: 'Faux eCampus', release: '4.5 (fictif)', functions: [] }),
     core_enrol_get_users_courses: () => getList(),
     core_group_get_course_user_groups: () => ({ groups: [{ name: 'Groupe B1' }] }),
-    mod_assign_get_assignments: () => ({ courses: getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })) }),
+    mod_assign_get_assignments: (p) => {
+      // Comme Moodle : un cours refusé manque dans « courses » et porte un avertissement.
+      const asked = Object.entries(p).filter(([k]) => k.startsWith('courseids[')).map(([, v]) => Number(v));
+      const list = getList().map((c, i) => ({ id: c.id, assignments: assignments(c, i + 1) })).filter((c) => !asked.length || asked.includes(c.id));
+      const blocked = list.flatMap((c) => c.assignments).filter((a) => state.assign.get(a.id)?.access);
+      for (const c of list) c.assignments = c.assignments.filter((a) => !blocked.includes(a));
+      return {
+        courses: list.filter((c) => !state.course.get(c.id)?.warning && !state.course.get(c.id)?.empty),
+        warnings: list.filter((c) => state.course.get(c.id)?.warning).map((c) => ({ item: 'course', itemid: c.id, warningcode: '1', message: 'No access rights in course context' }))
+          .concat(blocked.map((a) => ({ item: 'module', itemid: a.cmid, warningcode: '1', message: 'No access rights in module context' }))),
+      };
+    },
     mod_assign_get_submission_status: (p) => {
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
       const a = findAssign(Number(p.assignid));
       const files = (saved?.files ?? []).map((f) => ({ filename: f.name, filepath: '/', filesize: f.bytes.length, mimetype: 'application/octet-stream', isexternalfile: false,
         fileurl: `${state.base}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/${saved.area}/${encodeURIComponent(f.name)}`, timemodified: now() }));
       const status = !saved ? 'new' : a?.submissiondrafts && !state.submitted.includes(Number(p.assignid)) ? 'draft' : 'submitted';
-      const closed = a?.cutoffdate && a.cutoffdate < now();
+      const extensionduedate = state.assign.get(Number(p.assignid))?.extension ?? null;
+      const closed = a?.cutoffdate && Math.max(a.cutoffdate, extensionduedate) < now();
       const plugins = [{ type: 'file', name: 'File submissions', fileareas: [{ area: 'submission_files', files }] }];
       if (a?.configs.some((c) => c.plugin === 'onlinetext' && c.value === '1')) plugins.push({ type: 'onlinetext', name: 'Online text', editorfields: [{ name: 'onlinetext', text: saved?.text ?? '', format: 1 }] });
       const submission = { status, timemodified: now(), plugins };
+      const fb = state.feedback.get(Number(p.assignid));
+      const feedback = fb ? { feedback: feedbackBlock(state.base, Number(p.assignid), fb) } : {};
       // Devoir d'équipe, comme Moodle : la remise du groupe est dans teamsubmission ; celle de l'étudiant reste vide.
-      if (a?.teamsubmission) return { lastattempt: { canedit: !closed, cansubmit: false, submissiongroup: 1, submission: { status: 'new', timemodified: now(), plugins: [] }, teamsubmission: submission } };
-      return { lastattempt: { canedit: !closed, cansubmit: status === 'draft', submission } };
+      if (a?.teamsubmission) return { lastattempt: { canedit: !closed, extensionduedate, cansubmit: false, submissiongroup: 1, submission: { status: 'new', timemodified: now(), plugins: [] }, teamsubmission: submission }, ...feedback };
+      return { lastattempt: { canedit: !closed, extensionduedate, cansubmit: status === 'draft', submission }, ...feedback };
     },
     core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
-      { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [] },
+      { id: 5000 + (Number(p.courseid) - 100) * 10, name: 'Un devoir', modname: 'assign', url: `${state.base}/mod/assign/view.php?id=${5000 + (Number(p.courseid) - 100) * 10}`, description: '', contents: [], uservisible: !state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.access },
       { id: 9000 + Number(p.courseid), name: 'Support de cours', modname: 'resource', url: `${state.base}/mod/resource/view.php?id=${9000 + Number(p.courseid)}`, description: '',
         contents: [{ type: 'file', filename: 'support.pdf', filesize: state.big ? state.big.kb * 1024 : state.fileBody.length, fileurl: `${state.base}/pluginfile.php/1/mod_resource/content/0/support.pdf`, timemodified: state.fileTime }] },
-    ] }],
-    core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: Number(p.month) === new Date().getUTCMonth() + 1
-      ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: epoch() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : [] }] }] }),
-    gradereport_user_get_grade_items: () => ({ usergrades: [{ gradeitems: [] }] }),
+    ].filter((m) => m.modname !== 'assign' || !(state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.removed || state.assign.get(1000 + (Number(p.courseid) - 100) * 10)?.access === 'hidden')) }],
+    core_calendar_get_calendar_monthly_view: (p) => ({ weeks: [{ days: [{ events: [...(Number(p.month) === new Date().getUTCMonth() + 1
+      ? [{ id: 700 + Number(p.month), name: 'Devoir 1.0 doit être rendu', timestart: epoch() + 2 * day, course: { id: 101 }, eventtype: 'due', modulename: 'assign', url: `${state.base}/mod/assign/view.php?id=5010`, overdue: false }] : []), ...quizEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month)), ...extensionEvents().filter((e) => new Date(e.timestart * 1000).getUTCMonth() + 1 === Number(p.month))] }] }] }),
+    // Évènements qui demandent encore une action, triés par échéance ; 50 au plus par réponse.
+    core_calendar_get_action_events_by_timesort: (p) => {
+      if (Number(p.limitnum ?? 20) < 1 || Number(p.limitnum ?? 20) > 50) return { exception: 'moodle_exception', errorcode: 'error', message: 'Limit must be between 1 and 50 (inclusive)' };
+      let list = quizEvents().filter((e) => !e.done && e.timesort > now() && e.timesort >= Number(p.timesortfrom ?? 0) && e.timesort <= Number(p.timesortto ?? Infinity)).sort((a, b) => a.timesort - b.timesort || a.id - b.id);
+      if (Number(p.aftereventid)) list = list.slice(list.findIndex((e) => e.id === Number(p.aftereventid)) + 1);
+      list = list.slice(0, Number(p.limitnum ?? 20)).map(({ done, ...e }) => ({ ...e, action: { name: 'Faire le test', url: e.url, itemcount: 1, actionable: true, showitemcount: false } }));
+      return { events: list, firstid: list[0]?.id ?? null, lastid: list.at(-1)?.id ?? null };
+    },
     mod_forum_get_forums_by_courses: () => getList().slice(0, 2).map((c) => ({ id: 300 + c.id, type: 'news', numdiscussions: 1, course: c.id })),
     mod_forum_get_forum_discussions: (p) => ({ discussions: [{ discussion: 900 + Number(p.forumid), name: 'Annonce fictive', message: state.evil ? EVIL : '<p>Bonjour</p>', userfullname: 'Prof Fictif', created: now(), timemodified: now() }] }),
     message_popup_get_popup_notifications: () => ({ notifications: [] }),
@@ -233,14 +305,22 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
         const list = { 1: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 2: [2, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18], 3: ['too low'], 5: [4.5, 6, 7.25, 8, 8.5, 9, 9.5, 10, 10, 10.5, 11, 11.5, 11.75, 12, 12, 12.5, 12.5, 13, 13.25, 13.5, 14, 14, 14.5, 15, 15.5, 16, 17, 18] }[url.searchParams.get('eval')];
         return Response.json(list ?? { erreur: "L'histogramme n'est pas activé" });
       }
-      return Response.json({ 'relevé': { etudiant: { nom: 'FICTIF-NOM', code_ine: 'INE-FICTIF', date_naissance: '01/01/2000' }, publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' }, rang: { value: '7', total: '28' }, etudiant_ine: 'INE-FICTIF' },
+      // Réglages de la passerelle (avec l'identité de la session, que l'appli ne garde pas).
+      if (q === 'donnéesAuthentification') {
+        state.configReads = (state.configReads ?? 0) + 1;
+        return Response.json({ session: 'etudiant', name: 'Étudiant Fictif', statut: 10, config: { afficher_absences: true, liste_dep_publi_absences: 'GEA,RT', ...state.absSetting } });
+      }
+      return Response.json({ ...fakeAbsences(state.absFormat, state.extraAbsence), 'relevé': { etudiant: { nom: 'FICTIF-NOM', code_ine: 'INE-FICTIF', date_naissance: '01/01/2000', dept_acronym: 'RT' }, publie: true, semestre: { numero: 1, annee_universitaire: '2026-2027', notes: { value: '13.50' }, rang: { value: '7', total: '28' }, etudiant_ine: 'INE-FICTIF', absences: { injustifie: 1, total: 3, metrique: '1/2 Jour.' } },
         ues: {
-          'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90', rang: '4', total: '28' }, ECTS: { acquis: 5 } },
-          'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '11.40', moy: '12.30', rang: '15', total: '28' }, ECTS: { acquis: 5 } },
-          'UE 1.3': { titre: 'Programmer (fictif)', moyenne: { value: '9.60', moy: '10.80', rang: '19', total: '28' }, ECTS: { acquis: 0 } },
+          'UE 1.1': { titre: 'Administrer les réseaux (fictif)', moyenne: { value: '14.10', moy: '11.90', rang: '4', total: '28' }, bonus: '00.60', malus: '00.00', ECTS: { acquis: 5, total: 17 },
+            ressources: { R101: { coef: 4, moyenne: '14.00' } }, saes: { SAE11: { coef: 1, moyenne: '11.50' } } },
+          'UE 1.2': { titre: 'Connecter les entreprises (fictif)', moyenne: { value: '11.40', moy: '12.30', rang: '15', total: '28' }, bonus: '00.15', malus: '00.00', ECTS: { acquis: 5, total: 3 },
+            ressources: { R101: { coef: 4, moyenne: '14.00' }, R102: { coef: 1, moyenne: '00.00' } }, saes: { SAE11: { coef: 1, moyenne: '11.50' } } },
+          'UE 1.3': { titre: 'Programmer (fictif)', moyenne: { value: '9.60', moy: '10.80', rang: '19', total: '28' }, bonus: '00.00', malus: '00.00', ECTS: { acquis: 0, total: 1 },
+            ressources: {}, saes: { SAE11: { coef: 1, moyenne: '11.50' } } },
         },
         ressources: {
-          R101: { titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5, 'UE 1.3': 0 } },
+          R101: { id: 501, titre: 'Cours fictif 1', moyenne: {}, evaluations: [{ id: 1, description: 'Contrôle', date: '2026-10-07', coef: '1', note: { value: '14.00', min: '04.50', max: '18.00', moy: '12.10' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0.5, 'UE 1.3': 0 } },
             ...(state.extraGrade ? [{ id: 2, description: 'Partiel fictif', date: '2026-12-16', coef: '2', note: { value: '9.00', min: '02.00', max: '16.50', moy: '10.40' }, poids: { 'UE 1.1': 1, 'UE 1.2': 0, 'UE 1.3': 0 } }] : [])] },
           R102: { titre: 'Cours fictif 2', moyenne: {}, evaluations: [{ id: 3, description: 'TP noté', date: '2026-11-12', coef: '1', note: { value: 'ABS', min: '06.00', max: '17.00', moy: '11.80' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1, 'UE 1.3': 0 } }, { id: 4, description: 'Examen', coef: '2', note: { value: '~', min: '~', max: '~', moy: '~' }, poids: { 'UE 1.1': 0, 'UE 1.2': 1, 'UE 1.3': 0 } }, { id: 6, description: 'Évaluation bloquée', coef: '1', note: {}, poids: {} }] },
           R103: { titre: 'Cours fictif 3', moyenne: {}, evaluations: [] },
@@ -249,7 +329,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     }
     // ---- Faux flux iCal de classe (DS, soutenance et TD à venir) ----
     if (url.pathname === '/cal/ical/G1-FICTIF/schedule.ics') {
-      const at = (h) => new Date((epoch() + h * 3600) * 1000).toISOString().replace(/[-:]|\.\d{3}/g, '');
+      const at = (h) => new Date((Math.floor(epoch() / 3600) + h) * 3600e3).toISOString().replace(/[-:]|\.\d{3}/g, '');
       const ev = (uid, h, summary, desc) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${at(h)}\r\nDTEND:${at(h + 1.5)}\r\nSUMMARY:${summary}\r\nLOCATION:Amphi C\r\nDESCRIPTION:${desc}\r\nEND:VEVENT\r\n`;
       return new Response(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${ev('ds-1', 60, 'R1.04 - Fondamentaux; DS', 'DUPONT Alex\\;Groupe B1')}${ev('sout-1', 120, 'SAE 1.01 - Hygiène informatique; Soutenance', 'Groupe B1')}${ev('td-1', 30, 'R1.04 - Fondamentaux; TD', 'MARTIN Léa\\;Groupe B1')}END:VCALENDAR\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
     }
@@ -280,6 +360,21 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       state.opts.set(Number(url.searchParams.get('assign')), { text: url.searchParams.get('text') === '1', team: url.searchParams.get('team') === '1' });
       return Response.json({ ok: true });
     }
+    // /__prof?assign=ID&due=H&ext=H&removed=1 : échéance et prolongation dans H heures (H négatif : passées ; ext=0 : retirée), devoir retiré ;
+    // access=hidden, restricted ou vide : devoir caché, à accès restreint, ou de nouveau ouvert.
+    // /__prof?course=ID&end=H&warning=1 : fin du cours dans H heures, cours illisible. /__quiz?cmid=ID&closes=H&done=1&name=… : test.
+    if (url.pathname === '/__prof') {
+      const q = url.searchParams, at = (k) => (q.has(k) ? now() + Math.round(Number(q.get(k)) * 3600) : undefined);
+      const set = (map, id, v) => map.set(id, { ...map.get(id), ...Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) });
+      if (q.has('assign')) set(state.assign, Number(q.get('assign')), { duedate: at('due'), extension: q.get('ext') === '0' ? 0 : at('ext'), removed: q.has('removed') ? q.get('removed') === '1' : undefined, access: q.get('access') ?? undefined });
+      if (q.has('course')) set(state.course, Number(q.get('course')), { enddate: at('end'), warning: q.has('warning') ? q.get('warning') === '1' : undefined });
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === '/__quiz') {
+      const q = url.searchParams, cmid = Number(q.get('cmid') ?? 7001), old = state.quizzes.find((x) => x.cmid === cmid);
+      state.quizzes = [...state.quizzes.filter((x) => x.cmid !== cmid), { cmid, course: Number(q.get('course') ?? 101), name: q.get('name') ?? old?.name ?? 'QCM fictif', closes: q.has('closes') ? now() + Math.round(Number(q.get('closes')) * 3600) : old?.closes ?? now() + 2 * day, done: q.get('done') === '1' }];
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/__setsub') {
       const files = (url.searchParams.get('files') || '').split(',').filter(Boolean).map((name) => ({ name: paramFile(name), bytes: new TextEncoder().encode(`déposé sur le site : ${name}`) }));
       state.saved.push({ assign: Number(url.searchParams.get('assign')), area: 100000 + Math.floor(Math.random() * 899999999), files, text: url.searchParams.get('text') ?? undefined });
@@ -299,6 +394,19 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     if (url.pathname === '/__annoncer') { const id = url.searchParams.get('id'); state.annonces = id ? [{ id, title: url.searchParams.get('title'), body: url.searchParams.get('body'), notify: true }] : []; return Response.json({ ok: true }); }
     // Note ajoutée au faux bulletin (alerte « Nouvelle note » du Worker) ; ?on=0 la retire.
     if (url.pathname === '/__grade') { state.extraGrade = url.searchParams.get('on') !== '0'; return Response.json({ ok: true, extraGrade: state.extraGrade }); }
+    // /__feedback?assign=ID : le professeur note le devoir (avec commentaire et fichiers) ; &on=0 retire le retour.
+    if (url.pathname === '/__feedback') {
+      const id = Number(url.searchParams.get('assign'));
+      if (url.searchParams.get('on') === '0') state.feedback.delete(id); else state.feedback.set(id, { grade: '14,00 / 20,00', comment: '<p>Bon travail, <b>revois</b> la conclusion.</p>', files: true });
+      return Response.json({ ok: true });
+    }
+    // /__absence : une absence de plus, à justifier. /__absences?format=passerelle&publie=0 : autre format, non publiées.
+    if (url.pathname === '/__absence') { state.extraAbsence = (state.extraAbsence ?? 0) + 1; return Response.json({ ok: true }); }
+    if (url.pathname === '/__absences') {
+      state.absFormat = url.searchParams.get('format') ?? 'scodoc';
+      state.absSetting = url.searchParams.get('publie') === '0' ? { afficher_absences: false } : {};
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/__newassign') { state.extraAssign++; return Response.json({ ok: true }); }
     if (url.pathname === '/__touch') { state.fileTime += 3600; state.fileBody += ' (v2)'; return Response.json({ ok: true, fileTime: state.fileTime }); }
     if (url.pathname === '/__slow') { state.delay = Number(url.searchParams.get('ms')) || 0; return Response.json({ ok: true, delay: state.delay }); }

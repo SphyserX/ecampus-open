@@ -9,7 +9,7 @@ const MAX_MESSAGES = 10;
 const MAX_IDS = 200;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-export const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(id);
+const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(id);
 const text = (v, max) => typeof v === 'string' && v.length <= max;
 const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 const validLink = (s) => {

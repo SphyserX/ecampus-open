@@ -35,7 +35,7 @@ android {
         applicationId "io.github.sphyserx.ecampus"
         minSdkVersion rootProject.ext.minSdkVersion
         // ecampusVersionCode : seulement pour l'essai de mise à jour sur émulateur (APK « plus récent » sans changer le code).
-        versionName "1.1.0"
+        versionName "1.2.0"
         versionCode Integer.parseInt((project.findProperty('ecampusVersionCode') ?: codeDeVersion(versionName)).toString())
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -96,7 +96,12 @@ dependencies {
     implementation project(':capacitor-android')
     // Synchro en arrière-plan (SyncWorker, en Kotlin).
     implementation "androidx.work:work-runtime-ktx:2.12.0"
+    // Base de l'appli lue par le natif (Db.kt) avec la bibliothèque du plugin SQLite : mêmes versions que les siennes.
+    implementation "net.zetetic:sqlcipher-android:4.21.0@aar"
+    implementation "androidx.sqlite:sqlite:2.4.0"
     testImplementation "junit:junit:$junitVersion"
+    // org.json réel pour les tests sur la machine : celui d'android.jar n'y est qu'une coquille.
+    testImplementation "org.json:json:20240303"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }

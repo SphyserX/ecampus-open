@@ -22,7 +22,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 // Une appli installée reste en mémoire sans jamais recharger sa page : au retour au premier plan,
 // on compare le script de la version en ligne à celui qui tourne, et on recharge s'ils diffèrent.
 const running = document.querySelector('script[type=module][src]')?.getAttribute('src');
-export async function checkForUpdate() {
+async function checkForUpdate() {
   try {
     const html = await (await fetch('/', { cache: 'no-store' })).text();
     const online = html.match(/<script[^>]*type="module"[^>]*src="([^"]+)"/)?.[1];

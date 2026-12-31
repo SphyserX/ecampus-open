@@ -1,6 +1,8 @@
 # eCampus pour Android
 
-**Tes devoirs, tes cours, ton agenda et tes notes eCampus sur ton téléphone Android, même sans réseau.**
+**Tes devoirs, ton emploi du temps, tes cours et tes notes. Une seule appli, même sans réseau.**
+
+On en a eu marre de jongler : eCampus pour les cours et les rendus, un site pour l'emploi du temps, un autre pour les notes, et les mails par-dessus. Ici, tout est au même endroit, et l'appli te prévient avant chaque échéance.
 
 L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis ton téléphone. Pas de serveur à installer, pas de compte à créer : tu te connectes avec tes identifiants de l'université, et tes données restent chez toi.
 
@@ -21,13 +23,20 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 
 ## Ce que fait l'appli
 
-- **À rendre** : tes devoirs classés par urgence, avec leur état (rendu, brouillon, en retard). Les DS et soutenances de l'emploi du temps y figurent aussi.
+- **À rendre** : tes devoirs classés par urgence, avec leur état (rendu, brouillon, en retard) et leur vraie échéance, prolongation comprise. Les tests eCampus qui ferment bientôt, les DS et les soutenances de l'emploi du temps y figurent aussi. Un devoir rendu autrement ou un test se marque « Fait ».
 - **Dépôt de fichiers** : tu prépares ton dépôt même hors ligne. Rien ne part sans que tu touches « Envoyer » et que tu confirmes ; l'appli vérifie ensuite que tout est bien arrivé.
+- **Partager vers eCampus** : depuis une autre appli (scanner, fichiers, messagerie), « Partager » puis eCampus ; tu choisis le devoir et le fichier rejoint son dépôt préparé. Rien n'est envoyé tant que tu ne l'as pas demandé sur la fiche.
+- **Widget** d'écran d'accueil : la prochaine échéance, les deux ou les trois prochaines avec ton prochain cours, selon sa taille. Il suit le thème choisi dans l'appli ; avant Android 12, en mode « Auto », il ne passe du clair au sombre qu'à son prochain rafraîchissement.
 - **Cours** : contenu de tes matières, fichiers à garder hors ligne.
+- **Recherche** depuis « À rendre » : devoirs, fichiers, liens, sections et annonces, même hors ligne.
 - **Agenda** : tes échéances et ton emploi du temps, à partir d'un lien iCal (Celcat, ADE, Hyperplanning).
 - **Notes** : ton bulletin ScoDoc, avec une alerte à chaque nouvelle note. *IUT de Vélizy seulement pour l'instant.*
-- **Rappels** réglables, de 7 jours à 1 heure avant une échéance ou un DS.
+- **Absences et retards** : sous la moyenne, si ton IUT les publie, avec une alerte quand une absence est à justifier, même appli fermée.
+- **Retour des profs** : note, commentaire et fichiers annotés sur chaque devoir, avec une alerte quand il est noté (appli fermée : pour un devoir pas rendu depuis moins de 30 jours après l'échéance, ou rendu dont l'échéance date d'un jour au plus, sinon à l'ouverture). Un devoir noté sans dépôt (oral, papier) passe dans les rendus.
+- **Rappels** réglables, de 7 jours à 1 heure avant une échéance, la fermeture d'un test ou un DS, et une alerte quand une échéance change.
+- **Changements d'emploi du temps** : cours annulé, ajouté, déplacé ou salle changée, signalés quand l'appli relit ton calendrier (à l'ouverture).
 - **Annonces** des profs, et **notes perso** sur chaque devoir.
+- **Tâches perso** à côté des devoirs, avec rappels, gardées sur le téléphone.
 
 Tout ce qui a été synchronisé se lit sans réseau.
 
@@ -48,7 +57,7 @@ Il te faut un téléphone ou une tablette sous **Android 8 ou plus récent**. Il
 
 ## Pourquoi garder mes identifiants ?
 
-Le site des notes demande de se reconnecter à chaque fois. Pour afficher ton bulletin et te prévenir d'une nouvelle note, l'appli doit donc garder ton identifiant et ton mot de passe. Elle s'en sert aussi pour te reconnecter à eCampus quand ta session expire.
+Le site des notes demande de se reconnecter à chaque fois. Pour afficher ton bulletin et te prévenir d'une nouvelle note ou d'une absence, l'appli doit donc garder ton identifiant et ton mot de passe. Elle s'en sert aussi pour te reconnecter à eCampus quand ta session expire.
 
 C'est facultatif et désactivé par défaut : sans ça, tout marche sauf les notes, et tu te reconnectes toi-même de temps en temps.
 
@@ -67,7 +76,7 @@ Elles restent sur ton téléphone. L'appli ne contient ni publicité ni mesure d
 
 - Le jeton d'accès à eCampus et, si tu l'as choisi, ton mot de passe sont chiffrés avec une clé de l'Android Keystore.
 - Ton mot de passe n'est envoyé qu'à la page de connexion où tu l'as tapé et à celle du site des bulletins. S'il est refusé une fois, l'appli cesse de l'envoyer pour ne pas bloquer ton compte.
-- Le reste (devoirs, cours, bulletin, fichiers téléchargés) est dans l'espace privé de l'appli, protégé par Android mais **pas chiffré séparément**. Un téléphone rooté peut le lire.
+- Le reste (devoirs, cours, bulletin avec ses absences, fichiers téléchargés) est dans l'espace privé de l'appli, protégé par Android mais **pas chiffré séparément**. Un téléphone rooté peut le lire.
 - « Se déconnecter » efface toutes tes données du téléphone (restent le canal de mise à jour et les messages déjà lus). Tes dépôts sur eCampus ne bougent pas.
 
 Détail des vérifications et des risques qui restent : [AUDIT.md](AUDIT.md).

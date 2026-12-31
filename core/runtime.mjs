@@ -16,8 +16,8 @@ export function ports() {
     options: {
       // Pause entre deux tâches de la synchro, délai maximal d'un appel à eCampus.
       pauseMs: 300, callTimeoutMs: 30000,
-      // Relève aussi les notes de Moodle, cours par cours (table grades).
-      moodleGrades: false,
+      // Alertes « Nouvelle note » du bulletin (sur Android, le natif les donne : Grades.kt).
+      bulletinAlerts: false,
       // Devoirs et annonces déjà connus notés en une fois (notif_baseline), et non chacun de leur côté.
       oneBaseline: false,
       // Relectures demandées après un réglage (emploi du temps, bulletin) : par la file de la synchro, en tranches.
@@ -37,7 +37,8 @@ export function ports() {
     onSync: () => {},
     // Compte eCampus : peut-on lancer une synchro ? se reconnecter sans l'utilisateur ? renew() -> { ok, reason }.
     auth: { canStart: async () => rt.net.hasToken(), canRenew: async () => false, renew: async () => ({ ok: false }) },
-    // Suites d'une synchro : token accepté, token refusé (une alerte par épisode), données fraîches (rappels).
+    // Suites d'une synchro : token accepté, token refusé (une alerte par épisode), données fraîches (rappels). prefsChanged (facultatif) :
+    // réglage des rappels ou « fait » changé, les rappels programmés sont à refaire.
     hooks: { tokenOk: async () => {}, tokenExpired: async () => {}, synced: async () => {} },
     // Bulletin ScoDoc : read() -> [{ id, semestre, releve }] sans état civil, ou null (rien à lire) ; notes(id) -> notes de la
     // promo à une évaluation, sans nom.
@@ -45,6 +46,8 @@ export function ports() {
     // Messages de l'auteur : read() -> { status, body } du fichier publié. retryS : nouvel essai après un échec (null : à la
     // prochaine occasion). onScreen : les messages lus sont déjà à l'écran, aucune notification ne suivra ; sinon notify(message).
     messages: { enabled: () => false, read: null, everyS: 6 * 3600, retryS: 3600, onScreen: false, notify: async () => {} },
+    // Numéros des devoirs dont un dépôt est préparé et pas envoyé (Android).
+    pendingDeposits: async () => new Set(),
     // Fichiers d'eCampus tels que l'écran les reçoit : rend une fonction (liste) -> liste.
     fileView: async () => (files) => files,
     // Champs ajoutés à /api/overview : { setup, sync, assignment(id), … }.

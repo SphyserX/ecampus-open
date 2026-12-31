@@ -1,4 +1,16 @@
 {
+  "1.2.0": [
+    "Un widget d'écran d'accueil montre tes prochaines échéances et ton prochain cours, sans ouvrir l'appli.",
+    "Cinq thèmes de couleurs : Béton, Lagon, Lavande, Rose et Encre, en clair et en sombre (Réglages, Affichage).",
+    "Ajoute tes propres tâches avec « + », et marque « Fait » un devoir rendu autrement ou un test.",
+    "Les tests eCampus, les prolongations et les échéances déplacées sont pris en compte dans la liste et les rappels.",
+    "La note et le commentaire du prof s'affichent sur le devoir. Une notification te prévient, sans montrer la note.",
+    "Absences et retards sous ta moyenne, si ton IUT les publie, et « Simuler » pour voir l'effet d'une note à venir.",
+    "Une notification te prévient d'un cours annulé, déplacé ou qui change de salle.",
+    "Depuis une autre appli, « Partager » puis eCampus ajoute un fichier au dépôt d'un devoir. Rien n'est envoyé avant que tu touches « Envoyer ».",
+    "La loupe trouve aussi les fichiers, les liens et les annonces. Notes et tâches perso s'exportent dans un fichier.",
+    "Nouveau logo. Les retards de plus de 30 jours sont rangés dans « Anciens »."
+  ],
   "1.1.0": [
     "Touche une note pour voir la plus basse, la moyenne et la plus haute de la promo, et son poids dans chaque compétence.",
     "« Voir la répartition » affiche un histogramme des notes de la promo, avec la tienne en bleu.",

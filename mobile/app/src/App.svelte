@@ -13,10 +13,21 @@
   import WhatsNew from './lib/WhatsNew.svelte';
   import Notice from './lib/Notice.svelte';
   import IcalSheet from '../../../ui/IcalSheet.svelte';
+  import ShareSheet from './lib/ShareSheet.svelte';
+  import { calendarDay } from './lib/deeplink.js';
+  import { untrack } from 'svelte';
   import { app, loadOverview, startSync, syncShown, ui } from './lib/store.svelte.js';
   import { NAV as tabs, route, go, flags } from '../../../ui/nav.svelte.js';
+  import TaskSheet from '../../../ui/TaskSheet.svelte';
+  import { toDo, workOf, firstShown } from '../../../ui/format.js';
 
   loadOverview();
+
+  // Widget : jour de l'agenda touché.
+  $effect(() => {
+    const day = calendarDay(route.hash);
+    if (day) untrack(() => { go('#/calendar', { replace: true }); ui.calDay = day; });
+  });
 
   const wideMq = matchMedia('(min-width: 861px)');
   let wide = $state(wideMq.matches);
@@ -28,9 +39,8 @@
   const tabIndex = $derived(Math.max(0, tabs.findIndex((n) => n.key === view)));
   const routeId = $derived(Number(route.hash.match(/^#\/a\/(\d+)/)?.[1]) || null);
   const courseRoute = $derived(Number(route.hash.match(/^#\/courses\/(\d+)/)?.[1]) || null);
-  const todo = $derived((app.data?.assignments ?? []).filter((a) => a.state !== 'rendu'));
-  const late = $derived(todo.filter((a) => a.state === 'retard').length);
-  const detailId = $derived(routeId ?? (wide ? (todo[0]?.id ?? app.data?.assignments[0]?.id ?? null) : null));
+  const late = $derived(workOf(app.data).filter((a) => a.state === 'retard' && toDo(a)).length);
+  const detailId = $derived(routeId ?? (wide ? firstShown(app.data?.assignments ?? [], app.now) : null));
   const covered = $derived(!wide && (routeId !== null || (view === 'courses' && courseRoute !== null)));
 
   const syncLabel = $derived.by(() => {
@@ -53,30 +63,33 @@
       </button>
     {/each}
     <div class="spacer"></div>
-    <button class="syncline" onclick={startSync} aria-label="Actualiser"><i class:run={syncShown()} class:err={app.data?.sync.error}></i><span>{syncLabel}</span></button>
+    <button class="syncline" onclick={startSync}><i class:run={syncShown()} class:err={app.data?.sync.error}></i><span>{syncLabel}</span><span class="vh">. Actualiser</span></button>
     <button class="nav" onclick={() => (ui.settings = true)}><Icon name="gear" /><span>Réglages</span></button>
   </nav>
 
-  {#if !wide}
-    <Pager index={tabIndex} onchange={(i) => go(tabs[i].href, { replace: true })} bind:progress>
-      {#each tabs as n, i (n.key)}
-        <section class="pg" data-on={tabIndex === i} inert={tabIndex !== i}>
-          {#if n.key === 'todo'}<Todo />{:else if n.key === 'courses'}<Courses id={courseRoute} />{:else if n.key === 'calendar'}<Calendar />{:else if n.key === 'grades'}<Grades />{:else}<News />{/if}
-        </section>
-      {/each}
-    </Pager>
-    {#if routeId}{#key routeId}<Detail id={routeId} />{/key}{/if}
-  {:else if view === 'todo'}
-    <Todo />
-    {#if detailId}{#key detailId}<Detail id={detailId} />{/key}{:else}<article class="detail"></article>{/if}
-  {:else}
-    <div class="page-body">
-      {#if view === 'courses'}<Courses id={courseRoute} />
-      {:else if view === 'calendar'}<Calendar />
-      {:else if view === 'grades'}<Grades />
-      {:else}<News />{/if}
-    </div>
-  {/if}
+  <!-- display: contents : le repère ne change rien à la mise en page. -->
+  <main class="content">
+    {#if !wide}
+      <Pager index={tabIndex} onchange={(i) => go(tabs[i].href, { replace: true })} bind:progress>
+        {#each tabs as n, i (n.key)}
+          <section class="pg" data-on={tabIndex === i} inert={tabIndex !== i}>
+            {#if n.key === 'todo'}<Todo />{:else if n.key === 'courses'}<Courses id={courseRoute} />{:else if n.key === 'calendar'}<Calendar />{:else if n.key === 'grades'}<Grades />{:else}<News />{/if}
+          </section>
+        {/each}
+      </Pager>
+      {#if routeId}{#key routeId}<Detail id={routeId} />{/key}{/if}
+    {:else if view === 'todo'}
+      <Todo />
+      {#if detailId}{#key detailId}<Detail id={detailId} />{/key}{:else}<article class="detail"></article>{/if}
+    {:else}
+      <div class="page-body">
+        {#if view === 'courses'}<Courses id={courseRoute} />
+        {:else if view === 'calendar'}<Calendar />
+        {:else if view === 'grades'}<Grades />
+        {:else}<News />{/if}
+      </div>
+    {/if}
+  </main>
 </div>
 
 {#if !covered && !wide}<TabBar {tabs} {view} {late} {progress} />{/if}
@@ -84,4 +97,6 @@
 <TokenSetup />
 <Notice />
 <WhatsNew />
+<TaskSheet />
 <IcalSheet />
+<ShareSheet />

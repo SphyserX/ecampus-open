@@ -10,10 +10,9 @@ import { depositRoute } from '../../core/deposit.mjs';
 import { clearScodoc } from '../../core/scodoc.mjs';
 import { fetchFile, courseState, startCourse, deleteFiles, usage, setWifiOnly, OfflineError } from './offline.mjs';
 import { planReminders } from './reminders.mjs';
-import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds } from './deposit.mjs';
+import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds, depositTargets } from './deposit.mjs';
 import { connect } from './auth.mjs';
 import { credentialsState, notesAvailable } from './scodoc.mjs';
-import { exportNotes, importNotes } from './notes.mjs';
 import { VERSION } from './version.mjs';
 
 // Ce que l'appli Android ajoute à la vue d'ensemble.
@@ -55,7 +54,7 @@ export function createApi() {
   });
 
   // Déconnexion : jeton effacé, puis toutes les tables vidées (rien de l'utilisateur ne reste sur le téléphone, sauf le canal de
-  // mise à jour, qui suit la version installée).
+  // mise à jour, qui suit la version installée, et le thème choisi).
   app.post('/api/auth/logout', async (c) => {
     await rt.net.clearToken();
     await rt.net.forgetCredentials().catch(() => {});
@@ -63,9 +62,10 @@ export function createApi() {
     for (const id of await pendingIds()) await cancelDeposit(id).catch(() => {});
     await rt.db.tx(function* (t) {
       for (const table of ['submissions', 'notes', 'assignments', 'course_contents', 'calendar_events', 'announcements',
-        'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc']) yield t.exec(`DELETE FROM ${table}`);
-      yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family', 'update_channel') AND key NOT LIKE 'broadcast_%'");
+        'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc', 'quizzes', 'done_marks', 'personal_tasks']) yield t.exec(`DELETE FROM ${table}`);
+      yield t.exec("DELETE FROM meta WHERE key NOT IN ('schema_version', 'schema_family', 'update_channel', 'theme_mode', 'theme_palette') AND key NOT LIKE 'broadcast_%'");
     });
+    await rt.notify?.schedule([]).catch(() => {}); // rappels de DS compris : leurs titres ne restent pas non plus
     return c.json({ ok: true });
   });
 
@@ -94,6 +94,7 @@ export function createApi() {
   app.put('/api/files/settings', async (c) => { await setWifiOnly((await body(c)).wifiOnly !== false); return c.json(await usage()); });
 
   // ---- Dépôt (préparé sur le téléphone, envoyé seulement sur demande) ----
+  app.get('/api/deposit/targets', async (c) => c.json(await depositTargets()));
   app.get('/api/assignments/:id/deposit', depositRoute((id) => getDeposit(id)));
   app.post('/api/assignments/:id/deposit/files', depositRoute(async (id, c) => addFiles(id, (await body(c)).files ?? [])));
   app.delete('/api/assignments/:id/deposit/files/:fid', depositRoute((id, c) => removeFile(id, Number(c.req.param('fid')))));
@@ -104,12 +105,6 @@ export function createApi() {
   app.post('/api/assignments/:id/deposit/resume', depositRoute((id) => resumeInterrupted(id)));
 
   app.get('/api/reminders', async (c) => c.json(await planReminders()));
-
-  // ---- Notes perso : export et import JSON ----
-  app.get('/api/notes/export', async (c) => c.json(await exportNotes()));
-  app.post('/api/notes/import', async (c) => {
-    try { return c.json(await importNotes(await c.req.json())); } catch (e) { return err(c, 400, e instanceof SyntaxError ? 'Fichier illisible (JSON attendu).' : e.message); }
-  });
 
   app.notFound((c) => err(c, 404, 'route inconnue'));
   app.onError((e, c) => err(c, 500, e.message));

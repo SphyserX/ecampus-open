@@ -1,8 +1,9 @@
 // Bulletin de notes ScoDoc : rangement, mise en forme et notes nouvelles. La connexion au CAS et la lecture du bulletin sont
 // faites par la plateforme (rt.bulletin : serveur sur le web, code natif sur Android), qui retire l'état civil du relevé.
 import { rt } from './runtime.mjs';
-import { getMeta, setMeta, SET_META } from './db.mjs';
+import { getMeta, setMeta, SET_META, CLAIM } from './db.mjs';
 import { courseLabels } from './names.mjs';
+import { subject, toJustify, absenceKey, absenceWhen } from './absences.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -29,7 +30,12 @@ async function readBulletin(now) {
       if (!/^\d+$/.test(String(s.id))) continue;
       yield t.run(`INSERT INTO scodoc(semestre, json, synced_at) VALUES(?,?,?)
         ON CONFLICT(semestre) DO UPDATE SET json=excluded.json, synced_at=excluded.synced_at`,
-      String(s.id), JSON.stringify({ semestre: s.semestre ?? {}, releve: s.releve ?? null }), now);
+      String(s.id), JSON.stringify({ semestre: s.semestre ?? {}, releve: s.releve ?? null, absences: s.absences ?? null }), now);
+    }
+    // Première lecture des absences publiées : celles déjà là sont notées comme connues, sans alerte.
+    if (list.some((s) => s.absences) && !(yield t.get("SELECT value FROM meta WHERE key = 'absences_read'"))?.value) {
+      for (const a of list.flatMap((s) => s.absences?.list ?? [])) yield t.run(CLAIM, absenceKey(a), now);
+      yield t.run(SET_META, 'absences_read', '1');
     }
     yield t.run(SET_META, 'scodoc_synced', String(now));
     yield t.run(SET_META, 'scodoc_error', '');
@@ -65,6 +71,8 @@ export function normalizeReleve(r, extra = null) {
         id: e.id, description: e.description || 'Évaluation', date: e.date ?? e.date_debut ?? null,
         coef: num(e.coef), note: num(e.note), moy: num(e.note?.moy), min: num(e.note?.min), max: num(e.note?.max), poids: poids(e.poids),
         mark: markOf(e), // « ABS », « EXC »… tels quels
+        // Pour le simulateur : 0 normale, 1 rattrapage, 2 session 2, 3 bonus ; ABS compte zéro.
+        type: num(e.evaluation_type) ?? 0, zero: markOf(e)?.toUpperCase() === 'ABS',
       };
       return extra ? { ...row, ...extra(code, e) } : row;
     });
@@ -81,6 +89,9 @@ export function normalizeReleve(r, extra = null) {
   const ues = Object.entries(r.ues ?? {}).map(([code, u]) => ({
     code, titre: u.titre ?? code, moyenne: num(u.moyenne), stats: stats(u.moyenne), ects: num(u.ECTS?.acquis ?? u.ects), color: u.color ?? null,
     rang: u.moyenne?.rang ? { value: u.moyenne.rang, total: u.moyenne.total ?? null } : null,
+    // Pour le simulateur : coefficient et moyenne de chaque ressource ou SAÉ dans cette compétence, bonus, malus, poids ECTS.
+    coefs: Object.fromEntries(Object.entries({ ...u.ressources, ...u.saes }).map(([raw, m]) => [raw, { coef: num(m.coef), moyenne: num(m.moyenne) }])),
+    bonus: num(u.bonus) ?? 0, malus: num(u.malus) ?? 0, poidsEcts: num(u.ECTS?.total), sport: u.type === 1,
   }));
   return {
     publie: r.publie !== false,
@@ -111,7 +122,9 @@ export async function bulletin(id = null) {
     const c = courses.find((x) => x.fullname.endsWith(`(${m.raw})`));
     if (c) m.titre = label(c.id, c.fullname);
   }
-  return { id: pick.id, titre: pick.semestre?.titre_num ?? pick.semestre?.titre ?? null, synced: pick.synced, ...b };
+  // Absences : null quand l'IUT ne les publie pas (ou que la passerelle n'en dit rien).
+  const absences = pick.absences && { ...pick.absences, list: pick.absences.list.map((a) => ({ ...a, matiere: subject(a.matiere, pick.releve, courses, label, displayCode) })) };
+  return { id: pick.id, titre: pick.semestre?.titre_num ?? pick.semestre?.titre ?? null, synced: pick.synced, ...b, absences: absences ?? null };
 }
 
 // ---- Répartition des notes de la promo ----
@@ -133,17 +146,18 @@ export async function gradeSpread(id) {
 
 // ---- Notes nouvelles ----
 // Notes vues sur l'écran Notes (meta grades_seen) : clés « semestre/module/évaluation » des évaluations notées.
-async function gradedKeys() {
-  const keys = [];
+async function gradedEntries() {
+  const out = [];
   for (const r of await storedSemesters()) {
     for (const group of ['ressources', 'saes']) {
       for (const [code, m] of Object.entries(r.releve?.[group] ?? {})) {
-        for (const e of m.evaluations ?? []) if (isGraded(e)) keys.push(`${r.id}/${code}/${e.id}`);
+        for (const e of m.evaluations ?? []) if (isGraded(e)) out.push({ key: `${r.id}/${code}/${e.id}`, label: `${displayCode(code)} · ${e.description || 'Évaluation'}` });
       }
     }
   }
-  return keys;
+  return out;
 }
+const gradedKeys = async () => (await gradedEntries()).map((g) => g.key);
 // null : aucune lecture encore faite.
 async function seenKeys() {
   const raw = await getMeta('grades_seen');
@@ -155,6 +169,34 @@ export async function newCount() {
   const seen = await seenKeys();
   return seen ? (await gradedKeys()).filter((k) => !seen.has(k)).length : 0;
 }
+// Alertes « Nouvelle note » (web ; sur Android, Grades.kt) : une par évaluation notée jamais vue à l'écran, sans la note. Au-delà
+// de trois, une seule pour toutes. La toute première lecture du bulletin n'en donne aucune (elle marque tout comme vu), ni le
+// premier passage après une mise à jour (meta notif_baseline_scodoc). `claim` réserve une clé dans notif_log.
+export async function* bulletinNotices(claim, wanted) {
+  const seen = await seenKeys();
+  if (!seen) return;
+  const armed = await getMeta('notif_baseline_scodoc');
+  const fresh = [];
+  for (const g of await gradedEntries()) if (await claim(`note:${g.key}`) && armed && !seen.has(g.key)) fresh.push(g);
+  if (!armed) await setMeta('notif_baseline_scodoc', '1');
+  if (!wanted || !fresh.length) return;
+  const notice = (key, title, body) => ({ key, title, body, route: '#/grades' });
+  if (fresh.length <= 3) for (const g of fresh) yield notice(`note:${g.key}`, 'Nouvelle note', g.label);
+  else yield notice('note:lot', `${fresh.length} nouvelles notes`, fresh.slice(0, 3).map((g) => g.label).join(' · '));
+}
+
+// Alertes « Nouvelle absence à justifier » : une par absence non justifiée, une seule fois, avec sa date et son heure (aucun délai :
+// il dépend de l'IUT). Au-delà de trois d'un coup, une seule pour toutes.
+export async function* absenceNotices(claim, wanted) {
+  const fresh = [];
+  for (const s of await storedSemesters()) for (const a of s.absences?.list ?? []) if (toJustify(a) && await claim(absenceKey(a))) fresh.push(a);
+  if (!wanted || !fresh.length) return;
+  fresh.reverse();
+  const notice = (key, title, body) => ({ key, title, body, route: '#/grades' });
+  if (fresh.length <= 3) for (const a of fresh) yield notice(absenceKey(a), 'Nouvelle absence à justifier', absenceWhen(a));
+  else yield notice('abs:lot', `${fresh.length} absences à justifier`, fresh.slice(0, 3).map(absenceWhen).join(' · '));
+}
+
 // Évaluation notée pas encore vue, et mention en toutes lettres (« ABS » devient « Absent »).
 const MARKS = { ABS: 'Absent', EXC: 'Excusé', ATT: 'En attente', DEM: 'Démission', DEF: 'Défaillant', NA: 'Non acquis' };
 async function evaluationExtra(semester) {
@@ -170,5 +212,5 @@ export async function clearScodoc() {
   await rt.db.exec('DELETE FROM scodoc');
   await setMeta('scodoc_synced', '');
   await setMeta('scodoc_error', '');
-  await rt.db.run("DELETE FROM meta WHERE key = 'grades_seen'");
+  await rt.db.run("DELETE FROM meta WHERE key IN ('grades_seen', 'absences_read', 'absences_config')");
 }

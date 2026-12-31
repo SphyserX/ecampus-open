@@ -3,6 +3,7 @@
 import { rt } from '../core/runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { keepGrades } from '../core/scodoc.mjs';
+import { keepAbsences, publicationSetting, published } from '../core/absences.mjs';
 import { createSession } from './http-session.mjs';
 import { formsOf, checkLoginHost, wasRefused, rememberRefusal } from './sso.mjs';
 import { encryptSecret, decryptSecret, fingerprint } from './secret.mjs';
@@ -17,7 +18,6 @@ export const hasStoredCredentials = () => !!(getMeta('scodoc_user') && getMeta('
 const hasEnvCredentials = () => !!(rt.env.UVSQ_USER && rt.env.UVSQ_PASSWORD_B64);
 // Les notes sont actives si des identifiants sont gardés et que l'utilisateur ne les a pas désactivées (notes_on vide).
 export const notesEnabled = () => (hasStoredCredentials() && getMeta('notes_on') !== '') || hasEnvCredentials();
-export const hasCredentials = notesEnabled;
 // D'où viennent les identifiants des notes : « app » (saisis dans l'appli), « env » (configuration du serveur) ou null.
 export const notesSource = () => (hasStoredCredentials() && getMeta('notes_on') !== '' ? 'app' : hasEnvCredentials() ? 'env' : null);
 export async function storedCredentials() {
@@ -39,12 +39,14 @@ export async function saveCredentials(user, password) {
 // Efface l'identifiant, le mot de passe et les hôtes de connexion retenus.
 export function clearCredentials() {
   setMeta('scodoc_user', ''); setMeta('scodoc_pass', ''); setMeta('scodoc_blocked', ''); setMeta('cas_refused', '');
+  setMeta('absences_config', ''); setMeta('absences_read', '');
   for (const k of ['sso_host', 'sso_base', 'scodoc_host', 'scodoc_base']) setMeta(k, '');
   session = null;
 }
 // Désactive les notes : efface le bulletin enregistré (les identifiants restent s'ils servent encore au renouvellement du token).
 export function disableNotes() {
   setMeta('notes_on', ''); setMeta('scodoc_error', ''); setMeta('scodoc_synced', ''); setMeta('scodoc_blocked', '');
+  setMeta('absences_config', ''); setMeta('absences_read', '');
   rt.sql.exec('DELETE FROM scodoc');
   rt.sql.prepare("DELETE FROM meta WHERE key = 'grades_seen'").run();
   session = null;
@@ -116,12 +118,12 @@ export async function query(q, params = {}, creds = null) {
     let json;
     try { json = JSON.parse(res.text); } catch { throw new Error(`ScoDoc : réponse illisible (HTTP ${res.status})`); }
     if (json?.redirect) { if (session === s) session = null; continue; }
-    if (json?.erreur) throw new Error(`ScoDoc : ${json.erreur}`);
+    if (json?.erreur) throw Object.assign(new Error(`ScoDoc : ${json.erreur}`), { answered: true });
     // Session acceptée par le site : l'hôte de connexion est retenu.
     if (s.loginHost) { setMeta('scodoc_host', s.loginHost); setMeta('scodoc_base', BASE()); s.loginHost = null; }
     return json;
   }
-  throw new AuthError('ScoDoc : session refusée après reconnexion');
+  throw Object.assign(new AuthError('ScoDoc : session refusée après reconnexion'), { answered: true });
 }
 
 // Identifiants bloqués après un échec : une empreinte, gardée chiffrée (seule, elle se casse vite), avec l'adresse du site pour
@@ -162,6 +164,22 @@ async function attempt(run, failed) {
   }
 }
 
+// Publication des absences par l'IUT : réglage de la passerelle, demandé une fois par jour au plus. Refusé par le site : pas
+// d'absences jusqu'au lendemain ; une panne garde le dernier réglage connu et est retentée à la synchro suivante.
+async function absenceSetting() {
+  let kept = null;
+  try { kept = JSON.parse(getMeta('absences_config') || 'null'); } catch { kept = null; }
+  const now = Math.floor(Date.now() / 1000);
+  if (kept && now - kept.at < 86400) return kept.setting;
+  let setting = null;
+  try { setting = publicationSetting(await query('donnéesAuthentification')); } catch (e) {
+    if (e instanceof CredentialsRefused || e instanceof HostChanged) throw e;
+    if (!e.answered) return kept?.setting ?? null;
+  }
+  setMeta('absences_config', JSON.stringify({ at: now, setting }));
+  return setting;
+}
+
 // Port rt.bulletin.read : semestres du bulletin, null si les identifiants sont bloqués.
 export const readBulletin = () => guarded(async () => {
   const sems = await query('semestresEtudiant');
@@ -170,9 +188,11 @@ export const readBulletin = () => guarded(async () => {
   const out = [];
   for (const semestre of list) {
     const id = String(semestre.formsemestre_id ?? '');
-    if (/^\d+$/.test(id)) out.push({ id, semestre, releve: keepGrades((await query('relevéEtudiant', { semestre: id }))['relevé']) });
+    if (/^\d+$/.test(id)) out.push({ id, semestre, response: await query('relevéEtudiant', { semestre: id }) });
   }
-  return out;
+  const setting = out.length ? await absenceSetting() : null;
+  return out.map(({ id, semestre, response }) => ({ id, semestre, releve: keepGrades(response['relevé']),
+    absences: published(setting, response['relevé']) ? keepAbsences(response) : null }));
 }, (message) => setMeta('scodoc_error', message));
 
 // Port rt.bulletin.notes : notes de la promo à une évaluation, sans nom. Une panne ici ne concerne pas le bulletin rangé.

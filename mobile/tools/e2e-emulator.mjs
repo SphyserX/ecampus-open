@@ -237,6 +237,8 @@ async function settled(p, max = 60000) {
 async function syncNow(p) { await p.js('fetch("/api/sync",{method:"POST"}); true'); await sleep(1500); return settled(p, 180000); }
 const timed = async (p, expr) => { const t0 = Date.now(); const v = await p.js(expr); return [v, Date.now() - t0]; };
 
+// Capture de l'écran du téléphone dans E2E_SHOTS (rien sans ce dossier).
+const shot = (name) => { if (process.env.E2E_SHOTS) writeFileSync(`${process.env.E2E_SHOTS}/${name}.png`, execFileSync('adb', ['-s', S, 'exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })); };
 const alarms = () => adb('shell', 'dumpsys', 'alarm').split('\n').filter((l) => /Alarm\{/.test(l) && l.includes(PKG) && /RTC/.test(l)).length;
 // Page de la WebView de connexion (LoginActivity) : même processus, autre page DevTools.
 const loginPage = (site = 'http://10.0.2.2:8788') => devtools((u) => u.startsWith(site), 20);
@@ -252,6 +254,47 @@ async function openSettings(p) {
   await sleep(1200);
   return open;
 }
+
+// ---- Partage depuis une autre appli et widget d'écran d'accueil (activités de test de l'APK de debug).
+const startActivity = (name, ...extras) => adb('shell', 'am', 'start', '-n', `${PKG}/io.github.sphyserx.ecampus.${name}`, ...extras);
+// Copies d'un partage gardées sur le téléphone (vide : aucune).
+const sharedCopies = () => tryAdb('shell', `run-as ${PKG} ls files/partage`).split(/\s+/).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+const shareSheet = 'document.querySelector("dialog[aria-label=\\"Ajouter à un devoir\\"][open]")';
+const sheetText = (p) => p.js(`${shareSheet}?.innerText ?? ""`);
+// « Partager » depuis une autre appli : fichiers choisis dans le sélecteur d'Android, envoyés à ShareActivity.
+async function shareFiles(names) {
+  startActivity('ShareTestActivity');
+  const err = await pickInDocumentsUI(names);
+  await sleep(2500);
+  return err;
+}
+// Feuille fermée et dépôt préparé abandonné.
+async function closeShare(p, id) {
+  if (await p.js(`!!${shareSheet}`)) await p.tap(`${shareSheet}.querySelector(".tbtn")`);
+  if (id) await p.js(`fetch("/api/assignments/${id}/deposit",{method:"DELETE"})`);
+  await sleep(800);
+}
+const mockSaved = async () => (await (await fetch(`${MOCK}/__stats`)).json()).saved;
+// Textes et descriptions lues par le lecteur d'écran du widget posé.
+const widgetNodes = () => uiNodes().filter((n) => n.pkg === PKG && (n.text || n.desc));
+async function placeWidget(width, height) {
+  adb('shell', 'appwidget', 'grantbind', '--package', PKG, '--user', '0');
+  // Tâche vidée (NEW_TASK, CLEAR_TASK) : une activité déjà là ne relirait pas la taille.
+  startActivity('WidgetHostActivity', '-f', '0x10008000', '--ei', 'width', String(width), '--ei', 'height', String(height));
+  await sleep(2500);
+}
+const removeWidget = () => { startActivity('WidgetHostActivity', '-f', '0x10008000', '--ez', 'remove', 'true'); };
+// Widget dessiné par l'activité d'essai dans une image (l'image système « atd » n'affiche rien) : E2E_SHOTS/<nom>.png.
+async function widgetShot(name) {
+  if (!process.env.E2E_SHOTS) return;
+  startActivity('WidgetHostActivity', '--activity-reorder-to-front', '--ez', 'shot', 'true'); await sleep(1500);
+  writeFileSync(`${process.env.E2E_SHOTS}/${name}.png`, execFileSync('adb', ['-s', S, 'exec-out', 'run-as', PKG, 'cat', 'files/essai.png'], { maxBuffer: 64e6 }));
+}
+const showWidget = async () => { startActivity('WidgetHostActivity', '--activity-reorder-to-front'); await sleep(1500); };
+// Prochaines échéances d'après l'appli, par la règle de la carte du haut : ce que le widget doit montrer.
+const nextTitles = `fetch("/api/overview").then(r=>r.json()).then(o=>{const now=Date.now()/1000;
+  return [...o.assignments,...o.quizzes,...o.personal].filter(a=>a.state!=="rendu"&&a.state!=="fait"&&!a.old&&a.duedate>=now)
+    .sort((a,b)=>a.duedate-b.duedate).slice(0,3).map(a=>a.name)})`;
 
 // Dépôt par l'interface sur l'écran ouvert : « Ajouter des fichiers », choix dans DocumentsUI, puis « Envoyer… » et la
 // feuille. Rend { sheet, result, problems } ; confirm = false s'arrête à la feuille (bouton de confirmation non touché).
@@ -372,6 +415,33 @@ const CASES = {
       check(`fetch vers un autre site → ${ex}`, ex === 403 || ex === 'bloqué', String(ex));
       const xhr = await p.js('new Promise(r=>{const x=new XMLHttpRequest();x.onload=()=>r("PASSÉ");x.onerror=()=>r("bloqué");try{x.open("GET","https://evil.example/");x.send()}catch(e){r("bloqué")}})');
       check(`XMLHttpRequest vers un autre site → ${xhr}`, xhr === 'bloqué', xhr);
+      // Partage forgé par une autre appli : les fichiers privés de l'appli ne sont jamais lus ni copiés.
+      const forged = {
+        'file:// vers le jeton': `file:///data/data/${PKG}/shared_prefs/ecampus_secure.xml`,
+        'fournisseur de l\'appli': `content://${PKG}.fileprovider/fichiers/x`,
+        'fournisseur de l\'appli, avec utilisateur': `content://0@${PKG}.fileprovider/maj/x`,
+        'adresse http': 'https://evil.example/x.pdf',
+      };
+      for (const [label, uri] of Object.entries(forged)) {
+        startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'application/pdf', '--eu', 'android.intent.extra.STREAM', uri);
+        await sleep(2500);
+        const text = await sheetText(p);
+        check(`partage forgé : ${label} refusé`, /Impossible de lire/.test(text) && sharedCopies().length === 0, `${text} ; ${sharedCopies()}`);
+        await closeShare(p);
+      }
+      // Rien d'autre que les fichiers joints n'est lu de l'intention : ni route, ni autre action.
+      await p.js('location.hash="#/"');
+      startActivity('ShareActivity', '-a', 'android.intent.action.VIEW', '-d', 'content://media/external/file/1', '--es', 'route', "'#/a/1010'");
+      await sleep(2000);
+      check('activité de partage : autre action ignorée', !(await p.js(`!!${shareSheet}`)) && sharedCopies().length === 0 && await p.js('location.hash') === '#/', await p.js('location.hash'));
+      startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'bonjour', '--es', 'route', "'#/a/1010'");
+      await sleep(2500);
+      check('partage sans fichier : dit, route ignorée', /aucun fichier/.test(await sheetText(p)) && !(await p.js('location.hash')).startsWith('#/a/'), await sheetText(p));
+      await closeShare(p);
+      startActivity('MainActivity', '--ez', 'shared', 'true');
+      await sleep(1500);
+      check('faux signal de partage à l\'appli : rien', !(await p.js(`!!${shareSheet}`)), await sheetText(p));
+
       const intact = await p.js('fetch("/api/overview").then(r=>r.json()).then(o=>o.setup.tokenSet && !o.sync.error)');
       check('jeton toujours valable et lié au bon site après les attaques', intact === true, String(intact));
       p.close();
@@ -384,12 +454,14 @@ const CASES = {
     tryAdb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'allow');
     let p = await launch(); await settled(p);
     await syncNow(p);
-    const ids = await p.js('fetch("/api/overview").then(r=>r.json()).then(o=>o.assignments.filter(a=>a.state!=="rendu").map(a=>a.id))');
-    const [rendu, ouvert, equipe] = ids;
-    // Trois rappels dans 40 s : un devoir qui sera rendu ailleurs entre-temps, un rendu en équipe par un camarade (remise du
-    // groupe, lue par le Worker dans teamsubmission), et un qui reste à rendre.
-    const at = Math.floor(Date.now() / 1000) + 40;
-    await p.js(`Capacitor.Plugins.Ecampus.setReminders({items:[{id:901,at:${at},title:"Test rendu",body:"x",route:"#/a/${rendu}",assignId:${rendu}},{id:902,at:${at},title:"Test ouvert",body:"x",route:"#/a/${ouvert}",assignId:${ouvert}},{id:903,at:${at},title:"Test equipe",body:"x",route:"#/a/${equipe}",assignId:${equipe}}]})`);
+    // Trois devoirs dont le rappel « 3 h avant » tombe dans trois minutes : un sera rendu ailleurs entre-temps, un rendu en équipe
+    // par un camarade (remise du groupe, lue par le Worker dans teamsubmission), un reste à rendre. Le Worker refait leurs rappels.
+    const trio = await p.js('fetch("/api/overview").then(r=>r.json()).then(o=>o.assignments.filter(a=>a.state==="non_rendu"&&a.duedate>Date.now()/1000).slice(0,3).map(a=>({id:a.id,name:a.name,due:a.duedate})))');
+    const [rendu, ouvert, equipe] = trio.map((a) => a.id);
+    const at = Math.floor(Date.now() / 1000) + 180;
+    const setDue = (id, ts) => fetch(`${MOCK}/__prof?assign=${id}&due=${(ts - Math.floor(Date.now() / 1000)) / 3600}`);
+    for (const a of trio) await setDue(a.id, at + 3 * 3600);
+    await syncNow(p);
     await fetch(`${MOCK}/__setsub?assign=${rendu}&files=rendu-sur-le-site.pdf`);
     await fetch(`${MOCK}/__assignopts?assign=${equipe}&team=1`);
     await fetch(`${MOCK}/__setsub?assign=${equipe}&files=rendu-en-equipe.pdf`);
@@ -407,18 +479,196 @@ const CASES = {
     const after = (await (await fetch(`${MOCK}/__stats`)).json()).calls;
     check(`le Worker a interrogé eCampus appli fermée (${after - before} appels)`, after > before, `${before} -> ${after}`);
     check('alerte « Nouveau devoir » envoyée par le Worker', newCount(notes) > n0 && /à rendre le/.test(notes), 'absente');
-    // Les deux rappels sonnent 40 s après leur programmation : relevé 10 s après.
+    // Relevé 10 s après l'heure des rappels.
     await sleep(Math.max(0, (at + 10) * 1000 - Date.now()));
     const fired = adb('shell', 'dumpsys', 'notification', '--noredact');
-    check('rappel du devoir non rendu affiché', fired.includes('Test ouvert'), 'absent');
-    check('rappel du devoir rendu entre-temps NON affiché', !fired.includes('Test rendu'), 'affiché à tort');
-    check('rappel du devoir rendu en équipe par un camarade NON affiché', !fired.includes('Test equipe'), 'affiché à tort');
+    const rang = (id) => fired.includes(`À rendre dans 3 heures : ${trio.find((a) => a.id === id).name}`);
+    check('rappel du devoir non rendu affiché', rang(ouvert), 'absent');
+    check('rappel du devoir rendu entre-temps NON affiché', !rang(rendu), 'affiché à tort');
+    check('rappel du devoir rendu en équipe par un camarade NON affiché', !rang(equipe), 'affiché à tort');
     p = await launch(5000);
     const ov = await p.js(`fetch("/api/overview").then(r=>r.json()).then(o=>({etat:o.assignments.find(a=>a.id===${rendu})?.state, bg:o.sync.background}))`);
     check(`l'appli rouverte voit le dépôt fait ailleurs (${JSON.stringify(ov)})`, ov.etat === 'rendu' && ov.bg > 0, JSON.stringify(ov));
     p.close();
     await fetch(`${MOCK}/__assignopts?assign=${equipe}`);
     await fetch(`${MOCK}/__setsub?assign=${equipe}`);
+    for (const a of trio) await setDue(a.id, a.due);
+  },
+  // Sans « Rappels à l'heure exacte », Android sonne en retard : une synchro qui refait les rappels entre l'heure prévue et la
+  // sonnerie ne doit pas perdre celui qui attend.
+  async rappeltardif() {
+    console.log('== Rappel en retard (alarme inexacte) et rappels refaits pendant l\'attente');
+    tryAdb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS');
+    adb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'deny');
+    try {
+      // La synchro du démarrage refait les rappels juste après sa fin : le nôtre est posé ensuite.
+      const p = await launch(); await settled(p); await sleep(10000);
+      const title = `Rappel tardif ${Date.now()}`;
+      const at = Math.floor(Date.now() / 1000) + 60;
+      const shown = () => adb('shell', 'dumpsys', 'notification', '--noredact').includes(title);
+      await p.js(`Capacitor.Plugins.Ecampus.setReminders({items:[{id:904,at:${at},title:${JSON.stringify(title)},body:"x",route:"#/"}]})`);
+      await sleep((at - 3) * 1000 - Date.now());
+      const waiting = alarms();
+      await sleep((at + 3) * 1000 - Date.now());
+      check(`rappel encore programmé avant l'heure (${waiting} alarme)`, waiting > 0, 'annulé par la synchro du démarrage');
+      check('heure passée, rappel pas encore sonné', !shown(), 'déjà sonné : retard non provoqué');
+      await p.js('Capacitor.Plugins.Ecampus.setReminders({items:[]})');
+      for (let i = 0; i < 45 && !shown(); i++) await sleep(2000);
+      check('rappel en retard affiché malgré les rappels refaits', shown(), 'perdu');
+      p.close();
+    } finally { adb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'allow'); }
+  },
+  async partage() {
+    console.log('== Partager vers eCampus : un et plusieurs fichiers, abandon, fichier disparu, rotation');
+    const stamp = Date.now();
+    const [a, b] = [`partage-a-${stamp}.pdf`, `partage-b-${stamp}.pdf`];
+    pushDownloads({ [a]: 'un', [b]: 'deux' });
+    // Appli fermée au moment du partage.
+    let p = await launch(); await settled(p); p.close();
+    adb('shell', 'am', 'force-stop', PKG);
+    let err = await shareFiles([a]);
+    p = await page();
+    check('partage d\'un fichier, appli fermée : la feuille demande le devoir', !err && await p.until(`${shareSheet}?.querySelector(".targets button")`, 30000), err ?? await sheetText(p));
+    check('un seul fichier copié, listé sur la feuille', sharedCopies().length === 1 && (await sheetText(p)).includes(a), JSON.stringify(sharedCopies()));
+    const before = await mockSaved();
+    await sleep(1200); // feuille en place : son entrée est lente sur l'émulateur
+    check('devoir touché', await p.tap(`${shareSheet}.querySelector(".targets button")`), await sheetText(p));
+    await p.until('location.hash.startsWith("#/a/") && document.querySelector(".file.new")', 20000);
+    const id = Number((await p.js('location.hash')).split('/')[2]);
+    check(`fiche du devoir ${id} ouverte, fichier au dépôt préparé`, id > 0 && await p.js(`document.querySelectorAll(".file.new").length`) === 1, await p.js('location.hash'));
+    check('rien envoyé à eCampus', await mockSaved() === before && sharedCopies().length === 0, `${before} -> ${await mockSaved()} ; ${sharedCopies()}`);
+    await closeShare(p, id);
+
+    // Appli ouverte sur un autre écran.
+    await p.js('location.hash="#/calendar"'); await sleep(800);
+    err = await shareFiles([a, b]);
+    check('partage de deux fichiers, appli ouverte : feuille affichée', !err && await p.until(`${shareSheet}?.querySelector(".targets button")`, 20000), err ?? await sheetText(p));
+    check('l\'écran ouvert reste dessous', await p.js('location.hash') === '#/calendar', await p.js('location.hash'));
+    check('les deux fichiers listés', (await sheetText(p)).includes(a) && (await sheetText(p)).includes(b) && sharedCopies().length === 2, await sheetText(p));
+    if (adb('shell', 'getprop', 'ro.boot.qemu.avd_name').trim() !== 'ecampus-atd') {
+      try {
+        adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
+        adb('shell', 'settings', 'put', 'system', 'user_rotation', '1');
+        await p.until('innerWidth > innerHeight', 20000); await sleep(1500);
+        check('rotation : une seule feuille, deux copies', await p.js(`document.querySelectorAll("dialog[aria-label=\\"Ajouter à un devoir\\"][open]").length`) === 1 && sharedCopies().length === 2, JSON.stringify(sharedCopies()));
+      } finally { adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); await sleep(2000); }
+    }
+    await p.tap(`${shareSheet}.querySelector(".tbtn")`); await sleep(1500);
+    check('abandon : aucune copie ne reste', sharedCopies().length === 0 && !(await p.js(`!!${shareSheet}`)), JSON.stringify(sharedCopies()));
+
+    // Fichier disparu entre le partage et la lecture.
+    startActivity('ShareActivity', '-a', 'android.intent.action.SEND', '-t', 'application/pdf', '--eu', 'android.intent.extra.STREAM', 'content://media/external/file/999999999');
+    await sleep(3000);
+    check('fichier disparu : dit, rien gardé', /Impossible de lire/.test(await sheetText(p)) && sharedCopies().length === 0, await sheetText(p));
+    await closeShare(p);
+
+    // Aucun compte.
+    await p.js('fetch("/api/auth/logout",{method:"POST"})'); await sleep(1000);
+    await shareFiles([a]);
+    check('pas connecté : dit, rien copié', /Connecte-toi/.test(await sheetText(p)) && sharedCopies().length === 0, await sheetText(p));
+    await closeShare(p);
+    p.close();
+    await CASES.connexion();
+  },
+  // Thème et mode choisis dans les Réglages : couleurs de l'appli, du widget, et choix gardé après un arrêt forcé.
+  async themes() {
+    console.log('== Thèmes : appli, widget, arrêt forcé');
+    let p = await launch(); await settled(p);
+    const look = 'JSON.stringify([document.documentElement.dataset.palette, document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor])';
+    const pick = async (palette, mode) => {
+      await openSettings(p); await sleep(800);
+      await p.js(`document.querySelector("dialog[open] input[name=palette][value=${palette}]").scrollIntoView({block:"center"})`); await sleep(400);
+      await p.tap(`document.querySelector("dialog[open] input[name=palette][value=${palette}]")`); await sleep(500);
+      await p.tap(button(`/^${mode}$/`)); await sleep(900);
+      await p.js('document.querySelector("dialog[open]")?.close()'); await sleep(900);
+    };
+    const wanted = { beton: ['236, 234, 230', '18, 18, 17'], lagon: ['227, 236, 238', '13, 20, 22'], lavande: ['235, 232, 242', '19, 17, 26'], rose: ['243, 232, 236', '23, 17, 20'], encre: ['242, 242, 242', '0, 0, 0'] };
+    try {
+      await placeWidget(320, 260);
+      for (const [palette, [light, dark]] of Object.entries(wanted)) {
+        for (const [mode, name, rgb] of [['Clair', 'light', light], ['Sombre', 'dark', dark]]) {
+          // Synchro du démarrage finie : le choix attend son tour derrière elle, et l'arrêt forcé suit de deux secondes.
+          p.close(); p = await launch(3500); await settled(p);
+          await pick(palette, mode);
+          const want = JSON.stringify([palette, name, `rgb(${rgb})`]);
+          check(`${palette}, ${mode.toLowerCase()} : appliqué`, await p.js(look) === want, await p.js(look));
+          p.close(); p = await launch(3500);
+          // La WebView écrit localStorage en différé : la première image peut montrer l'ancien mode, le choix gardé en base suit.
+          const first = await p.js(look);
+          const kept = await p.until(`${look} === ${JSON.stringify(want)}`, 10000);
+          check(`${palette}, ${mode.toLowerCase()} : gardé après un arrêt forcé${first === want ? '' : ' (après la première image)'}`, kept, await p.js(look));
+          const bars = adb('shell', 'dumpsys', 'window', 'windows').split(/Window #\d+/).find((w) => w.includes(`${PKG}/io.github.sphyserx.ecampus.MainActivity`)) ?? '';
+          check(`${palette}, ${mode.toLowerCase()} : icônes des barres système lisibles`, /LIGHT_STATUS_BARS/.test(bars) === (name === 'light') && /LIGHT_NAVIGATION_BARS/.test(bars) === (name === 'light'), bars.match(/apr=[^\n}]*/)?.[0] ?? 'absentes');
+          await showWidget(); await widgetShot(`widget-${palette}-${name}`);
+        }
+      }
+    } finally { removeWidget(); }
+    p.close(); p = await launch(3500);
+    await pick('beton', 'Auto');
+    p.close();
+  },
+  async widget() {
+    console.log('== Widget posé, rafraîchi, touché');
+    let p = await launch(); await settled(p);
+    await syncNow(p);
+    try {
+      await placeWidget(320, 260); await widgetShot('widget-grand');
+      let shown = widgetNodes();
+      const names = await p.js(nextTitles);
+      check(`grand : les trois prochaines échéances (${names.join(' | ')})`, names.every((n) => shown.some((x) => x.text === n)), JSON.stringify(shown.map((x) => x.text || x.desc)));
+      check('heure de la dernière synchro', shown.some((x) => /^à jour /.test(x.text)), JSON.stringify(shown.map((x) => x.text)));
+      check('chaque ligne se lit en une phrase', names.every((n) => shown.some((x) => x.desc.startsWith(`${n}, `) && /à rendre .* à \d+h\d\d, dans /.test(x.desc))), JSON.stringify(shown.map((x) => x.desc).filter(Boolean)));
+
+      // Une tâche ajoutée puis faite dans l'appli : le widget suit.
+      const title = `Tâche du widget ${Date.now()}`;
+      const soon = new Date(Date.now() + 2 * 3600e3);
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(soon).map((x) => [x.type, x.value]));
+      p.close(); p = await launch();
+      await p.js(`fetch("/api/tasks",{method:"POST",body:JSON.stringify({title:${JSON.stringify(title)},date:"${parts.year}-${parts.month}-${parts.day}",time:"${parts.hour}:${parts.minute}"})})`);
+      await sleep(2000);
+      await showWidget();
+      shown = widgetNodes();
+      const row = shown.find((x) => x.desc.startsWith(`${title}, `));
+      check('tâche ajoutée : sur le widget', !!row, JSON.stringify(shown.map((x) => x.desc || x.text)));
+      // Toucher la ligne ouvre la feuille de la tâche.
+      if (row) tapAt(row);
+      await sleep(3000);
+      check('ligne touchée : la feuille de la tâche s\'ouvre', await p.js(`document.querySelector("dialog.sheet[open] input")?.value === ${JSON.stringify(title)}`), await p.js('location.hash'));
+      const ref = await p.js(`fetch("/api/overview").then(r=>r.json()).then(o=>o.personal.find(t=>t.name===${JSON.stringify(title)})?.ref)`);
+      await p.js(`fetch("/api/done/perso/${ref}",{method:"PUT",body:'{"done":true}'})`);
+      await sleep(2000);
+      await showWidget();
+      check('« Fait » : retirée du widget', !widgetNodes().some((x) => (x.desc || x.text).startsWith(title)), 'encore affichée');
+      await p.js(`fetch("/api/tasks/${ref}",{method:"DELETE"})`);
+
+      // Emploi du temps ajouté : le grand widget montre aussi le prochain cours, qui ouvre l'agenda à son jour.
+      const ical = await p.js(`fetch("/api/settings/ical",{method:"PUT",body:JSON.stringify({url:"${SITE}/cal/ical/G1-FICTIF/schedule.ics"})}).then(async r=>r.status+" "+await r.text())`);
+      await syncNow(p); await sleep(1500);
+      await showWidget(); await widgetShot('widget-cours');
+      const lesson = widgetNodes().find((x) => x.desc.startsWith('Prochain cours, '));
+      check(`prochain cours sur le widget (${lesson?.desc})`, !!lesson, ical);
+      if (lesson) tapAt(lesson);
+      await sleep(3000);
+      check('cours touché : agenda ouvert', await p.js('location.hash') === '#/calendar', await p.js('location.hash'));
+      await p.js('fetch("/api/settings/ical",{method:"PUT",body:JSON.stringify({url:""})})');
+
+      // Petit : la prochaine seule ; la toucher ouvre le devoir.
+      await placeWidget(160, 160); await widgetShot('widget-petit');
+      shown = widgetNodes();
+      check('petit : la prochaine échéance seule, délai en grand', shown.some((x) => x.text === names[0]) && !shown.some((x) => x.text === names[1]) && shown.some((x) => /^\d+ (j|h|min)$/.test(x.text)), JSON.stringify(shown.map((x) => x.text)));
+      await placeWidget(320, 150); await widgetShot('widget-large');
+      shown = widgetNodes();
+      check('large : les deux prochaines', names.slice(0, 2).every((n) => shown.some((x) => x.text === n)) && !shown.some((x) => x.text === names[2]), JSON.stringify(shown.map((x) => x.text)));
+
+      // Déconnecté : jamais un widget vide.
+      p.close(); p = await launch();
+      await p.js('fetch("/api/auth/logout",{method:"POST"})');
+      await sleep(2000);
+      await showWidget(); await widgetShot('widget-deconnecte');
+      check('déconnexion : « Pas connecté »', widgetNodes().some((x) => x.text === 'Pas connecté'), JSON.stringify(widgetNodes().map((x) => x.text)));
+    } finally { removeWidget(); }
+    p.close();
+    await CASES.connexion();
   },
   async depot() {
     console.log('== Étape 5 : dépôt préparé hors ligne, envoyé en natif, vérifié');
@@ -679,7 +929,7 @@ const CASES = {
     let toastImp = '';
     for (let i = 0; i < 15 && !toastImp; i++) { await sleep(500); toastImp = await p.js('document.querySelector(".toast.on")?.textContent ?? ""'); }
     // Notes du fichier toutes déjà présentes à l'identique (d'autres cas peuvent en avoir laissé) : rien d'ajouté ni de remplacé.
-    check(`import lu et appliqué (« ${toastImp} »)`, /^Import : 0 ajoutée\(s\), 0 remplacée\(s\), [1-9]\d* gardée/.test(toastImp), toastImp);
+    check(`import lu et appliqué (« ${toastImp} »)`, /^Import : 0 ajoutée, 0 remplacée, [1-9]\d* gardée/.test(toastImp), toastImp);
     // Emploi du temps : lien collé dans la feuille, téléchargé par le natif (get).
     check('« Ajouter » ou « Modifier » (emploi du temps) touché', await p.tap('[...document.querySelectorAll(".setrow")].find(r=>/Emploi du temps/.test(r.textContent))?.querySelector("button")'), 'absent');
     await sleep(800);
@@ -1234,14 +1484,14 @@ const CASES = {
     console.log('-- détail d\'une évaluation et répartition de la promo (lue par le natif)');
     const text = (css) => p.js(`((${sel(css)})?.innerText ?? "").replace(/\\s+/g, " ")`);
     await p.tap(sel('.gev summary')); await sleep(500);
-    const stat = await text('.gstat'), poids = await text('.gpoids');
+    const stat = await text('.gev .gstat'), poids = await text('.gpoids');
     check(`plus basse, moyenne, plus haute (${stat})`, /4,50.*12,10.*18,00/.test(stat), stat || 'absentes');
     check(`poids par compétence (${poids})`, /Administrer les réseaux \(fictif\) 1 Connecter les entreprises \(fictif\) 0,5/.test(poids), poids || 'absents');
     await p.tap(button('/^Voir la répartition$/'));
     check('histogramme affiché', await p.until(sel('.gplot[role=slider]'), 20000), await text('.gspread'));
     check('sa propre tranche annoncée', (await text('.gread')) === '3 notes entre 14 et 15, dont la tienne', await text('.gread'));
     await sleep(600);
-    if (process.env.E2E_SHOTS) writeFileSync(`${process.env.E2E_SHOTS}/repartition.png`, execFileSync('adb', ['-s', S, 'exec-out', 'screencap', '-p'], { maxBuffer: 64e6 }));
+    shot('repartition');
     await p.tap(sel('.gcol:nth-child(11)'));
     check('barre touchée : son nombre de notes', await p.until(`(${sel('.gread')})?.textContent === "3 notes entre 10 et 11"`, 3000), await text('.gread'));
     await p.tap(button('/^Masquer$/'));
@@ -1277,8 +1527,9 @@ const CASES = {
     adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
     let notes = '';
     for (let i = 0; i < 45 && !notes.includes('Partiel fictif'); i++) { await sleep(2000); notes = adb('shell', 'dumpsys', 'notification', '--noredact'); }
-    check('alerte « Nouvelle note » : Partiel fictif 9,00', /Nouvelle note/.test(notes) && /Partiel fictif : 9,00/.test(notes), 'absente');
-    check('ancienne note non signalée à nouveau', !/Contrôle : 14,00/.test(notes), 'signalée');
+    check('alerte « Nouvelle note » : Partiel fictif', /Nouvelle note/.test(notes) && /Partiel fictif/.test(notes), 'absente');
+    check('note absente de l\'alerte (écran verrouillé)', !/Partiel fictif[^\n]*9,00/.test(notes), 'affichée');
+    check('ancienne note non signalée à nouveau', !/· Contrôle/.test(notes), 'signalée');
 
     p = await launch(5000);
     check('Réglages ouverts', await openSettings(p), 'feuille fermée');
@@ -1492,6 +1743,47 @@ const CASES = {
   },
   // Mise à jour hors Play Store. Demande UPDATE_APK : APK de test construit avec ECAMPUS_VERSION_CODE=9000099
   // (bash tools/build-apk.sh test). Le faux eCampus sert MOCK_UPDATE_DIR ; on y pose manifeste et APK.
+  // Mise à jour depuis une version publiée : OLD_APK (APK de test de cette version), puis NEW_APK par-dessus.
+  async anciennebase() {
+    console.log('== Mise à jour depuis une version publiée : données gardées, aucune rafale d\'alertes');
+    const { OLD_APK, NEW_APK } = process.env;
+    if (!OLD_APK || !NEW_APK) { check('OLD_APK et NEW_APK fournis', false, 'variables absentes'); return; }
+    const version = () => adb('shell', 'dumpsys', 'package', PKG).match(/versionName=(\S+)/)?.[1];
+    const alerts = () => adb('shell', 'dumpsys', 'notification', '--noredact').split('NotificationRecord(').filter((x) => x.includes(`pkg=${PKG}`)).map((x) => x.match(/android.title=String \((.*?)\)/)?.[1]).filter(Boolean);
+    tryAdb('uninstall', PKG);
+    adb('install', OLD_APK);
+    tryAdb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS');
+    // Avant la mise à jour : un devoir déjà noté, un retard, une prolongation et un test, que l'ancienne version ne connaît pas.
+    await fetch(`${MOCK}/__feedback?assign=1011`);
+    await fetch(`${MOCK}/__prof?assign=1012&due=-72`);
+    await fetch(`${MOCK}/__prof?assign=1021&ext=200`);
+    await fetch(`${MOCK}/__quiz?cmid=7001&closes=200`);
+    await CASES.connexion();
+    let p = await launch(); await settled(p); await syncNow(p);
+    const from = version();
+    const put = (path, b) => p.js(`fetch(${JSON.stringify(path)},{method:"PUT",body:${JSON.stringify(JSON.stringify(b))}}).then(r=>r.status)`);
+    check('note et nom de matière enregistrés', await put('/api/assignments/1010/note', { body: 'note d\'avant é' }) === 200 && await put('/api/courses/101/alias', { alias: 'Maths gardées' }) === 200, 'refusés');
+    const read = 'fetch("/api/overview").then(r=>r.json()).then(async o=>({n:o.assignments.length,c:o.courses.map(c=>c.name),note:(await (await fetch("/api/assignments/1010")).json()).note,err:o.sync.error,tok:o.setup.tokenSet}))';
+    const before = await p.js(read);
+    p.close(); adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    const shown = alerts();
+    adb('install', '-r', NEW_APK);
+    check(`version ${from} remplacée par ${version()}`, from !== version(), from);
+    p = await launch(6000);
+    const after = await p.js(read);
+    check('ouverte : session, devoirs, note et nom de matière gardés', after.tok && after.n > 0 && after.note === before.note && after.c.includes('Maths gardées'), `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+    await settled(p); await syncNow(p); await syncNow(p);
+    const o = await p.js(read);
+    check('deux synchros sans erreur', !o.err && o.n > 0, JSON.stringify(o));
+    const fresh = alerts().filter((t) => !shown.includes(t));
+    check(`aucune alerte due à la mise à jour (${fresh.length})`, fresh.length === 0, fresh.join(' | '));
+    p.close();
+    // Appli fermée, rien n'a changé depuis : toujours rien.
+    p = await launch(); await p.js('Capacitor.Plugins.Ecampus.runBackgroundNow()'); p.close();
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'); await sleep(60000);
+    const later = alerts().filter((t) => !shown.includes(t));
+    check(`synchro appli fermée : aucune alerte non plus (${later.length})`, later.length === 0, later.join(' | '));
+  },
   async maj() {
     console.log('== Mise à jour de l\'appli (manifeste, empreinte, signature, installateur Android)');
     const newer = process.env.UPDATE_APK;
@@ -1624,6 +1916,6 @@ const CASES = {
     clean();
   },
 };
-for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'maj', 'canaux', 'reel', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
+for (const c of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(CASES).filter((k) => !['redemarrage', 'anciennebase', 'maj', 'canaux', 'reel', 'moodle', 'moodlegros'].includes(k)))) await CASES[c]();
 console.log(fails ? `${fails} échec(s)` : 'tout est OK');
 process.exit(fails ? 1 : 0);

@@ -1,6 +1,7 @@
 package io.github.sphyserx.ecampus;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -22,8 +23,9 @@ import org.json.JSONTokener;
 
 /**
  * Bulletin de notes : passerelle ScoDoc (Scodoc_Notes) de l'IUT, connexion par son CAS avec les identifiants gardés.
- * Utilisé par le plugin (appli ouverte) et par SyncWorker (appli fermée). Seules les notes sortent d'ici : l'état civil du
- * relevé (INE, NIP, naissance, courriels) est retiré avant de rendre quoi que ce soit.
+ * Utilisé par le plugin (appli ouverte) et par SyncWorker (appli fermée). Seules les notes et les absences publiées sortent
+ * d'ici : l'état civil du relevé (INE, NIP, naissance, courriels) est retiré avant de rendre quoi que ce soit, comme les
+ * noms d'enseignants des absences (Absences.kt).
  *
  * Le mot de passe ne part que vers une page HTTPS (HTTP permis dans l'APK de test) dont l'hôte est le CAS du site des
  * bulletins fixé à la construction (BuildConfig.SCODOC_CAS) ou l'hôte où il a été tapé. Un refus du CAS bloque tout nouvel
@@ -258,6 +260,31 @@ final class Scodoc {
         for (String k : keys) if (from.has(k)) to.put(k, from.get(k));
     }
 
+    private static final String PREFS = "ecampus_absences";
+    private static final long DAY_MS = 86_400_000L;
+
+    /**
+     * Publication des absences par l'IUT : réglage de la passerelle, demandé une fois par jour au plus. Illisible ou
+     * refusé par le site : pas d'absences jusqu'au lendemain ; une panne garde le dernier réglage connu et est
+     * retentée à la lecture suivante.
+     */
+    private static JSONObject absenceSetting(Context c, Credentials.Creds creds) throws Exception {
+        SharedPreferences prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        String kept = prefs.getString("setting", "");
+        JSONObject known = kept.isEmpty() ? null : new JSONObject(kept);
+        if (now - prefs.getLong("at", 0) < DAY_MS) return known;
+        JSONObject setting = null;
+        try {
+            setting = AbsencePublication.setting(query(c, creds, "donnéesAuthentification", null, null));
+        } catch (Failure f) {
+            if ("refused".equals(f.code) || "host".equals(f.code)) throw f;
+            if (!"scodoc".equals(f.code)) return known;
+        }
+        prefs.edit().putLong("at", now).putString("setting", setting == null ? "" : setting.toString()).apply();
+        return setting;
+    }
+
     /** Seules les notes sont gardées : l'état civil du relevé n'est jamais rendu. */
     static JSONObject keepGrades(JSONObject r) throws Exception {
         JSONObject out = new JSONObject();
@@ -271,7 +298,8 @@ final class Scodoc {
     }
 
     /**
-     * Tous les semestres de l'étudiant : [{ id, semestre: { titre, dates… }, releve: notes seules }].
+     * Tous les semestres de l'étudiant : [{ id, semestre: { titre, dates… }, releve: notes seules, absences }], absences
+     * valant null quand l'IUT ne les publie pas.
      * Codes d'échec : nocreds, blocked, refused, host, cas, format, scodoc, loop, network, dns, timeout, tls.
      */
     static synchronized JSONArray fetch(Context c) throws Failure {
@@ -282,6 +310,8 @@ final class Scodoc {
             Object sems = query(c, creds, "semestresEtudiant", null, null);
             JSONArray list = sems instanceof JSONArray ? (JSONArray) sems : new JSONArray();
             JSONArray out = new JSONArray();
+            JSONObject setting = null;
+            boolean asked = false;
             for (int i = 0; i < list.length(); i++) {
                 JSONObject s = list.optJSONObject(i);
                 String id = s == null ? "" : s.optString("formsemestre_id", "");
@@ -290,7 +320,13 @@ final class Scodoc {
                 JSONObject releve = rel instanceof JSONObject ? ((JSONObject) rel).optJSONObject("relevé") : null;
                 JSONObject sem = new JSONObject();
                 copy(s, sem, "formsemestre_id", "titre_num", "titre", "date_debut", "date_fin", "annee_scolaire");
-                out.put(new JSONObject().put("id", id).put("semestre", sem).put("releve", keepGrades(releve)));
+                if (!asked) {
+                    setting = absenceSetting(c, creds);
+                    asked = true;
+                }
+                JSONObject absences = releve != null && AbsencePublication.published(setting, releve) ? Absences.keep((JSONObject) rel) : null;
+                out.put(new JSONObject().put("id", id).put("semestre", sem).put("releve", keepGrades(releve))
+                    .put("absences", absences == null ? JSONObject.NULL : absences));
             }
             return out;
         } catch (Failure f) {
@@ -321,8 +357,9 @@ final class Scodoc {
         }
     }
 
-    /** Session oubliée (identifiants changés ou effacés). */
-    static synchronized void forget() {
+    /** Session et réglage des absences oubliés (identifiants changés ou effacés). */
+    static synchronized void forget(Context c) {
         cached = null;
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
     }
 }

@@ -193,6 +193,8 @@ try {
       return r.bulletin ? r : null;
     }, 60000, 'notes synchronisées');
     assert.equal(g.bulletin.moyenne, 13.5);
+    // Coefficients par compétence gardés au rangement : le simulateur retrouve la moyenne générale.
+    assert.equal(g.bulletin.ues[0].coefs.R101.coef, 1);
     // Répartition des notes d'une évaluation : totaux par tranche.
     const spread = await (await api('/api/grades/spread/1')).json();
     assert.deepEqual([spread.total, spread.counts?.length], [28, 20]);

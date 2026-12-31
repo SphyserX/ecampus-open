@@ -3,6 +3,7 @@
 import { rt } from './runtime.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { sleep } from './moodle.mjs';
+import { recordChanges } from './timetable-changes.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIMEOUT_MS = 20000;
@@ -33,7 +34,7 @@ function parisOffset(t) {
   const g = Object.fromEntries(PARIS.formatToParts(new Date(t)).map((p) => [p.type, Number(p.value)]));
   return Date.UTC(g.year, g.month - 1, g.day, g.hour, g.minute, g.second) - t;
 }
-function parisToEpoch(y, mo, d, h, mi, s) {
+export function parisToEpoch(y, mo, d, h, mi, s) {
   const wall = Date.UTC(y, mo - 1, d, h, mi, s);
   const first = wall - parisOffset(wall);
   return Math.floor((wall - parisOffset(first)) / 1000);
@@ -104,8 +105,8 @@ export function parseIcs(text) {
   }).filter((e) => e.start && e.end);
 }
 
-// Le lien saisi dans l'appli l'emporte sur la variable ICAL_URL (serveur).
-export const icalUrl = async () => (await getMeta('ical_url')) || rt.env.ICAL_URL || '';
+// Le lien saisi dans l'appli l'emporte sur la variable ICAL_URL (serveur), qui peut aussi être en webcals://.
+export const icalUrl = async () => (await getMeta('ical_url')) || normalizeIcalUrl(rt.env.ICAL_URL);
 
 // Les pages d'emploi du temps donnent souvent un lien « webcal:// » ou « webcals:// » (abonnement d'agenda) : c'est du https.
 export const normalizeIcalUrl = (raw) => String(raw ?? '').trim().replace(/^["'<]+|["'>]+$/g, '').replace(/^webcals?:\/\//i, 'https://');
@@ -136,6 +137,8 @@ export async function syncTimetable() {
     const events = parseIcs(text);
     if (!events.length) throw new Error('iCal vide : emploi du temps conservé');
     await rt.db.tx(function* (t) {
+      // Comparé à l'ancien avant de le remplacer, dans la même transaction.
+      yield* recordChanges(t, { source: url, events, now: Math.floor(Date.now() / 1000), isExam: (e) => EXAM_TYPES.includes(e.type) });
       yield t.exec('DELETE FROM timetable');
       for (const e of events) yield t.run('INSERT INTO timetable(uid,start,end,code,title,type,location,teacher,grp) VALUES(?,?,?,?,?,?,?,?,?)', e.uid, e.start, e.end, e.code, e.title, e.type, e.location, e.teacher, e.grp);
     });
@@ -149,7 +152,7 @@ export async function syncTimetable() {
 export const EXAM_TYPES = ['DS', 'Examen', 'Soutenance'];
 
 // « R1.04 » correspond au cours « …(RT1R04) », « SAE 1.01 » à « …(RT1SA01) » pour le préfixe de département RT.
-export function courseCodeOf(code, prefix) {
+function courseCodeOf(code, prefix) {
   const m = String(code ?? '').match(/^(R|SAE)\s?(\d+)\.(\d+)$/i);
   if (!m) return null;
   return `${prefix}${m[2]}${m[1].toUpperCase() === 'SAE' ? 'SA' : 'R'}${m[3].padStart(2, '0')}`;

@@ -154,6 +154,8 @@ export const schemaScript = ({ family, migrations }) => function* (s) {
 export const ensureSchema = (db, options) => db.script(schemaScript(options));
 
 // ---- Table meta (clé, valeur) ----
+// Réserve une alerte dans le journal (rien n'est écrit si la clé y est déjà).
+export const CLAIM = 'INSERT OR IGNORE INTO notif_log(key, sent_at) VALUES(?,?)';
 export const SET_META = 'INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value';
 export const getMeta = async (k) => (await rt.db.get('SELECT value FROM meta WHERE key = ?', k))?.value ?? null;
 export const setMeta = async (k, v) => { await rt.db.run(SET_META, k, String(v)); };

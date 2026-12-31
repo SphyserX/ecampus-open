@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mockMoodle, MOCK_TOKEN } from '../mock/mock-moodle.mjs';
 import { initRuntime, rt } from '../local/runtime.mjs';
 import { createDb, getMeta, setMeta } from '../../core/db.mjs';
+import { simulate } from '../../core/simulate.mjs';
 import { SCHEMA, MIGRATIONS, ensureSchema } from '../local/schema.mjs';
 import { nodeDriver, nodeNet } from '../platform/node.mjs';
 import { runSync } from '../../core/sync.mjs';
@@ -16,6 +17,7 @@ import { extractToken, checkSignature } from '../../core/token.mjs';
 import { md5 } from '../../core/md5.mjs';
 import { planReminders, refreshReminders, notifId } from '../local/reminders.mjs';
 import { cleanHtml } from '../../core/html.mjs';
+import { knownFiles } from '../local/offline.mjs';
 import { parseIcs, matchCourse, examKind, syncTimetable } from '../../core/ical.mjs';
 import { markdown } from '../../ui/markdown.js';
 import { typeAllowed } from '../../core/moodlefile.mjs';
@@ -240,9 +242,14 @@ test('notes perso : enregistrées tout de suite en local', async () => {
   assert.equal((await get(`/api/assignments/${id}`)).note, 'à relire');
 });
 
-test('déconnexion : jeton et données effacés', async () => {
+test('déconnexion : jeton, données et rappels programmés effacés', async () => {
   await connect(); await runSync('test');
+  const old = rt.notify;
+  let planned = null;
+  rt.notify = { schedule: async (items) => { planned = items; } };
   await api.fetch(new Request('http://app/api/auth/logout', { method: 'POST' }));
+  rt.notify = old;
+  assert.deepEqual(planned, []);
   assert.equal(await rt.net.hasToken(), false);
   const o = await get('/api/overview');
   assert.equal(o.assignments.length, 0);
@@ -346,9 +353,9 @@ test('étape 3 : notes perso exportées puis importées (la plus récente gagne)
   await api.fetch(new Request(`http://app/api/assignments/${id}/note`, { method: 'PUT', body: JSON.stringify({ body: '' }) }));
   const old = { ...exp, notes: [{ ...exp.notes[0], updated_at: 1 }] };
   const r = await post('/api/notes/import', old);
-  assert.deepEqual(r, { added: 0, replaced: 0, kept: 1 }, 'une note locale plus récente (vide) est gardée');
+  assert.deepEqual(r, { added: 0, replaced: 0, kept: 1, aliases: 0, tasks: 0 }, 'une note locale plus récente (vide) est gardée');
   const newer = { ...exp, notes: [{ ...exp.notes[0], body: 'version B', updated_at: Math.floor(Date.now() / 1000) + 10 }] };
-  assert.deepEqual(await post('/api/notes/import', newer), { added: 0, replaced: 1, kept: 0 });
+  assert.deepEqual(await post('/api/notes/import', newer), { added: 0, replaced: 1, kept: 0, aliases: 0, tasks: 0 });
   assert.equal((await get(`/api/assignments/${id}`)).note, 'version B');
   const bad = await api.fetch(new Request('http://app/api/notes/import', { method: 'POST', body: '{"pas":"ça"}' }));
   assert.equal(bad.status, 400);
@@ -387,6 +394,56 @@ test('étape 4 : nouveau devoir signalé une seule fois', async () => {
   assert.equal(r1.shown.filter((n) => n.title === 'Nouveau devoir').length, 1);
   const r2 = await refreshReminders();
   assert.equal(r2.shown.length, 0);
+});
+
+test('note d\'un devoir : fiche, fichiers connus hors ligne, une alerte « Devoir noté » sans la note, bulletin laissé au natif', async () => {
+  await send('/api/token/login', { keep: true });
+  await runSync('test');
+  await refreshReminders();
+  mock.state.feedback.set(1010, { grade: '14,00 / 20,00', comment: '<p>Bien</p>', files: true });
+  mock.state.extraGrade = true;
+  await rt.db.run('UPDATE submissions SET synced_at = 0');
+  await runSync('test');
+  const d = await get('/api/assignments/1010');
+  assert.equal(d.feedback.grade, '14,00 / 20,00');
+  assert.deepEqual(d.feedback.files.map((f) => [f.name, f.offline]), [['corrige.pdf', null], ['annote.pdf', null]]);
+  const fb = JSON.parse((await rt.db.get('SELECT feedback_json FROM submissions WHERE assign_id = 1010')).feedback_json);
+  assert.deepEqual((await knownFiles()).get(fb.files[0].url).assign_id, 1010);
+  // Les nouveautés montrées par la synchro elle-même sont relues dans le journal : une réservation par note.
+  assert.equal((await rt.db.all("SELECT key FROM notif_log WHERE key = 'grade:1010:0'")).length, 1);
+  assert.equal((await rt.db.all("SELECT key FROM notif_log WHERE key LIKE 'note:%'")).length, 0);
+});
+
+test('note d\'un devoir : l\'alerte du téléphone', async () => {
+  await connect(); await runSync('test'); await refreshReminders();
+  const shown = [];
+  rt.notify = { cancel: async () => {}, schedule: async () => {}, show: async (items) => shown.push(...items) };
+  mock.state.feedback.set(1010, { grade: '14,00 / 20,00' });
+  await rt.db.run('UPDATE submissions SET synced_at = 0');
+  await runSync('test');
+  await refreshReminders();
+  rt.notify = null;
+  assert.deepEqual(shown.map((n) => [n.title, n.route]), [['Devoir noté', '#/a/1010']]);
+  assert.match(shown[0].body, /^Devoir 1\.0 · /);
+});
+
+test('absences : rangées avec le bulletin, alerte appli ouverte une seule fois, effacées avec « Oublier »', async () => {
+  await send('/api/token/login', { keep: true });
+  await runSync('test');
+  const g = await get('/api/grades');
+  assert.deepEqual(g.bulletin.absences.list.map((a) => [a.statut, a.justifie]), [['absent', false], ['retard', false], ['absent', true]]);
+  const shown = [];
+  rt.notify = { cancel: async () => {}, schedule: async () => {}, show: async (items) => shown.push(...items) };
+  await refreshReminders();
+  assert.equal(shown.filter((n) => /justifier/.test(n.title)).length, 0, 'première lecture : rien');
+  mock.state.extraAbsence = 1;
+  await runSync('test');
+  await refreshReminders();
+  rt.notify = null;
+  assert.deepEqual(shown.filter((n) => /justifier/.test(n.title)).map((n) => [n.title, n.body, n.route]), [['Nouvelle absence à justifier', 'ven. 18 déc., 14h – 16h', '#/grades']]);
+  await api.fetch(new Request('http://app/api/credentials', { method: 'DELETE' }));
+  assert.equal((await rt.db.all('SELECT * FROM scodoc')).length, 0);
+  assert.equal((await rt.db.all("SELECT * FROM meta WHERE key LIKE 'absences_%'")).length, 0);
 });
 
 // Fichier « choisi » par l'utilisateur : copié dans le dossier de l'appli, comme le ferait le sélecteur natif.
@@ -833,7 +890,7 @@ test('migration 5 : table du bulletin recréée, données gardées', async () =>
   for (const m of MIGRATIONS.filter((x) => x.version <= 4)) for (const q of m.up) await db.exec(q);
   await db.run("INSERT INTO meta (key, value) VALUES ('schema_version', '4')");
   await db.run("INSERT INTO course_alias (course_id, alias) VALUES (7, 'Réseaux')");
-  await ensureSchema(db);
+  await ensureSchema(db, MIGRATIONS.filter((x) => x.version <= 5));
   const tables = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name);
   assert.ok(tables.includes('scodoc'));
   assert.equal((await db.get("SELECT value FROM meta WHERE key = 'schema_version'")).value, '5');
@@ -862,6 +919,11 @@ test('notes : identifiants gardés à la connexion, bulletin rangé sans état c
   assert.equal(g.status.configured, true);
   assert.equal(g.status.error, null);
   assert.equal(g.bulletin.moyenne, 13.5);
+  // Simulateur : coefficients gardés au rangement, moyennes retrouvées sauf l'UE 1.3 du faux relevé.
+  const s = simulate(g.bulletin);
+  assert.deepEqual([s.ues['UE 1.1'].reason, s.ues['UE 1.2'].reason, s.general.reason], ['', '', '']);
+  assert.match(s.ues['UE 1.3'].reason, /ne retrouve pas/);
+  assert.ok(simulate(g.bulletin, { 'R101/1': 20 }).general.delta > 0);
   const m = g.bulletin.modules.find((x) => x.raw === 'R101');
   assert.equal(m.evaluations[0].note, 14);
   assert.equal(m.evaluations[0].min, 4.5);
@@ -948,4 +1010,27 @@ test('déconnexion : identifiants gardés et bulletin effacés', async () => {
   await send('/api/auth/logout');
   assert.equal((await rt.net.credentials()).stored, false);
   assert.equal((await rt.db.all('SELECT * FROM scodoc')).length, 0);
+});
+
+test('emploi du temps relu : le changement est notifié sur le téléphone, une seule fois', async () => {
+  await connect(); await runSync('test');
+  await setMeta('ical_url', `${SITE}/cal/ical/G1-FICTIF/schedule.ics`);
+  await syncTimetable();
+  assert.deepEqual((await refreshReminders()).shown.filter((n) => /Salle/.test(n.title)), []);
+  // Ancienne salle remise en base : la relecture suivante la voit changer.
+  await rt.db.run("UPDATE timetable SET location = 'Salle 12' WHERE title = 'Fondamentaux' AND type = 'DS'");
+  await syncTimetable();
+  const shown = (await refreshReminders()).shown.filter((n) => /Salle/.test(n.title));
+  assert.equal(shown.length, 1);
+  assert.match(shown[0].body, /Salle 12 → Amphi C/);
+  assert.deepEqual((await refreshReminders()).shown.filter((n) => /Salle/.test(n.title)), []);
+});
+
+test('recherche : fichiers lus dans la base, avec leur état hors ligne, même sans réseau', async () => {
+  await connect(); await runSync('test');
+  const first = (await get('/api/search')).items.find((i) => i.type === 'file');
+  assert.equal(first.file, 'support.pdf');
+  assert.equal((await api.fetch(new Request('http://app/api/files/fetch', { method: 'POST', body: JSON.stringify({ u: new URL(first.url, 'http://app').searchParams.get('u') }) }))).status, 200);
+  rt.net = { ...rt.net, ws: async () => { throw Object.assign(new Error('network'), { code: 'network' }); } };
+  assert.equal((await get('/api/search')).items.find((i) => i.key === first.key).offline, 'ok');
 });

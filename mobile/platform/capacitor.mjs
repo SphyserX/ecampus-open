@@ -11,6 +11,8 @@ export async function capacitorDriver() {
   const db = exists ? await sqlite.retrieveConnection(DB_NAME, false) : await sqlite.createConnection(DB_NAME, false, 'no-encryption', 1, false);
   await db.open();
   await db.execute('PRAGMA foreign_keys = ON', false);
+  // Le natif (rappels, widget, synchro de fond) écrit parfois au même moment : attendre son tour au lieu d'échouer.
+  await db.query('PRAGMA busy_timeout = 5000');
   // Chaque instruction est envoyée seule et hors transaction implicite du plugin : les transactions sont celles de db.mjs.
   return {
     exec: async (sql) => { await db.execute(sql, false); },
@@ -30,6 +32,13 @@ export const saveDocument = (name, text) => Native.saveDocument({ name, text });
 export const openDocument = async () => (await Native.openDocument()).text;
 // Sélecteur de fichiers pour un dépôt : copies dans l'appli (depots/<id>/), jamais le contenu dans le JS.
 export const pickFiles = async (assignId) => (await Native.pickFiles({ assignId })).files;
+
+// Widget d'écran d'accueil : redessiné par le natif d'après la base, quelques instants après le dernier changement.
+let redraw = null;
+export function refreshWidget() {
+  clearTimeout(redraw);
+  redraw = setTimeout(() => Native.refreshWidget().catch(() => {}), 500);
+}
 
 // Mise à jour de l'appli : manifeste et APK lus par le natif à une adresse fixée à la construction ; l'installateur Android
 // demande confirmation. Erreurs : code none, busy, site, invalid, hash, rejected, permission, timeout, network, http.

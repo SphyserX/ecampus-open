@@ -3,6 +3,8 @@
 import { rt } from '../../core/runtime.mjs';
 import { DepositError, sameNames, assignment, serverFiles, readServer, problems, transfer, checkCopy, transferError, verify } from '../../core/deposit.mjs';
 import { uploadName, uniqueName } from '../../core/moodlefile.mjs';
+import { myAssignments } from '../../core/assignments.mjs';
+import { courseLabels } from '../../core/names.mjs';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const KEPT = ' Ton dépôt préparé est conservé.';
@@ -148,7 +150,7 @@ export async function sendDeposit(id, { seen }) {
 
 // Vérification : ce qu'eCampus contient vraiment. Si c'est exactement le dépôt prévu, le dépôt préparé est effacé du
 // téléphone ; sinon il est gardé, avec l'écart signalé.
-export async function verifyDeposit(id, expected) {
+async function verifyDeposit(id, expected) {
   const r = await verify(id, expected);
   if (r.ok) await cancelDeposit(id);
   else await rt.db.run("UPDATE pending_deposits SET state = 'ecart', error = ?, updated_at = ? WHERE assign_id = ?", `eCampus contient : ${r.actual.map((f) => f.name).join(', ') || 'aucun fichier'}.`, nowSec(), id);
@@ -163,6 +165,19 @@ export async function resumeInterrupted(id) {
   const r = await verifyDeposit(id, expected);
   if (!r.ok) await rt.db.run("UPDATE pending_deposits SET state = 'pret', error = ?, updated_at = ? WHERE assign_id = ?", "Envoi interrompu : rien n'a été enregistré sur eCampus. Tu peux renvoyer.", nowSec(), id);
   return r;
+}
+
+// Devoirs qui peuvent recevoir un fichier partagé par une autre appli : fichiers acceptés et dépôt pas fermé d'après la
+// dernière lecture d'eCampus (sans lecture : la date limite). La prochaine échéance d'abord, puis sans date, puis les retards.
+export async function depositTargets(now = nowSec()) {
+  const open = new Map((await rt.db.all(`SELECT a.id, a.cutoff, a.extension, s.can_edit FROM assignments a
+    LEFT JOIN submissions s ON s.assign_id = a.id WHERE a.file_enabled = 1`)).map((r) => [r.id, r.can_edit == null ? !(r.cutoff && r.cutoff <= now && !(r.extension > now)) : !!r.can_edit]));
+  const label = await courseLabels();
+  const rank = (a) => (!a.duedate ? 1 : a.duedate < now ? 2 : 0);
+  const assignments = (await myAssignments(now)).filter((a) => a.listed && !a.gone_at && open.get(a.id))
+    .sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? b.duedate - a.duedate : a.duedate - b.duedate))
+    .map((a) => ({ id: a.id, name: a.name, course: label(a.course_id, a.course_full), duedate: a.duedate || null }));
+  return { assignments };
 }
 
 export const pendingIds = async () => (await rt.db.all('SELECT assign_id FROM pending_deposits')).map((r) => r.assign_id);

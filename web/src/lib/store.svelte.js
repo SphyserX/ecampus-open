@@ -1,5 +1,6 @@
 // État partagé : rendu immédiat depuis le cache local du navigateur, rafraîchi en arrière-plan.
 import { auth } from './auth.svelte.js';
+import { toDo, workOf } from '../../../ui/format.js';
 
 const KEY = 'overview-v1';
 let initial = null;
@@ -27,8 +28,8 @@ export async function loadOverview() {
     app.data = data;
     app.offline = false;
     localStorage.setItem(KEY, JSON.stringify(app.data));
-    // Pastille sur l'icône de l'application installée : nombre de devoirs encore à rendre.
-    const n = app.data.assignments.filter((a) => a.state !== 'rendu').length;
+    // Pastille sur l'icône de l'application installée : nombre de devoirs, de tests et de tâches encore à faire.
+    const n = workOf(app.data).filter(toDo).length;
     if ('setAppBadge' in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   } catch {
     app.offline = true;
@@ -54,5 +55,5 @@ setInterval(() => { app.now = Math.floor(Date.now() / 1000); }, 30000);
 setInterval(loadOverview, 60000);
 
 // État d'interface partagé (sync : augmente à la fin de chaque synchro) : la feuille de réglages s'ouvre depuis n'importe quel écran.
-// calDay : jour à ouvrir dans l'agenda (depuis un DS de la liste « À rendre »).
-export const ui = $state({ settings: false, token: false, ical: false, notes: false, renew: false, selfupdate: false, whatsnew: false, rev: 0, sync: 0, calDay: null });
+// calDay : jour à ouvrir dans l'agenda (depuis un DS de la liste « À rendre »). task : tâche dont la feuille est ouverte ({} : nouvelle).
+export const ui = $state({ task: null, settings: false, token: false, ical: false, notes: false, renew: false, selfupdate: false, whatsnew: false, rev: 0, sync: 0, calDay: null });

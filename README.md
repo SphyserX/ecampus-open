@@ -1,8 +1,14 @@
 # ecampus-open
 
-**Tous tes rendus eCampus au même endroit, avec des rappels sur ton téléphone.**
+**Tes devoirs, ton emploi du temps, tes cours et tes notes. Une seule appli.**
 
-eCampus (Moodle) range les échéances dans les cours, et on s'en rend compte la veille. Cette appli les classe **par urgence**, te prévient **quand tu veux** (3 jours avant, la veille, 3 heures avant…) et te laisse **déposer tes fichiers** sans rouvrir eCampus. Elle est gratuite, open source, et **c'est toi seul qui la fais tourner** : personne d'autre n'a accès à tes données.
+On en a eu marre de jongler : eCampus pour les cours et les rendus, un site pour l'emploi du temps, un autre pour les notes, et les mails par-dessus. Cette appli regroupe tout, simplement, sur ton téléphone.
+
+- **Plus de devoir oublié.** Tout est classé par urgence, et elle te prévient quand tu veux : 3 jours avant, la veille, 3 heures avant.
+- **Chez toi.** Elle tourne sur ton téléphone, sur ton propre serveur ou sur ton compte Cloudflare gratuit. Aucune télémétrie : rien n'est envoyé à l'auteur.
+- **Moins de mails.** eCampus rappelle les rendus par mail, en pleine nuit. Ici, tu choisis tes alertes et leur moment. Tu peux enfin couper les mails de 00 h 37.
+
+Gratuite et open source.
 
 <p align="center">
   <img src="docs/ecran-devoirs.png" width="230" alt="Liste des devoirs à rendre, classés par échéance">
@@ -48,10 +54,15 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 
 ## Ce que tu as
 
-- **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. Les DS et soutenances de l'emploi du temps y figurent aussi.
+- **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. L'échéance tient compte d'une prolongation accordée par le prof. Les tests eCampus qui ferment bientôt, les DS et les soutenances de l'emploi du temps y figurent aussi. Un devoir rendu autrement (papier, mail) ou un test se marque « Fait » ; un retard de plus de 30 jours passe dans « Anciens ».
 - **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
-- **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs et des annonces.
+- **Recherche** depuis « À rendre », sans tenir compte des accents ni des majuscules : devoirs, fichiers, liens et sections des cours, annonces.
+- **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs, des nouvelles notes, des annonces et des changements d'emploi du temps.
+- **Note et commentaire du prof** sur chaque devoir, avec ses fichiers annotés. Un devoir noté sans dépôt (oral, papier) passe dans les rendus.
+- **Absences et retards** sous la moyenne (avec les notes activées, si ton IUT les publie), et une alerte quand une absence est à justifier.
 - **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir.
+- **Tâches perso** à côté des devoirs (« relire le chapitre 3 »), avec échéance et matière facultatives, rappels compris. Elles restent dans l'appli : rien n'est envoyé à eCampus. Notes et tâches perso s'exportent dans un fichier.
+- **Sur l'appli Android seulement** : un widget d'écran d'accueil (prochaines échéances et prochain cours) et « Partager vers eCampus » depuis une autre appli, qui ajoute un fichier au dépôt préparé d'un devoir sans rien envoyer.
 - **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.
 - **Un seul utilisateur par installation** : chacun déploie la sienne (Cloudflare ou Docker), avec son propre token.
 
@@ -250,6 +261,8 @@ L'agenda de l'appli affiche tes cours à partir d'un **lien iCal** (un fichier c
 
 **Où le coller** : dans l'appli, Réglages, Emploi du temps, Ajouter. Il est vérifié (il doit renvoyer un calendrier, en `https://`) puis lu tout de suite. Tu peux le remplacer ou le retirer au même endroit. Autre possibilité : la variable `ICAL_URL` (sur Cloudflare : `npx wrangler secret put ICAL_URL`). Le lien saisi dans l'appli l'emporte sur la variable.
 
+**Changements d'emploi du temps** : à chaque lecture du calendrier, l'appli le compare au précédent et te prévient des cours annulés, ajoutés, déplacés ou changés de salle dans les 7 prochains jours, et des épreuves quelle que soit la date. Au-delà de deux changements, une seule notification les résume. Actif par défaut, à couper dans Réglages, Rappels. Rien n'est signalé à la première lecture, après un changement de lien ou de groupe, ni quand le calendrier reçu est bien plus court que le précédent (panne probable). Un calendrier qui ne couvre qu'une période est pris comme tel : une séance n'est dite annulée que si elle manque entre la première et la dernière séance reçues.
+
 Ce que l'appli attend du fichier (c'est le format du Celcat de l'IUT de Vélizy) :
 - Les intitulés ressemblent à `R1.04 - Titre du cours; DS`, avec le **type** (`DS`, `Soutenance`, `TD`…) après le point-virgule. Seuls `DS` et `Soutenance` sont traités comme des épreuves.
 - Le code `R1.04` est relié au cours eCampus dont le nom contient `(RT1R04)`. `COURSE_PREFIX` vaut `RT` (BUT Réseaux et télécoms) ; change-le pour un autre département (par exemple `GE`). Les codes `SAE 1.01` sont reliés à `(RT1SA01)`.
@@ -259,9 +272,11 @@ Un lien iCal est un secret léger (celui qui le connaît voit ton planning). Il 
 
 ## Notes (bulletin)
 
-L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes par UE, ressources et SAÉ, détail des évaluations, et une moyenne indicative pondérée quand ScoDoc n'en donne pas. Seules les notes sont gardées, jamais l'état civil du relevé.
+L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes par UE, ressources et SAÉ, détail des évaluations, et une moyenne indicative pondérée quand ScoDoc n'en donne pas. Sont gardées les notes et, si ton IUT les publie, les absences et retards (date, heures, matière, justifié ou non) ; jamais l'état civil du relevé, le nom des enseignants ni les justificatifs. Le bloc « Absences et retards », sous la moyenne générale, reprend les totaux du site des bulletins ; il n'apparaît pas si ton IUT ou ton département ne publie pas les absences (le réglage est relu une fois par jour). L'appli ne dépose pas de justificatif et n'annonce aucun délai : vois ceux de ton IUT.
 
-**Activation** : Réglages, Notes, Activer. Entre l'identifiant et le mot de passe de ton établissement (les mêmes que pour eCampus). Ils sont **vérifiés** auprès du site des bulletins, puis **gardés chiffrés** sur ton serveur : contrairement à la connexion à eCampus, le mot de passe est nécessaire à chaque synchro, parce que le site des bulletins ne donne pas de clé durable. « Désactiver les notes et oublier mes identifiants » les efface, ainsi que les notes enregistrées. Si le renouvellement automatique du token est actif, les identifiants restent pour lui (le bouton le dit) ; s'ils viennent de la configuration du serveur (`UVSQ_USER`), l'appli ne peut pas les effacer et le dit aussi.
+**Simuler** (bouton sous la moyenne générale) : saisis une note à venir, change une note ou ajoute une évaluation avec son coefficient ; la ressource, les compétences et la moyenne générale se recalculent aussitôt, avec l'écart. La formule est celle de ScoDoc. Chaque moyenne actuelle est d'abord recalculée : quand l'appli ne la retrouve pas à 0,01 près, elle le dit et ne donne pas de moyenne simulée. Rien n'est enregistré ni envoyé, « Quitter » rend les vraies notes.
+
+**Activation** : Réglages, Notes, Activer. Entre l'identifiant et le mot de passe de ton établissement (les mêmes que pour eCampus). Ils sont **vérifiés** auprès du site des bulletins, puis **gardés chiffrés** sur ton serveur : contrairement à la connexion à eCampus, le mot de passe est nécessaire à chaque synchro, parce que le site des bulletins ne donne pas de clé durable. « Désactiver les notes et oublier mes identifiants » les efface, ainsi que les notes et les absences enregistrées. Si le renouvellement automatique du token est actif, les identifiants restent pour lui (le bouton le dit) ; s'ils viennent de la configuration du serveur (`UVSQ_USER`), l'appli ne peut pas les effacer et le dit aussi.
 
 - **Ce mot de passe ouvre tout ton compte universitaire.** N'active les notes que si tu en as besoin.
 - Le chiffrement (AES-256-GCM) utilise une clé dérivée de `APP_PASSWORD` (PBKDF2, 100 000 itérations, sel propre à chaque secret), qui n'est pas dans la base : une copie de la base seule ne livre pas le mot de passe, **à condition que `APP_PASSWORD` soit long** (12 caractères au moins) : un mot de passe d'appli court pourrait être retrouvé par force brute à partir d'une copie de la base. Si tu changes `APP_PASSWORD`, ressaisis tes identifiants pour les notes. Sans `APP_PASSWORD` (usage local), la clé est gardée dans la base : protection plus faible.
@@ -271,7 +286,7 @@ L'onglet **Notes** affiche ton bulletin ScoDoc : moyenne générale, moyennes pa
 
 ## Notifications
 
-Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs et d'annonces. Une notification n'est jamais envoyée deux fois, et un devoir rendu ne déclenche plus de rappel. Par défaut : devoirs à 3 jours, 1 jour et 3 heures ; DS à 2 jours.
+Réglages permet de choisir, pour les devoirs et pour les DS et soutenances, **quand** tu es prévenu (de 7 jours à 1 heure avant), et d'activer ou non les alertes de nouveaux devoirs et de dates changées, de nouvelles notes (devoir noté, bulletin), d'absences à justifier, d'annonces et de changements d'emploi du temps. Les tests eCampus suivent les rappels des devoirs. Les alertes de notes ne donnent jamais la note, qui se lirait sur un écran verrouillé ; celle d'une absence donne sa date et son heure. Une note mise sur un devoir arrive à la synchro suivante, ou dans la journée pour un devoir échu depuis plus de 30 jours ; elle n'arrive plus une fois le cours terminé. Une notification n'est jamais envoyée deux fois, et un devoir rendu, noté par le prof, marqué « Fait » ou retiré d'eCampus ne déclenche plus de rappel. Par défaut : devoirs à 3 jours, 1 jour et 3 heures ; DS à 2 jours.
 
 - **Android** : installe l'appli depuis Chrome (menu, « Installer l'application »), ouvre Réglages et active le bouton Notifications. Dans Samsung Internet, la demande d'autorisation peut ne pas s'afficher : utilise Chrome.
 - **iPhone** (iOS 16.4 ou plus) : seulement depuis l'appli ajoutée à l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), ouverte depuis son icône. **Non testé sur un vrai iPhone** : si ça ne marche pas, ouvre une issue avec la version d'iOS.
@@ -343,7 +358,7 @@ docker compose run --rm --no-deps -T ecampus sh -c "cat > /tmp/s.tgz && tar tzf 
 docker compose start
 ```
 
-L'archive contient le token, les réglages, tes notes perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant (seuls tes notes perso et les noms de matières que tu as changés sont perdus).
+L'archive contient le token, les réglages, tes notes et tâches perso et les abonnements aux notifications. Sur Cloudflare, tout est dans la base du Worker ; en cas de perte, tout se reconstruit en te reconnectant, sauf tes notes et tâches perso et les noms de matières que tu as changés. Pour les garder : Réglages, Compte, Notes et tâches perso, « Exporter » télécharge un fichier, « Importer » le reprend. Le même fichier sert entre la version web et l'appli Android.
 
 **Désinstaller**
 - Cloudflare : `npx wrangler delete` dans le dossier (ou, dans le tableau de bord, « Workers & Pages », ton Worker, Settings, Delete). Cela supprime aussi sa base, donc ton token et tes réglages.
@@ -450,7 +465,8 @@ Ton appli a une adresse publique, `https://ecampus.<ton-sous-domaine>.workers.de
 | Identifiant et mot de passe de la connexion automatique | nulle part, sauf case « Renouveler mon token automatiquement » cochée | utilisés une fois, en mémoire |
 | Identifiants des notes et du renouvellement du token (facultatifs) | base de ton installation | mot de passe chiffré (AES-256-GCM), clé dérivée de `APP_PASSWORD` (PBKDF2) : prends un mot de passe d'appli long |
 | Lien iCal | base de ton installation | en clair, traité comme un secret léger |
-| Devoirs, cours, annonces, notes perso | base de ton installation | copie locale d'eCampus |
+| Devoirs, cours, annonces, notes et tâches perso | base de ton installation | copie locale d'eCampus |
+| Bulletin : notes, absences et retards (si les notes sont activées) | base de ton installation | sans état civil, nom d'enseignant ni justificatif ; effacés avec les identifiants des notes |
 
 - Le lien iCal est contrôlé : adresses `https://` seulement, redirections vérifiées une à une, et noms ou adresses du réseau local refusés (sur Docker, aussi les noms qui se résolvent vers une adresse privée). Ce contrôle est un garde-fou, pas un pare-feu : un nom qui changerait de réponse au dernier moment pourrait lui échapper.
 - Les fichiers de cours passent par l'appli (le token reste côté serveur) ; les types actifs (HTML, SVG…) sont forcés en téléchargement.
