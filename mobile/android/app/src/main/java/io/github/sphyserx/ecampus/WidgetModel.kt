@@ -15,10 +15,9 @@ data class WidgetItem(val kind: WidgetKind, val id: Long, val title: String, val
     }
 }
 
-/** Prochain cours de l'emploi du temps. */
+/** Prochain cours de l'emploi du temps : jamais celui qui a déjà commencé, comme sur l'accueil. */
 data class Lesson(
     val start: Long,
-    val end: Long,
     val code: String?,
     val title: String,
     val type: String?,
@@ -89,12 +88,12 @@ object WidgetModel {
     /**
      * Prochain instant où l'affichage change : minuit (les « demain » deviennent « aujourd'hui »),
      * une échéance affichée qui passe (une seconde après : elle est alors en retard), son délai qui change, le début
-     * ou la fin du cours affiché.
+     * du cours affiché (le suivant prend sa place).
      */
-    fun nextRefresh(dues: List<Long>, lessonTimes: List<Long>, now: Long): Long {
+    fun nextRefresh(dues: List<Long>, lessonStart: Long?, now: Long): Long {
         val midnight = WidgetText.nextMidnight(now)
         val steps = dues.filter { it >= now }.map { max(nextStep(it, now), now + MIN_STEP).coerceAtMost(it + 1) }
-        return (steps + lessonTimes.filter { it > now } + midnight).min()
+        return (steps + listOfNotNull(lessonStart?.takeIf { it > now }) + midnight).min()
     }
 
     private fun nextStep(due: Long, now: Long): Long {

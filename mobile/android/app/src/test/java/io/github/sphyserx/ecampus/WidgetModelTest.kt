@@ -100,20 +100,20 @@ class WidgetModelTest {
     fun prochainRafraichissement() {
         val midnight = at(31, 0)
         // Rien à l'écran : à minuit, les « demain » deviennent « aujourd'hui ».
-        assertEquals(midnight, WidgetModel.nextRefresh(emptyList(), emptyList(), now))
+        assertEquals(midnight, WidgetModel.nextRefresh(emptyList(), null, now))
         // Une échéance qui passe avant.
-        assertEquals(now + 600, WidgetModel.nextRefresh(listOf(now + 600), emptyList(), now).coerceAtLeast(now + 600))
+        assertEquals(now + 600, WidgetModel.nextRefresh(listOf(now + 600), null, now).coerceAtLeast(now + 600))
         // À l'heure pile, l'échéance n'est pas encore en retard : une seconde plus tard, elle l'est.
-        assertEquals(now + 121, WidgetModel.nextRefresh(listOf(now + 120), emptyList(), now))
-        assertEquals(now + 1, WidgetModel.nextRefresh(listOf(now), emptyList(), now))
+        assertEquals(now + 121, WidgetModel.nextRefresh(listOf(now + 120), null, now))
+        assertEquals(now + 1, WidgetModel.nextRefresh(listOf(now), null, now))
         // La fin du cours affiché.
-        assertEquals(now + 900, WidgetModel.nextRefresh(emptyList(), listOf(now + 900), now))
+        assertEquals(now + 900, WidgetModel.nextRefresh(emptyList(), now + 900, now))
         // Un délai en heures change : « 5 h » devient « 4 h » à 4 h 30 de l'échéance.
-        assertEquals(now + 1801, WidgetModel.nextRefresh(listOf(now + 5 * 3600), emptyList(), now))
+        assertEquals(now + 1801, WidgetModel.nextRefresh(listOf(now + 5 * 3600), null, now))
         // Au-delà d'un jour, le délai passe en heures 24 heures avant.
-        assertEquals(now + 1001, WidgetModel.nextRefresh(listOf(now + 86_400 + 1000), emptyList(), now))
+        assertEquals(now + 1001, WidgetModel.nextRefresh(listOf(now + 86_400 + 1000), null, now))
         // Jamais plus souvent que toutes les 5 minutes pour un délai en minutes.
-        assertTrue(WidgetModel.nextRefresh(listOf(now + 1800), emptyList(), now) >= now + 300)
+        assertTrue(WidgetModel.nextRefresh(listOf(now + 1800), null, now) >= now + 300)
     }
 
     @Test
@@ -127,7 +127,7 @@ class WidgetModelTest {
 
     @Test
     fun coursSurUneLigne() {
-        assertEquals("R1.02 · TD · Salle 204", Lesson(0, 0, "R1.02", "Réseaux", "TD", "Salle 204").label)
-        assertEquals("Anglais", Lesson(0, 0, null, "Anglais", null, "").label)
+        assertEquals("R1.02 · TD · Salle 204", Lesson(0, "R1.02", "Réseaux", "TD", "Salle 204").label)
+        assertEquals("Anglais", Lesson(0, null, "Anglais", null, "").label)
     }
 }

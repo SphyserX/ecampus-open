@@ -7,7 +7,7 @@ On en a eu marre de jongler : eCampus pour les cours et les rendus, un site pour
 L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis ton téléphone. Pas de serveur à installer, pas de compte à créer : tu te connectes avec tes identifiants de l'université, et tes données restent chez toi.
 
 <p align="center">
-  <img src="docs/ecran-devoirs.png" width="200" alt="Accueil : prochain devoir, prochain cours et liste des devoirs par échéance">
+  <img src="docs/ecran-devoirs.png" width="200" alt="Accueil : prochain cours, prochain devoir et liste des devoirs par échéance">
   <img src="docs/ecran-agenda.png" width="200" alt="Agenda : cours, devoirs, DS et soutenances">
   <img src="docs/ecran-notes.png" width="200" alt="Notes : moyenne générale, rang, compétences et ressources">
   <img src="docs/ecran-depot.png" width="200" alt="Fiche d'un devoir : échéance, consignes et dépôt de fichiers">
@@ -23,12 +23,12 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 
 ## Ce que fait l'appli
 
-- **À rendre** : tes devoirs classés par urgence, avec leur état (rendu, brouillon, en retard) et leur vraie échéance, prolongation comprise. Les tests eCampus qui ferment bientôt, les DS et les soutenances de l'emploi du temps y figurent aussi. Un devoir rendu autrement ou un test se marque « Fait ».
+- **Accueil** : ton prochain cours, puis tes devoirs classés par urgence, avec leur état (rendu, brouillon, en retard) et leur vraie échéance, prolongation comprise. Les tests eCampus qui ferment bientôt, les DS et les soutenances de l'emploi du temps y figurent aussi. Un devoir rendu autrement ou un test se marque « Fait ».
 - **Dépôt de fichiers** : tu prépares ton dépôt même hors ligne. Rien ne part sans que tu touches « Envoyer » et que tu confirmes ; l'appli vérifie ensuite que tout est bien arrivé.
 - **Partager vers eCampus** : depuis une autre appli (scanner, fichiers, messagerie), « Partager » puis eCampus ; tu choisis le devoir et le fichier rejoint son dépôt préparé. Rien n'est envoyé tant que tu ne l'as pas demandé sur la fiche.
 - **Widget** d'écran d'accueil : la prochaine échéance, les deux ou les trois prochaines avec ton prochain cours, selon sa taille. Il suit le thème choisi dans l'appli ; avant Android 12, en mode « Auto », il ne passe du clair au sombre qu'à son prochain rafraîchissement.
 - **Cours** : contenu de tes matières, fichiers à garder hors ligne.
-- **Recherche** depuis « À rendre » : devoirs, fichiers, liens, sections et annonces, même hors ligne.
+- **Recherche** depuis l'accueil : devoirs, fichiers, liens, sections et annonces, même hors ligne.
 - **Agenda** : tes échéances et ton emploi du temps, à partir d'un lien iCal (Celcat, ADE, Hyperplanning).
 - **Notes** : ton bulletin ScoDoc, avec une alerte à chaque nouvelle note. *IUT de Vélizy seulement pour l'instant.*
 - **Absences et retards** : sous la moyenne, si ton IUT les publie, avec une alerte quand une absence est à justifier, même appli fermée.

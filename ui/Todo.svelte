@@ -4,7 +4,7 @@
   import SettingsButton from './SettingsButton.svelte';
   import SearchResults from './SearchResults.svelte';
   import { wordsOf, hasAll, fold } from '../core/match.mjs';
-  import { app, ui, loadOverview, startSync, syncShown, Banners, coursEnPremier, textes } from '$plateforme';
+  import { app, ui, loadOverview, startSync, syncShown, Banners, coursEnPremier, titreAccueil, textes } from '$plateforme';
   import { route, go, onBack } from './nav.svelte.js';
   import { pull } from './pull.js';
   import { ecampusLink } from './ecampus.js';
@@ -55,7 +55,8 @@
     ui.rev; ui.sync;
     fetch('/api/calendar').then((r) => r.json()).then((j) => (events = Array.isArray(j) ? j : [])).catch(() => (events = []));
   });
-  const nextClass = $derived((events ?? []).filter((e) => e.kind === 'edt' && (e.end ?? e.start) > app.now).sort((a, b) => a.start - b.start)[0] ?? null);
+  // Cours en premier (Android) : dès qu'un cours commence, la carte passe au suivant. Sinon, il y reste jusqu'à sa fin.
+  const nextClass = $derived((events ?? []).filter((e) => e.kind === 'edt' && (coursEnPremier ? e.start : e.end ?? e.start) > app.now).sort((a, b) => a.start - b.start)[0] ?? null);
   // Cours en premier : les cartes attendent l'emploi du temps, sinon celle du cours pousserait le devoir déjà affiché.
   const loading = $derived(app.loading || (coursEnPremier && !events));
   const showNow = $derived(!searching && !loading && (next || nextClass));
@@ -123,7 +124,7 @@
 
   {#if compact && !searching}
     <header class="appbar mini">
-      <div class="grow"><b class="mtitle">À rendre{#if late}<span class="latecount">{late} en retard</span>{/if}</b></div>
+      <div class="grow"><b class="mtitle">{titreAccueil}{#if late}<span class="latecount">{late} en retard</span>{/if}</b></div>
       <button class="iconbtn round" aria-label="Ajouter une tâche" onclick={addTask}><Icon name="plus" /></button>
       <button class="iconbtn round" aria-label="Rechercher" onclick={openSearch}><Icon name="search" /></button>
       <SettingsButton />
@@ -140,7 +141,7 @@
     {:else}
       <div class="grow">
         <p class="date"><span class="cap">{today.format(new Date(app.now * 1000))}</span>{#if fresh}<button class="fresh" class:err={!!app.data?.sync.error} class:run={syncing} onclick={startSync} aria-label={`Actualiser : ${fresh}`}>{fresh}</button>{/if}</p>
-        <h1>À rendre{#if late}<span class="latecount">{late} en retard</span>{/if}</h1>
+        <h1>{titreAccueil}{#if late}<span class="latecount">{late} en retard</span>{/if}</h1>
       </div>
       <button class="iconbtn round" aria-label="Ajouter une tâche" onclick={addTask}><Icon name="plus" /></button>
       <button class="iconbtn round" aria-label="Rechercher" onclick={openSearch}><Icon name="search" /></button>

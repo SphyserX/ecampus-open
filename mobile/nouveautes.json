@@ -1,4 +1,7 @@
 {
+  "1.2.2": [
+    "« À rendre » s'appelle maintenant « Accueil ». Dès qu'un cours commence, l'accueil et le widget montrent le suivant."
+  ],
   "1.2.1": [
     "Sur l'accueil, le prochain cours s'affiche maintenant au-dessus du prochain devoir à rendre."
   ],

@@ -110,7 +110,7 @@ class WidgetViews(private val c: Context, private val state: WidgetState, privat
     private fun lesson(views: RemoteViews, lesson: Lesson?) {
         views.setViewVisibility(R.id.widget_class, if (lesson == null) View.GONE else View.VISIBLE)
         if (lesson == null) return
-        val day = if (lesson.start <= now) "en cours" else WidgetText.dayText(lesson.start, now)
+        val day = WidgetText.dayText(lesson.start, now)
         val time = WidgetText.timeText(lesson.start)
         painter.paint(views, R.id.widget_class_line, "setBackgroundColor") { it.line }
         painter.text(views, R.id.widget_class_label, c.getString(R.string.widget_class)) { it.accent }

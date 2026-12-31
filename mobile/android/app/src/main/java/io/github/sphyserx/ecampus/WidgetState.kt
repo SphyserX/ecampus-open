@@ -57,10 +57,10 @@ data class WidgetState(
         }
 
         private fun lesson(db: SQLiteDatabase, now: Long): Lesson? = db.rows(
-            "SELECT start, end, code, title, type, location FROM timetable WHERE end > $now ORDER BY start LIMIT 1",
+            "SELECT start, code, title, type, location FROM timetable WHERE start > $now ORDER BY start LIMIT 1",
         ) { c ->
             val text = { name: String -> c.getString(c.getColumnIndexOrThrow(name)) }
-            Lesson(c.getLong(0), c.getLong(1), text("code"), text("title").orEmpty(), text("type"), text("location"))
+            Lesson(c.getLong(0), text("code"), text("title").orEmpty(), text("type"), text("location"))
         }.firstOrNull()
 
         fun nowSeconds() = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
