@@ -4,7 +4,7 @@
   import SettingsButton from './SettingsButton.svelte';
   import SearchResults from './SearchResults.svelte';
   import { wordsOf, hasAll, fold } from '../core/match.mjs';
-  import { app, ui, loadOverview, startSync, syncShown, Banners, textes } from '$plateforme';
+  import { app, ui, loadOverview, startSync, syncShown, Banners, coursEnPremier, textes } from '$plateforme';
   import { route, go, onBack } from './nav.svelte.js';
   import { pull } from './pull.js';
   import { ecampusLink } from './ecampus.js';
@@ -50,15 +50,17 @@
 
   // Bloc du haut : la prochaine échéance (devoir ou test ; un retard seulement s'il n'y a rien à venir) et le prochain cours.
   const next = $derived(nextDue(todo, app.now));
-  let events = $state([]);
+  let events = $state(null);
   $effect(() => {
     ui.rev; ui.sync;
     fetch('/api/calendar').then((r) => r.json()).then((j) => (events = Array.isArray(j) ? j : [])).catch(() => (events = []));
   });
-  const nextClass = $derived(events.filter((e) => e.kind === 'edt' && (e.end ?? e.start) > app.now).sort((a, b) => a.start - b.start)[0] ?? null);
-  const showNow = $derived(!searching && !app.loading && (next || nextClass));
+  const nextClass = $derived((events ?? []).filter((e) => e.kind === 'edt' && (e.end ?? e.start) > app.now).sort((a, b) => a.start - b.start)[0] ?? null);
+  // Cours en premier : les cartes attendent l'emploi du temps, sinon celle du cours pousserait le devoir déjà affiché.
+  const loading = $derived(app.loading || (coursEnPremier && !events));
+  const showNow = $derived(!searching && !loading && (next || nextClass));
   // Le devoir du bloc n'est pas répété dans la liste.
-  const listed = $derived(showNow && next ? items.filter((a) => a.exam || a.id !== next.id) : items);
+  const listed = $derived(loading ? [] : showNow && next ? items.filter((a) => a.exam || a.id !== next.id) : items);
   const groups = $derived(GROUPS.map(([key, label]) => ({ key, label, rows: listed.filter((a) => groupOf(a, app.now) === key) })).filter((g) => g.rows.length)
     .map((g) => (g.key === 'done' && g.rows.some((a) => a.state === 'fait') ? { ...g, label: 'Rendus et faits' } : g)));
   // Les devoirs rendus restent repliés, sauf quand il y a peu à faire : la liste ne reste jamais vide.
@@ -159,50 +161,55 @@
 
   {#if showNow}
     <section class="now" aria-label="Maintenant">
-      {#if next}
-        {@const b = big(next.duedate, app.now)}
-        <div class="card" class:bare={wide && next.id === selected} aria-current={next.id === selected ? 'true' : undefined}>
-          <div class="head">
-            <span class="nic"><Icon name={next.quiz ? 'edit' : next.perso ? 'check' : 'up'} /></span>
-            <span class="nmain"><span class="kind">{next.quiz ? 'Test à faire' : next.perso ? 'Tâche perso' : 'À rendre'}</span><b>{next.name}</b></span>
-            <span class="count {urgency(next.duedate, app.now)}">{b.n}{#if b.u}<small>{b.u}</small>{/if}</span>
+      {#snippet carteDevoir()}
+        {#if next}
+          {@const b = big(next.duedate, app.now)}
+          <div class="card" class:bare={wide && next.id === selected} aria-current={next.id === selected ? 'true' : undefined}>
+            <div class="head">
+              <span class="nic"><Icon name={next.quiz ? 'edit' : next.perso ? 'check' : 'up'} /></span>
+              <span class="nmain"><span class="kind">{next.quiz ? 'Test à faire' : next.perso ? 'Tâche perso' : 'À rendre'}</span><b>{next.name}</b></span>
+              <span class="count {urgency(next.duedate, app.now)}">{b.n}{#if b.u}<small>{b.u}</small>{/if}</span>
+            </div>
+            <div class="meta"><span>{courseName[next.courseId] ?? ''}</span><span>{dayLabel(next.duedate, app.now)}, {time(next.duedate)}{next.quiz ? ' · fermeture' : next.pending ? ' · dépôt pas envoyé' : next.state === 'brouillon' ? ' · brouillon' : ''}</span></div>
+            <!-- Grand écran : la liste est déjà visible sous les cartes, et la fiche de ce devoir peut être déjà ouverte à côté. -->
+            {#if next.quiz}
+              {@const l = ecampusLink(next.url)}
+              <div class="acts">
+                <a class="btn pri" href={l.href} target={l.newTab ? '_blank' : undefined} rel="noopener noreferrer">Ouvrir le test</a>
+                <button class="btn" id="fait-{next.id}" onclick={() => mark(next, true)} aria-label={`Marquer « ${next.name} » comme fait`}>Fait</button>
+              </div>
+            {:else if next.perso}
+              <div class="acts">
+                <button class="btn pri" onclick={() => (ui.task = next)}>Voir la tâche</button>
+                <button class="btn" id="fait-{next.id}" onclick={() => mark(next, true)} aria-label={`Marquer « ${next.name} » comme fait`}>Fait</button>
+              </div>
+            {:else if !wide || next.id !== selected}
+              <div class="acts">
+                {#if next.id !== selected}<button class="btn pri" class:one={wide} onclick={() => go(`#/a/${next.id}`)}>Voir ce devoir</button>{/if}
+                {#if !wide}<button class="btn" onclick={toList}>Voir la liste</button>{/if}
+              </div>
+            {/if}
           </div>
-          <div class="meta"><span>{courseName[next.courseId] ?? ''}</span><span>{dayLabel(next.duedate, app.now)}, {time(next.duedate)}{next.quiz ? ' · fermeture' : next.pending ? ' · dépôt pas envoyé' : next.state === 'brouillon' ? ' · brouillon' : ''}</span></div>
-          <!-- Grand écran : la liste est déjà visible sous les cartes, et la fiche de ce devoir peut être déjà ouverte à côté. -->
-          {#if next.quiz}
-            {@const l = ecampusLink(next.url)}
-            <div class="acts">
-              <a class="btn pri" href={l.href} target={l.newTab ? '_blank' : undefined} rel="noopener noreferrer">Ouvrir le test</a>
-              <button class="btn" id="fait-{next.id}" onclick={() => mark(next, true)} aria-label={`Marquer « ${next.name} » comme fait`}>Fait</button>
+        {/if}
+      {/snippet}
+      {#snippet carteCours()}
+        {#if nextClass}
+          <button class="card" onclick={openClass}>
+            <div class="head">
+              <span class="nic"><Icon name="cal" /></span>
+              <span class="nmain"><span class="kind">{nextClass.start <= app.now ? 'Cours en cours' : 'Prochain cours'}</span><b>{nextClass.name}</b></span>
+              <span class="count time">{time(nextClass.start)}</span>
             </div>
-          {:else if next.perso}
-            <div class="acts">
-              <button class="btn pri" onclick={() => (ui.task = next)}>Voir la tâche</button>
-              <button class="btn" id="fait-{next.id}" onclick={() => mark(next, true)} aria-label={`Marquer « ${next.name} » comme fait`}>Fait</button>
-            </div>
-          {:else if !wide || next.id !== selected}
-            <div class="acts">
-              {#if next.id !== selected}<button class="btn pri" class:one={wide} onclick={() => go(`#/a/${next.id}`)}>Voir ce devoir</button>{/if}
-              {#if !wide}<button class="btn" onclick={toList}>Voir la liste</button>{/if}
-            </div>
-          {/if}
-        </div>
-      {/if}
-      {#if nextClass}
-        <button class="card" onclick={openClass}>
-          <div class="head">
-            <span class="nic"><Icon name="cal" /></span>
-            <span class="nmain"><span class="kind">{nextClass.start <= app.now ? 'Cours en cours' : 'Prochain cours'}</span><b>{nextClass.name}</b></span>
-            <span class="count time">{time(nextClass.start)}</span>
-          </div>
-          <div class="meta"><span>{[classLabel(nextClass), `${time(nextClass.start)} – ${time(nextClass.end)}`].join(', ')}</span><span>{[nextClass.type, nextClass.location, nextClass.teacher].filter(Boolean).join(' · ') || 'Emploi du temps'}</span></div>
-          <div class="acts"><span class="btn one"><Icon name="cal" />Voir l'agenda</span></div>
-        </button>
-      {/if}
+            <div class="meta"><span>{[classLabel(nextClass), `${time(nextClass.start)} – ${time(nextClass.end)}`].join(', ')}</span><span>{[nextClass.type, nextClass.location, nextClass.teacher].filter(Boolean).join(' · ') || 'Emploi du temps'}</span></div>
+            <div class="acts"><span class="btn one"><Icon name="cal" />Voir l'agenda</span></div>
+          </button>
+        {/if}
+      {/snippet}
+      {#if coursEnPremier}{@render carteCours()}{@render carteDevoir()}{:else}{@render carteDevoir()}{@render carteCours()}{/if}
     </section>
   {/if}
 
-  {#if app.loading}
+  {#if loading}
     <div class="group">{#each [0, 1, 2, 3, 4] as i}<div class="skrow"><div class="sk"></div><div class="sk"></div></div>{/each}</div>
   {:else if !groups.length && !showNow && !app.data?.setup?.tokenSet && !searching}
     <div class="empty"><Icon name="list" /><b>Pas encore connecté</b><span>Connecte-toi à eCampus pour voir tes devoirs, tes cours et ton agenda.</span><button class="btn pri gact" onclick={() => (ui.token = true)}>Se connecter</button></div>

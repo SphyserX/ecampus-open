@@ -35,7 +35,7 @@ android {
         applicationId "io.github.sphyserx.ecampus"
         minSdkVersion rootProject.ext.minSdkVersion
         // ecampusVersionCode : seulement pour l'essai de mise à jour sur émulateur (APK « plus récent » sans changer le code).
-        versionName "1.2.0"
+        versionName "1.2.1"
         versionCode Integer.parseInt((project.findProperty('ecampusVersionCode') ?: codeDeVersion(versionName)).toString())
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
