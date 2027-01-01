@@ -628,7 +628,7 @@ summary.geval { transition: background .12s ease; }
 summary.geval:active { background: var(--press); }
 .gev + .gev::before { content: ""; position: absolute; top: 0; left: 28px; right: 0; border-top: 1px solid var(--line); }
 .geval .main { min-width: 0; }
-.geval .main span { display: block; font-size: 15px; font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; }
+.geval .main > span { display: block; font-size: 15px; font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; }
 .geval .main small { display: block; font-size: 13px; color: var(--mu); margin-top: 2px; }
 .geval .when b { font-size: 15px; }
 .geval.none { display: block; font-size: 14px; color: var(--mu); }
@@ -666,9 +666,10 @@ summary.geval:active { background: var(--press); }
 .empty .gact { margin-top: 12px; }
 .gsum .chipx { margin-top: 8px; }
 .when b.none { font-weight: 500; color: var(--mu); }
-/* « Nouveau » : teinte bleue comme les étiquettes DS (état, pas action). */
+/* « Nouveau » : teinte bleue comme les étiquettes DS (état, pas action). Écart : l'espace du texte, sans marge, pour rester
+   aligné à gauche quand l'étiquette passe à la ligne. */
 .chipx.new { background: var(--acbg); color: var(--ac); }
-.item .t .chipx.new, .geval .main span .chipx.new { margin-left: 8px; vertical-align: 1px; }
+.item .t .chipx.new, .geval .main span .chipx.new { margin-left: 0; vertical-align: 1px; }
 .glegend { margin: 18px 28px 0; font-size: 13px; line-height: 1.45; color: var(--mu); max-width: 60ch; }
 .glegend + .glegend { margin-top: 8px; }
 /* Simulateur de moyenne : bandeau collé sous la barre, champs à la place des notes. */

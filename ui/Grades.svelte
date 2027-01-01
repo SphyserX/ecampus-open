@@ -135,7 +135,7 @@
 {/snippet}
 
 {#snippet line(e)}
-  <div class="main"><span>{e.description}{#if e.fresh}<span class="chipx new sm">Nouveau</span>{/if}</span><small>{[date(e.date), e.coef != null ? `coef. ${short(e.coef)}` : ''].filter(Boolean).join(' · ')}</small></div>
+  <div class="main"><span>{e.description} {#if e.fresh}<span class="chipx new sm">Nouveau</span>{/if}</span><small>{[date(e.date), e.coef != null ? `coef. ${short(e.coef)}` : ''].filter(Boolean).join(' · ')}</small></div>
   {#if e.mark}
     <span class="chipx">{e.mark}</span>
   {:else}
@@ -246,7 +246,7 @@
             {@const r = sim?.modules[m.raw]}
             <details class="gmod" open={unfolded[m.raw] ?? m.fresh} ontoggle={(ev) => (unfolded[m.raw] = ev.currentTarget.open)}>
               <summary class="item chev">
-                <div class="main"><span class="t">{m.code} · {m.titre}{#if m.fresh}<span class="chipx new sm">Nouveau</span>{/if}</span><span class="s">{[graded(m) ? `${graded(m)} résultat${graded(m) > 1 ? 's' : ''} sur ${m.evaluations.length}` : m.evaluations.length ? 'Pas encore de note' : 'Aucune évaluation', m.computed ? 'moyenne indicative' : ''].filter(Boolean).join(' · ')}</span></div>
+                <div class="main"><span class="t">{m.code} · {m.titre} {#if m.fresh}<span class="chipx new sm">Nouveau</span>{/if}</span><span class="s">{[graded(m) ? `${graded(m)} résultat${graded(m) > 1 ? 's' : ''} sur ${m.evaluations.length}` : m.evaluations.length ? 'Pas encore de note' : 'Aucune évaluation', m.computed ? 'moyenne indicative' : ''].filter(Boolean).join(' · ')}</span></div>
                 <div class="when {tone(r ? r.value : m.moyenne)}">{@render average(r, m.moyenne, m.stats)}</div>
                 <Icon name="chev" />
               </summary>
