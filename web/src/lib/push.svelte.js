@@ -54,7 +54,7 @@ async function resend(sub) {
 const explain = (e) => {
   if (e?.name === 'AbortError') return 'Le service de notifications de l’appareil est injoignable (Google Play Services, connexion ou économiseur de batterie). Réessaie avec le réseau, ou installe l’appli depuis Chrome.';
   if (e?.name === 'TimeoutError') return `L’appareil ne répond pas (${e.message}). Ferme complètement l’appli et rouvre-la, puis réessaie.`;
-  if (e?.name === 'NotAllowedError') return 'Les notifications sont bloquées. Autorise-les dans Android : Paramètres, Applications, eCampus, Notifications.';
+  if (e?.name === 'NotAllowedError') return 'Les notifications sont bloquées. Autorise-les dans Android : Paramètres, Applications, Campuni, Notifications.';
   return `Échec : ${e?.name ?? 'erreur'}${e?.message ? ` (${String(e.message).slice(0, 90)})` : ''}`;
 };
 
@@ -80,7 +80,7 @@ export async function togglePush() {
       push.message = 'Notifications désactivées.';
       return;
     }
-    if (perm !== 'granted') { push.message = perm === 'denied' ? 'Notifications bloquées. Autorise-les dans Android : Paramètres, Applications, eCampus, Notifications.' : 'Autorisation non accordée.'; return; }
+    if (perm !== 'granted') { push.message = perm === 'denied' ? 'Notifications bloquées. Autorise-les dans Android : Paramètres, Applications, Campuni, Notifications.' : 'Autorisation non accordée.'; return; }
     // Abonnement que l'appli n'affiche pas comme actif : remplacé, la clé du serveur a pu changer.
     if (existing) await existing.unsubscribe();
     const publicKey = await serverKey();

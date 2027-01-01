@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">eCampus</string>
-    <string name="title_activity_main">eCampus</string>
+    <string name="app_name">Campuni</string>
+    <string name="title_activity_main">Campuni</string>
     <string name="widget_name">À rendre</string>
     <string name="widget_description">Tes prochaines échéances, sans ouvrir l\'appli.</string>
     <string name="widget_label">À rendre</string>

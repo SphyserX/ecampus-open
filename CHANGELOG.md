@@ -2,6 +2,14 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.9.0
+
+### Nouveautés
+- **L'appli s'appelle maintenant Campuni.** « eCampus » ne désigne plus que le site de l'université. Tes données, tes réglages et l'adresse de ton installation ne changent pas.
+
+### À savoir
+- Sur un téléphone, l'icône déjà posée peut garder l'ancien nom. Pour le changer, supprime-la et ajoute-la de nouveau ; il faudra peut-être réactiver les notifications.
+
 ## 1.8.0
 
 ### Nouveautés

@@ -36,7 +36,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data.json(); } catch { /* charge utile absente */ }
-  e.waitUntil(self.registration.showNotification(m.title || 'eCampus', {
+  e.waitUntil(self.registration.showNotification(m.title || 'Campuni', {
     body: m.body, tag: m.tag, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: m.url || '/' },
   }));
 });

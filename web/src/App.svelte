@@ -55,7 +55,7 @@
 {#if auth.phase === 'ready'}
 <div class="app" class:open={view === 'todo' && routeId !== null} class:page={wide && view !== 'todo'}>
   <nav class="rail" aria-label="Navigation principale">
-    <div class="brand">eCampus</div>
+    <div class="brand">Campuni</div>
     {#each tabs as n}
       <button class="nav" aria-current={view === n.key ? 'page' : undefined} onclick={() => go(n.href, { replace: true })}>
         <Icon name={view === n.key ? `${n.icon}-f` : n.icon} /><span>{n.label}</span>{#if n.key === 'todo' && late}<b>{late}</b>{/if}{#if n.key === 'grades' && app.data?.setup?.notesNew}<b class="new">{app.data.setup.notesNew}</b>{/if}

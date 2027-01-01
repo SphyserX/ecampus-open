@@ -1,6 +1,6 @@
 {
   "appId": "io.github.sphyserx.ecampus",
-  "appName": "eCampus",
+  "appName": "Campuni",
   "webDir": "dist",
   "android": {
     "allowMixedContent": false,
