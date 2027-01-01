@@ -1,6 +1,6 @@
 {
   "name": "ecampus-mobile",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Appli Android hors ligne pour eCampus (Moodle), sans serveur",
   "license": "MIT",
   "private": true,
