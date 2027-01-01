@@ -38,7 +38,7 @@ J'en avais marre de jongler : eCampus pour les cours et les rendus, un site pour
 Je la partage gratuitement, avec son code. Elle tourne chez toi (ton téléphone, ton serveur ou ton compte Cloudflare gratuit) et je ne reçois aucune donnée.
 
 > [!IMPORTANT]
-> Campuni est un projet personnel et non officiel. Il n'est lié ni à l'UVSQ, ni à l'université Paris-Saclay, ni à Moodle. Il utilise l'accès que Moodle prévoit pour son application mobile. Tu l'utilises sous ta responsabilité, dans le respect du règlement de ton établissement. Pour un rendu important, vérifie toujours sur eCampus.
+> Campuni est un projet personnel et non officiel. Il n'est lié ni à l'UVSQ, ni à l'université Paris-Saclay, ni à Moodle. Il utilise l'accès que Moodle prévoit pour son application mobile. Tu l'utilises sous ta responsabilité, dans le respect du règlement de ton établissement. Pour un rendu important, vérifie toujours sur eCampus. Le détail est dans [Responsabilité](#responsabilité).
 
 ## Ce que fait l'appli
 
@@ -150,6 +150,24 @@ Ne publie jamais ton mot de passe, ton token ni ton lien d'emploi du temps, mêm
 - [ScoDoc](https://scodoc.org) : le logiciel de suivi de la scolarité d'où viennent ces notes, et dont le simulateur reprend la formule de calcul.
 
 Campuni est un projet indépendant : il n'est ni affilié à ces deux projets, ni approuvé par leurs auteurs.
+
+## Responsabilité
+
+Campuni est fourni gratuitement et « tel quel », sans aucune garantie. Je ne promets ni qu'il marchera en permanence, ni que ce qu'il affiche est exact, complet ou à jour. Seuls eCampus et les informations de ton établissement font foi.
+
+Dans les limites permises par la loi, ni moi ni les autres contributeurs ne sommes responsables des conséquences de son utilisation, d'une erreur ou d'une panne, par exemple :
+
+- un devoir, un test ou un cours manqué, ou un rappel arrivé en retard ou jamais arrivé ;
+- un dépôt de fichier incomplet, refusé ou non enregistré ;
+- une note, une moyenne, un rang ou une absence mal affichés ;
+- des données perdues, ou un accès non autorisé à ton téléphone, à ton installation ou à tes comptes ;
+- des frais facturés par un service que tu utilises avec l'appli, comme Cloudflare ;
+- un compte bloqué ou une sanction de ton établissement ;
+- une version modifiée ou redistribuée par quelqu'un d'autre.
+
+C'est à toi de vérifier que ton établissement autorise cet usage, de protéger ton installation et tes mots de passe, et de garder une copie de ce qui compte pour toi.
+
+Cette section complète la [licence MIT](LICENSE), qui exclut déjà toute garantie et toute responsabilité des auteurs.
 
 ## Licence
 
