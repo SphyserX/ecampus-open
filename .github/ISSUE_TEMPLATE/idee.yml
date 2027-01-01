@@ -1,0 +1,30 @@
+name: Proposer une idée
+description: Une fonction qui te manque, ou quelque chose à améliorer.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Ce qui te manque
+      description: Décris la situation, par exemple « quand je rends un devoir en groupe… ».
+    validations:
+      required: true
+  - type: textarea
+    id: idee
+    attributes:
+      label: Ce que tu imagines
+  - type: dropdown
+    id: version
+    attributes:
+      label: Version concernée
+      options:
+        - Les deux
+        - Appli Android
+        - Version web
+  - type: checkboxes
+    id: aide
+    attributes:
+      label: Coup de main
+      options:
+        - label: Je veux bien essayer de le coder.
+        - label: Je veux bien tester.

@@ -1,0 +1,65 @@
+name: Signaler un bug
+description: Quelque chose ne marche pas comme prévu.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de prendre le temps. **Ne mets ici ni mot de passe, ni token, ni lien d'emploi du temps, ni adresse de ton installation.**
+        Pour une faille de sécurité, utilise plutôt le [formulaire privé](https://github.com/SphyserX/ecampus-open/security/advisories/new).
+  - type: dropdown
+    id: version-type
+    attributes:
+      label: Version utilisée
+      options:
+        - Appli Android
+        - Web sur Cloudflare
+        - Web avec Docker ou Node
+    validations:
+      required: true
+  - type: input
+    id: numero
+    attributes:
+      label: Numéro de version
+      description: Il est écrit en bas des Réglages.
+      placeholder: 1.9.1 (web) ou 1.3.1 (Android)
+    validations:
+      required: true
+  - type: input
+    id: appareil
+    attributes:
+      label: Appareil et navigateur
+      placeholder: Pixel 8, Android 16 ; ou iPhone 15, iOS 18, Safari
+  - type: textarea
+    id: probleme
+    attributes:
+      label: Ce qui se passe
+      description: Et ce que tu attendais à la place. Tu peux joindre une capture, noms et notes masqués.
+    validations:
+      required: true
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Comment le reproduire
+      placeholder: |
+        1. J'ouvre…
+        2. Je touche…
+  - type: textarea
+    id: message
+    attributes:
+      label: Message d'erreur
+      description: Copie le texte affiché par l'appli ou par l'assistant d'installation.
+      render: text
+  - type: input
+    id: etablissement
+    attributes:
+      label: Établissement
+      description: Utile si le problème touche la connexion, l'emploi du temps ou les notes.
+      placeholder: IUT de Vélizy
+  - type: checkboxes
+    id: prive
+    attributes:
+      label: Avant d'envoyer
+      options:
+        - label: J'ai vérifié qu'il n'y a ni mot de passe, ni token, ni lien personnel dans ce ticket.
+          required: true

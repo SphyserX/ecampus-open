@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Dépannage et questions fréquentes
+    url: https://github.com/SphyserX/ecampus-open/blob/main/docs/depannage.md
+    about: La réponse est peut-être déjà là.

@@ -4,15 +4,15 @@
 
 **Tes devoirs, ton emploi du temps, tes cours et tes notes. Une seule appli, même sans réseau.**
 
-On en a eu marre de jongler : eCampus pour les cours et les rendus, un site pour l'emploi du temps, un autre pour les notes, et les mails par-dessus. Ici, tout est au même endroit, et l'appli te prévient avant chaque échéance.
+J'en avais marre de jongler : eCampus pour les cours et les rendus, un site pour l'emploi du temps, un autre pour les notes, et les mails par-dessus. Ici, tout est au même endroit, et l'appli te prévient avant chaque échéance.
 
 L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis ton téléphone. Pas de serveur à installer, pas de compte à créer : tu te connectes avec tes identifiants de l'université, et tes données restent chez toi.
 
 <p align="center">
-  <img src="docs/ecran-devoirs.png" width="200" alt="Accueil : prochain cours, prochain devoir et liste des devoirs par échéance">
-  <img src="docs/ecran-agenda.png" width="200" alt="Agenda : cours, devoirs, DS et soutenances">
-  <img src="docs/ecran-notes.png" width="200" alt="Notes : moyenne générale, rang, compétences et ressources">
-  <img src="docs/ecran-depot.png" width="200" alt="Fiche d'un devoir : échéance, consignes et dépôt de fichiers">
+  <img src="../docs/ecran-accueil.png" width="200" alt="Accueil : prochain cours, prochain devoir et liste des devoirs par échéance">
+  <img src="../docs/ecran-agenda.png" width="200" alt="Agenda : les cours des prochains jours avec l'heure, la salle et le professeur">
+  <img src="../docs/ecran-notes.png" width="200" alt="Notes : moyenne générale, rang, compétences et ressources">
+  <img src="../docs/ecran-devoir.png" width="200" alt="Fiche d'un devoir : échéance, consignes et dépôt de fichiers">
 </p>
 
 *(Captures avec des données inventées.)*
@@ -67,7 +67,7 @@ Ils sont chiffrés sur ton téléphone. Ce mot de passe ouvre tout ton compte un
 
 ## Où vont tes données
 
-Elles restent sur ton téléphone. L'appli ne contient ni publicité ni mesure d'audience, et rien n'est envoyé à l'auteur. Elle ne contacte que :
+Elles restent sur ton téléphone. L'appli ne contient ni publicité ni mesure d'audience, et je ne reçois rien. Elle ne contacte que :
 
 | Service | Pourquoi |
 |---|---|
@@ -130,9 +130,9 @@ L'APK de test s'installe à côté de la vraie appli. Il cherche le faux eCampus
 
 Le `versionCode` d'Android est calculé depuis `versionName` : `1.1.0-dev.2` donne 1010002, `1.1.0` donne 1010099.
 
-**Publier une version de développement** (`X.Y.Z-dev.N`, N de 1 à 98) : même procédure depuis la branche `dev`. L'APK va dans la release [`android-dev`](https://github.com/SphyserX/ecampus-open/releases/tag/android-dev), que seul le canal dev regarde. Les notes sont celles de la version préparée (`X.Y.Z` dans `nouveautes.json`), complétées au fil des versions. Les règles du [README principal](../README.md) valent aussi ici : correctifs de `main` fusionnés dans `dev`, migrations déjà publiées jamais modifiées.
+**Publier une version de développement** (`X.Y.Z-dev.N`, N de 1 à 98) : même procédure depuis la branche `dev`. L'APK va dans la release [`android-dev`](https://github.com/SphyserX/ecampus-open/releases/tag/android-dev), que seul le canal dev regarde. Les notes sont celles de la version préparée (`X.Y.Z` dans `nouveautes.json`), complétées au fil des versions. Les règles de la [version web](../docs/publication.md#publier-une-version-de-développement) valent aussi ici : correctifs de `main` fusionnés dans `dev`, migrations déjà publiées jamais modifiées.
 
-Une correction ou une idée ? Ouvre d'abord un ticket. Une demande de fusion doit passer les tests, lancés automatiquement par GitHub, et ne contenir aucune donnée personnelle.
+Une correction ou une idée ? Tout est dans [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Licence
 
