@@ -1,6 +1,7 @@
 <script>
   import Sheet from '../../../../ui/Sheet.svelte';
   import ChannelRow from '../../../../ui/ChannelRow.svelte';
+  import GithubPill from '../../../../ui/GithubPill.svelte';
   import { app, startSync, loadOverview } from './store.svelte.js';
   import ThemeRows from '../../../../ui/ThemeRows.svelte';
   import { ui } from './store.svelte.js';
@@ -219,6 +220,10 @@
     <div class="setrow">
       <span class="lb">Nouveautés<span class="hint">Version {app.data?.version ?? ''}</span></span>
       <button class="tbtn" onclick={() => { onclose?.(); ui.whatsnew = true; }}>Voir</button>
+    </div>
+    <div class="setrow">
+      <span class="lb">Code source<span class="hint">Libre et gratuit, par SphyserX</span></span>
+      <GithubPill href="https://github.com/SphyserX/ecampus-open" name="Campuni sur GitHub" />
     </div>
   </div>
 

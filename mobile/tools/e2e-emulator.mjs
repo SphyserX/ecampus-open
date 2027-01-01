@@ -1502,6 +1502,12 @@ const CASES = {
     await p.tap('[...document.querySelectorAll(".tabbar .tab")].find(b=>/Notes/.test(b.textContent))');
     const avg = sel('.gsum .count');
     check('moyenne générale 13,50 à l\'écran', await p.until(`(${avg})?.textContent.startsWith("13,50")`, 15000), await p.js(`(${avg})?.textContent ?? "absente"`));
+    check('crédit Scodoc_Notes : pastille GitHub touchée', await p.tap(sel('.gcredit .ghpill')), 'absente');
+    let away = '';
+    for (let i = 0; i < 15 && (!away || away.includes(PKG)); i++) { await sleep(700); away = topActivity(); }
+    check(`page GitHub ouverte hors de l'appli (${away.trim().split(' ').slice(-2).join(' ')})`, !!away && !away.includes(PKG), away.trim());
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(1500);
+    shot('credit');
     await p.tap(sel('details.gmod summary'));
     await sleep(800);
     const ev = await p.js(`(${sel('details.gmod[open]')})?.innerText ?? ""`);
