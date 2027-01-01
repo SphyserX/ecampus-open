@@ -100,7 +100,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
       const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 14, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
       const fb = state.feedback.get(Number(p.assignid));
-      return { lastattempt: { canedit: true, extensionduedate: state.assign.get(Number(p.assignid))?.extension ?? null, submission: { status: saved ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } },
+      return { lastattempt: { canedit: true, extensionduedate: state.assign.get(Number(p.assignid))?.extension ?? null, submission: { status: saved?.files.length ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } },
         ...(fb ? { feedback: feedbackBlock(state.base, Number(p.assignid), fb) } : {}) };
     },
     core_course_get_contents: (p) => [{ id: 1, name: 'Général', summary: '', modules: [
@@ -123,6 +123,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     message_popup_get_popup_notifications: () => ({ notifications: [] }),
     mod_assign_save_submission: (p) => { state.saved.push({ assign: Number(p.assignmentid), files: state.uploads.splice(0).map((u) => u.name) }); return []; },
     mod_assign_submit_for_grading: (p) => { state.submitted.push(Number(p.assignmentid)); return []; },
+    mod_assign_remove_submission: (p) => { state.saved.push({ assign: Number(p.assignid), files: [] }); return { status: true, warnings: [] }; },
   };
 
   async function handle(request) {

@@ -12,7 +12,7 @@ import { searchIndex } from './search.mjs';
 import { isMine, myGroups } from './groups.mjs';
 import { upcomingExams, icalUrl, normalizeIcalUrl, checkIcal, syncTimetable, EXAM_TYPES } from './ical.mjs';
 import { getPrefs, setPrefs, PRESETS } from './reminders.mjs';
-import { finalize, depositRoute } from './deposit.mjs';
+import { finalize, depositRoute, hasText } from './deposit.mjs';
 import { activeMessages, dismissMessage } from './messages.mjs';
 import { myAssignments, stateOf, isOpen, dueSql, OLD } from './assignments.mjs';
 import { myQuizzes, cmidOf } from './quizzes.mjs';
@@ -118,7 +118,7 @@ export function mountCore(app) {
       intro: cleanHtml(a.intro_html), attachments: files(JSON.parse(a.attachments_json)),
       rules: { maxFiles: a.max_files, maxBytes: a.max_bytes, fileTypes: a.filetypes, files: !!a.file_enabled, text: !!a.text_enabled },
       // canEdit : null tant que l'état du dépôt n'a pas été relu sur eCampus (il l'est juste avant tout envoi).
-      submission: { status: a.status ?? null, canEdit: a.can_edit == null ? null : !!a.can_edit, modified: a.modified, files: files(JSON.parse(a.files_json || '[]')), text: a.onlinetext ? cleanHtml(a.onlinetext) : null },
+      submission: { status: a.status ?? null, canEdit: a.can_edit == null ? null : !!a.can_edit, modified: a.modified, files: files(JSON.parse(a.files_json || '[]')), text: hasText(a.onlinetext) ? cleanHtml(a.onlinetext) : null },
       // Retour du professeur, null tant que le devoir n'est ni noté ni commenté.
       feedback: fb && { grade: fb.grade, date: fb.date, comment: fb.comment ? cleanHtml(fb.comment) : null, files: files(fb.files) },
       note: a.note ?? '',

@@ -88,7 +88,7 @@ export async function cancelDeposit(id) {
 // Relit eCampus et dit si l'envoi peut partir tel quel. Rien n'est envoyé ici.
 export async function checkDeposit(id) {
   const a = await assignment(id);
-  const { locked } = await readServer(id, { kept: KEPT });
+  const { locked, team, keepsText } = await readServer(id, { kept: KEPT });
   const { pending, server } = await getDeposit(id);
   if (!pending) throw new DepositError('Aucun dépôt préparé.');
   const names = server.map((f) => f.name);
@@ -101,7 +101,9 @@ export async function checkDeposit(id) {
     server: server.map((f) => ({ name: f.name, size: f.size })),
     base: pending.base, removed, added: server.filter((f) => !pending.base.includes(f.name)).map((f) => f.name),
     missingKeep: [],
-    final, problems: problems(a, final, pending.files),
+    final, problems: problems(a, final, pending.files, { server, team }),
+    // Plus aucun fichier : retrait, à confirmer comme tel.
+    withdraw: !final.length && server.length > 0, keepsText,
   };
 }
 

@@ -535,6 +535,80 @@ test('texte en ligne activé : dépôt de fichiers accepté, texte déjà rendu 
   assert.equal(mock.state.saved.at(-1).text, '<p>Ma réponse</p>');
 });
 
+// Dépôt déjà fait, dont l'utilisateur retire tous les fichiers ; `opts` : options du faux eCampus.
+async function withdrawAll(id, { opts = '', text = '' } = {}) {
+  if (opts) await mockFetch(`${SITE}/__assignopts?assign=${id}&${opts}`);
+  await mockFetch(`${SITE}/__setsub?assign=${id}&files=a.pdf,b.pdf&text=${encodeURIComponent(text)}`);
+  await connect(); await runSync('test');
+  const prepared = await req('PUT', `/api/assignments/${id}/deposit`, { keep: [] });
+  assert.deepEqual(prepared.pending.keep, []);
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  return { check, send: () => req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) }) };
+}
+const onServer = (id) => mock.state.saved.filter((s) => s.assign === id).at(-1);
+
+test('retirer tous les fichiers : remise effacée sur eCampus, devoir de nouveau « non rendu »', async () => {
+  const id = 1010;
+  const { check, send } = await withdrawAll(id);
+  assert.deepEqual(check.problems, []);
+  assert.deepEqual([check.withdraw, check.keepsText], [true, false]);
+  assert.equal(onServer(id).files.length, 2, 'rien ne part avant la confirmation');
+  const sent = await send();
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.deepEqual(sent.actual, []);
+  assert.equal(onServer(id).removed, true);
+  const a = await req('GET', `/api/assignments/${id}`);
+  assert.deepEqual([a.state, a.submission.files], ['non_rendu', []]);
+  assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending, null);
+});
+
+test('retirer tous les fichiers d\'un devoir qui a aussi un texte : le texte reste rendu', async () => {
+  const id = 1021;
+  const { check, send } = await withdrawAll(id, { opts: 'text=1', text: '<p>Ma réponse</p>' });
+  assert.equal(check.keepsText, true);
+  const sent = await send();
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.deepEqual([onServer(id).files, onServer(id).text, onServer(id).removed], [[], '<p>Ma réponse</p>', undefined]);
+  assert.equal((await req('GET', `/api/assignments/${id}`)).state, 'rendu');
+});
+
+test('retirer tous les fichiers, texte en ligne activé mais vide : remise effacée', async () => {
+  const id = 1021;
+  const { check, send } = await withdrawAll(id, { opts: 'text=1', text: '<p>&nbsp;</p>' });
+  assert.equal(check.keepsText, false);
+  assert.equal((await send()).ok, true);
+  assert.equal(onServer(id).removed, true);
+});
+
+test('retirer tous les fichiers d\'une équipe : refusé avant l\'envoi, renvoyé vers eCampus', async () => {
+  const id = 1010;
+  const { check, send } = await withdrawAll(id, { opts: 'team=1' });
+  assert.match(check.problems.join(' '), /équipe.*eCampus/);
+  assert.equal((await send()).status, 400);
+  assert.equal(onServer(id).files.length, 2);
+});
+
+test('retirer tous les fichiers, refusé par eCampus : expliqué, rien d\'effacé, préparation gardée', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  mock.state.noRemove = true;
+  const sent = await send();
+  assert.equal(sent.status, 422);
+  assert.match(sent.error, /depuis le site d'eCampus/);
+  assert.equal(onServer(id).files.length, 2);
+  assert.ok((await req('GET', `/api/assignments/${id}/deposit`)).pending);
+});
+
+test('dépôt préparé sans aucun fichier, rien sur eCampus : rien à envoyer', async () => {
+  const id = 1010;
+  await connect(); await runSync('test');
+  const added = await req('POST', `/api/assignments/${id}/deposit/files`, { files: [await pick(id, 'a.pdf')] });
+  await req('DELETE', `/api/assignments/${id}/deposit/files/${added.pending.files[0].id}`);
+  const check = await req('POST', `/api/assignments/${id}/deposit/check`);
+  assert.equal(check.withdraw, false);
+  assert.match(check.problems.join(' '), /au moins un fichier/);
+});
+
 test('étape 5 : conflit (dépôt modifié ailleurs) signalé, confirmation demandée', async () => {
   await connect(); await runSync('test');
   const id = 1030;

@@ -397,7 +397,7 @@ function feedbackOf(st) {
   return { grade, date: f.gradeddate || f.grade?.timemodified || null, attempt, ...(retry ? { retry } : {}), comment: comment && comment.slice(0, MAX_COMMENT), files };
 }
 
-// Relit un seul devoir (utilisé aussi avant et après un dépôt).
+// Relit un seul devoir (utilisé aussi avant et après un dépôt). Rend { team } : la remise lue est celle d'une équipe.
 export async function syncSubmission(assignId, now = nowSec()) {
   const st = await call('mod_assign_get_submission_status', { assignid: assignId });
   const sub = submissionOf(st);
@@ -415,6 +415,7 @@ export async function syncSubmission(assignId, now = nowSec()) {
   assignId, sub?.status ?? 'new', st.lastattempt?.canedit ? 1 : 0, sub?.timemodified ?? null, JSON.stringify(files), txt, now, JSON.stringify(feedback));
   // Prolongation propre à l'étudiant (0 : aucune ; NULL en base : jamais lue).
   await rt.db.run('UPDATE assignments SET extension = ? WHERE id = ?', Number(st.lastattempt?.extensionduedate) || 0, assignId);
+  return { team: !!st.lastattempt?.teamsubmission };
 }
 
 export const lastSync = async () => ({ finished: Number(await getMeta('sync_finished')) || null, error: (await getMeta('sync_error')) || null });

@@ -13,6 +13,7 @@ import { createDb } from '../../core/db.mjs';
 import { ensureSchema } from '../local/schema.mjs';
 import { nodeDriver, nodeNet } from '../platform/node.mjs';
 import { runSync } from '../../core/sync.mjs';
+import { call } from '../../core/moodle.mjs';
 import { createApi } from '../local/routes.mjs';
 import { connect } from '../local/auth.mjs';
 import { uploadName } from '../../core/moodlefile.mjs';
@@ -213,6 +214,39 @@ async function scenarios() {
   sent = await req('POST', `/api/assignments/${teamDone}/deposit/send`, { seen: chk.server.map((f) => f.name) });
   const kept = await req('GET', `/api/assignments/${teamDone}`);
   check('texte en ligne déjà rendu conservé après un dépôt de fichiers', sent.ok === true && /camarade/.test(kept.submission?.text ?? ''), JSON.stringify({ sent, text: kept.submission?.text }).slice(0, 400));
+
+  // Retirer tous les fichiers : Moodle efface la remise, garde un texte en ligne, et un nouveau dépôt reste possible.
+  const withdraw = async (a) => {
+    await req('PUT', `/api/assignments/${a}/deposit`, { keep: [] });
+    const c = await req('POST', `/api/assignments/${a}/deposit/check`);
+    return { c, sent: await req('POST', `/api/assignments/${a}/deposit/send`, { seen: c.server.map((f) => f.name) }), after: await req('GET', `/api/assignments/${a}`) };
+  };
+  const put = async (a, name) => {
+    await req('POST', `/api/assignments/${a}/deposit/files`, { files: [await pick(a, name)] });
+    const c = await req('POST', `/api/assignments/${a}/deposit/check`);
+    return req('POST', `/api/assignments/${a}/deposit/send`, { seen: c.server.map((f) => f.name) });
+  };
+  let w = await withdraw(id);
+  check(`retrait de ${w.c.server.length} fichiers : plus rien sur Moodle (statut ${w.sent.status}, état ${w.after.state})`, w.c.withdraw && w.sent.ok === true && w.sent.status === 'new' && w.after.state === 'non_rendu' && !w.after.submission.files.length, JSON.stringify(w).slice(0, 600));
+  sent = await put(id, 'apres-retrait.pdf');
+  check(`nouveau dépôt après un retrait (statut ${sent.status})`, sent.ok === true && sent.status === 'submitted', JSON.stringify(sent).slice(0, 300));
+  w = await withdraw(team);
+  check('équipe : retrait refusé par l\'appli, fichiers du groupe intacts', /équipe/.test(w.sent.error ?? '') && w.after.submission.files.length > 0, JSON.stringify(w).slice(0, 400));
+  await req('DELETE', `/api/assignments/${team}/deposit`);
+  w = await withdraw(byName('Brouillon puis soumission'));
+  check('déjà soumis pour évaluation : verrouillé, rien d\'effacé', w.c.locked === true && w.after.submission.files.length > 0, JSON.stringify(w).slice(0, 400));
+  await req('DELETE', `/api/assignments/${byName('Brouillon puis soumission')}/deposit`);
+  const both = byName('Fichiers et texte');
+  if (both) {
+    await put(both, 'seul.pdf');
+    w = await withdraw(both);
+    check(`texte permis mais vide : remise effacée (statut ${w.sent.status})`, w.sent.ok === true && w.sent.status === 'new', JSON.stringify(w).slice(0, 400));
+    const { itemid } = await call('core_files_get_unused_draft_itemid');
+    await call('mod_assign_save_submission', { assignmentid: both, plugindata: { files_filemanager: itemid, onlinetext_editor: { text: '<p>Ma réponse</p>', format: 1, itemid: 0 } } });
+    await put(both, 'avec-texte.pdf');
+    w = await withdraw(both);
+    check(`fichiers et texte : fichiers retirés, texte gardé (état ${w.after.state})`, w.c.keepsText === true && w.sent.ok === true && !w.after.submission.files.length && /Ma réponse/.test(w.after.submission.text ?? '') && w.after.state === 'rendu', JSON.stringify(w).slice(0, 600));
+  }
   check(`aucun appel web service refusé pendant les dépôts (${wsErrors.length})`, wsErrors.length === 0, JSON.stringify(wsErrors));
   await rm(env.root, { recursive: true, force: true });
 }

@@ -3,7 +3,7 @@
 ## Ce que fait chaque écran
 
 - **À rendre** : tes devoirs triés par échéance, avec leur état (rendu, brouillon, en retard) et le détail de la consigne. L'échéance tient compte d'une prolongation accordée par le prof. Les tests eCampus qui ferment bientôt, les DS et les soutenances de l'emploi du temps y figurent aussi. Un devoir rendu autrement (papier, mail) ou un test se marque « Fait » ; un retard de plus de 30 jours passe dans « Anciens ».
-- **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement.
+- **Dépôt de fichiers** depuis l'appli : elle relit l'état réel d'eCampus, te demande confirmation, envoie, puis vérifie que tout est bien arrivé. Rien n'est envoyé automatiquement. Tu peux aussi retirer tous tes fichiers : le devoir repasse en « non rendu » (un texte en ligne reste ; le dépôt d'une équipe se retire sur eCampus).
 - **Recherche** depuis « À rendre », sans tenir compte des accents ni des majuscules : devoirs, fichiers, liens et sections des cours, annonces.
 - **Rappels réglables** : pour les devoirs et pour les DS et soutenances, de 7 jours à 1 heure avant. Tu choisis aussi si tu veux être prévenu des nouveaux devoirs, des nouvelles notes, des annonces et des changements d'emploi du temps.
 - **Note et commentaire du prof** sur chaque devoir, avec ses fichiers annotés. Un devoir noté sans dépôt (oral, papier) passe dans les rendus.

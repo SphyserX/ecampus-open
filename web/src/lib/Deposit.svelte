@@ -3,6 +3,7 @@
   import Sheet from '../../../ui/Sheet.svelte';
   import FileIcon from '../../../ui/FileIcon.svelte';
   import { bytes } from '../../../ui/format.js';
+  import { withdrawLabel, withdrawNotes } from '../../../ui/retrait.js';
 
   import { allowedExtensions, typeAllowed, uploadName } from '../../../core/moodlefile.mjs';
 
@@ -28,6 +29,9 @@
   // Noms tels qu'eCampus les enregistrera (il retire apostrophes, deux-points…).
   const final = $derived([...kept.map((f) => f.name), ...added.map((f) => uploadName(f.name))]);
   const changed = $derived(added.length > 0 || gone.length > 0);
+  // Plus aucun fichier : tout le dépôt est retiré d'eCampus, avec sa propre confirmation.
+  const withdraw = $derived(gone.length > 0 && final.length === 0);
+  const keepsText = $derived(!!d.submission.text);
   $effect(() => { bar = changed && !problems.length; });
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
   // « Type : .tgz · 20 fichiers max · 100 Mo chacun »
@@ -45,7 +49,6 @@
       if (d.rules.maxBytes && f.size > d.rules.maxBytes) p.push(`« ${f.name} » dépasse ${bytes(d.rules.maxBytes)}.`);
       if (!typeAllowed(uploadName(f.name), d.rules.fileTypes)) p.push(`« ${f.name} » : type refusé, attendu ${d.rules.fileTypes}.`);
     }
-    if (changed && final.length === 0) p.push('Le dépôt ne peut pas être vide : retire-le depuis eCampus si besoin.');
     return p;
   });
 
@@ -61,6 +64,7 @@
     const form = new FormData();
     form.set('keep', JSON.stringify(kept.map((f) => f.name)));
     form.set('base', JSON.stringify(current.map((f) => f.name)));
+    if (withdraw) form.set('withdraw', '1');
     for (const f of added) form.append('file', f, f.name);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/assignments/${d.id}/deposit`);
@@ -135,8 +139,9 @@
 
   {#if result}
     <div class="okbox" role="status">
-      {#if result.ok}<b>eCampus a bien reçu ton dépôt</b> ({result.actual.length} fichier{result.actual.length > 1 ? 's' : ''}) : {result.actual.map((f) => `${f.name} (${bytes(f.size)})`).join(', ')}.
-      {:else}<b class="bad">Attention :</b> eCampus ne contient pas exactement ce qui était prévu. Attendu : {result.expected.join(', ')}. Reçu : {result.actual.map((f) => f.name).join(', ') || 'aucun fichier'}.{/if}
+      {#if result.ok && !result.expected.length}<b>Tes fichiers sont retirés d'eCampus.</b>
+      {:else if result.ok}<b>eCampus a bien reçu ton dépôt</b> ({result.actual.length} fichier{result.actual.length > 1 ? 's' : ''}) : {result.actual.map((f) => `${f.name} (${bytes(f.size)})`).join(', ')}.
+      {:else}<b class="bad">Attention :</b> eCampus ne contient pas exactement ce qui était prévu. Attendu : {result.expected.join(', ') || 'aucun fichier'}. Reçu : {result.actual.map((f) => f.name).join(', ') || 'aucun fichier'}.{/if}
     </div>
   {/if}
 
@@ -152,21 +157,23 @@
   {#if changed && !problems.length}
     <div class="actionbar">
       <div class="info"><b>{added.length ? plural(added.length, 'fichier') + ' à déposer' : plural(gone.length, 'fichier') + ' à retirer'}</b>{[added.length && gone.length ? plural(gone.length, 'retiré') : '', kept.length ? plural(kept.length, 'gardé') : '', `${final.length} sur eCampus ensuite`].filter(Boolean).join(' · ')}</div>
-      <button class="btn pri" onclick={() => (confirming = true)}>{d.direct ? 'Déposer' : 'Brouillon'}</button>
+      <button class="btn {withdraw ? 'danger' : 'pri'}" onclick={() => (confirming = true)}>{withdraw ? withdrawLabel(keepsText) : d.direct ? 'Déposer' : 'Brouillon'}</button>
     </div>
   {/if}
 </div>
 
-<Sheet open={confirming} title={d.direct ? 'Confirmer le dépôt' : 'Enregistrer le brouillon'} onclose={() => { if (!sending) confirming = false; }}>
+<Sheet open={confirming} title={withdraw ? `${withdrawLabel(keepsText)}\u00a0?` : d.direct ? 'Confirmer le dépôt' : 'Enregistrer le brouillon'} onclose={() => { if (!sending) confirming = false; }}>
   <ul>
     {#each kept as f}<li>Gardé : {f.name}</li>{/each}
     {#each added as f}<li class="add">Ajouté : {f.name} ({bytes(f.size)})</li>{/each}
     {#each gone as f}<li class="del">Retiré : {f.name}</li>{/each}
   </ul>
-  <p>{d.direct ? "Ce devoir se dépose directement : dès l'enregistrement il compte comme rendu et ton professeur le voit. Tu pourras le remplacer jusqu'à l'échéance." : "Ce n'est qu'un brouillon : rien n'est rendu tant que tu n'as pas soumis."}</p>
-  {#if sending}
+  <p>{withdraw ? withdrawNotes({ keepsText, draft: !d.direct, duedate: d.duedate }) : d.direct ? "Ce devoir se dépose directement : dès l'enregistrement il compte comme rendu et ton professeur le voit. Tu pourras le remplacer jusqu'à l'échéance." : "Ce n'est qu'un brouillon : rien n'est rendu tant que tu n'as pas soumis."}</p>
+  {#if sending && withdraw}
+    <div class="progress indet" role="progressbar" aria-label="Retrait en cours"><div></div><span>Retrait sur eCampus…</span></div>
+  {:else if sending}
     <div class="progress" role="progressbar" aria-valuenow={progress} aria-valuemin="0" aria-valuemax="100"><div style="width:{progress}%"></div><span>{progress < 100 ? `Envoi… ${progress} %` : 'Enregistrement sur eCampus…'}</span></div>
   {:else}
-    <div class="sheet-actions"><button class="btn" onclick={() => (confirming = false)}>Annuler</button><button class="btn pri" onclick={send}>{d.direct ? 'Confirmer le dépôt' : 'Enregistrer'}</button></div>
+    <div class="sheet-actions"><button class="btn" onclick={() => (confirming = false)}>Annuler</button><button class="btn {withdraw ? 'danger' : 'pri'}" onclick={send}>{withdraw ? 'Retirer' : d.direct ? 'Confirmer le dépôt' : 'Enregistrer'}</button></div>
   {/if}
 </Sheet>
