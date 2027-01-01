@@ -1,4 +1,6 @@
-# eCampus pour Android
+# Campuni pour Android
+
+*Pour eCampus (Moodle).*
 
 **Tes devoirs, ton emploi du temps, tes cours et tes notes. Une seule appli, même sans réseau.**
 
@@ -25,7 +27,7 @@ L'appli lit eCampus (le Moodle de l'université Paris-Saclay) directement depuis
 
 - **Accueil** : ton prochain cours, puis tes devoirs classés par urgence, avec leur état (rendu, brouillon, en retard) et leur vraie échéance, prolongation comprise. Les tests eCampus qui ferment bientôt, les DS et les soutenances de l'emploi du temps y figurent aussi. Un devoir rendu autrement ou un test se marque « Fait ».
 - **Dépôt de fichiers** : tu prépares ton dépôt même hors ligne. Rien ne part sans que tu touches « Envoyer » et que tu confirmes ; l'appli vérifie ensuite que tout est bien arrivé.
-- **Partager vers eCampus** : depuis une autre appli (scanner, fichiers, messagerie), « Partager » puis eCampus ; tu choisis le devoir et le fichier rejoint son dépôt préparé. Rien n'est envoyé tant que tu ne l'as pas demandé sur la fiche.
+- **Partager vers Campuni** : depuis une autre appli (scanner, fichiers, messagerie), « Partager » puis Campuni ; tu choisis le devoir et le fichier rejoint son dépôt préparé. Rien n'est envoyé tant que tu ne l'as pas demandé sur la fiche.
 - **Widget** d'écran d'accueil : la prochaine échéance, les deux ou les trois prochaines avec ton prochain cours, selon sa taille. Il suit le thème choisi dans l'appli ; avant Android 12, en mode « Auto », il ne passe du clair au sombre qu'à son prochain rafraîchissement.
 - **Cours** : contenu de tes matières, fichiers à garder hors ligne.
 - **Recherche** depuis l'accueil : devoirs, fichiers, liens, sections et annonces, même hors ligne.

@@ -2,7 +2,7 @@
   "messages": [
     {
       "id": "appli-android-2026-12",
-      "title": "eCampus existe maintenant en appli Android",
+      "title": "L'appli existe maintenant sur Android",
       "body": "Tes devoirs, cours, notes et emploi du temps lisibles hors ligne, avec des rappels, sans serveur à héberger. Android 8 ou plus récent, pas de version iPhone pour l'instant. Télécharge le fichier .apk depuis la page, puis ouvre-le : Android te demandera d'autoriser l'installation.",
       "link": "https://github.com/SphyserX/ecampus-open/releases/tag/android",
       "linkLabel": "Télécharger l'appli",

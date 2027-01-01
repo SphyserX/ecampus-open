@@ -61,10 +61,10 @@ fs.writeFileSync(process.argv[6], JSON.stringify({ versionCode: Number(code), ve
 ' "$out/ecampus-$name.apk" "$code" "$name" "ecampus-$name.apk" "$notes" "$out/update.json"
 cat "$out/update.json"
 REPO=SphyserX/ecampus-open
-title="Appli Android $name"; intro="Appli Android d'eCampus, version $name."; kind=--prerelease=false
+title="Campuni Android $name"; intro="Campuni, l'appli Android pour eCampus, version $name."; kind=--prerelease=false
 if [ "$channel" = dev ]; then
-  title="Appli Android $name (dev)"; kind=--prerelease
-  intro="Version de développement de l'appli Android d'eCampus : $name. Nouveautés en avance, bugs possibles. Pour la recevoir depuis l'appli : Réglages, Canal de mise à jour, Dev. Le retour à une version stable se fait à la prochaine version stable."
+  title="Campuni Android $name (dev)"; kind=--prerelease
+  intro="Version de développement de Campuni pour Android : $name. Nouveautés en avance, bugs possibles. Pour la recevoir depuis l'appli : Réglages, Canal de mise à jour, Dev. Le retour à une version stable se fait à la prochaine version stable."
 fi
 # Toute écriture sur GitHub passe par ici.
 publish() { if [ -n "$essai" ]; then printf 'Serait lancé : gh'; printf ' %q' "$@"; echo; else gh "$@"; fi; }

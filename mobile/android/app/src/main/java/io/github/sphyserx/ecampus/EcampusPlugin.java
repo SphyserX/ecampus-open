@@ -970,7 +970,7 @@ public class EcampusPlugin extends Plugin {
                 if (!getContext().getPackageManager().canRequestPackageInstalls()) {
                     Intent s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
                     getActivity().runOnUiThread(() -> { try { getActivity().startActivity(s); } catch (Exception ignored) { } });
-                    call.reject("Autorise « Installer des applis inconnues » pour eCampus, puis relance la mise à jour.", "permission");
+                    call.reject("Autorise « Installer des applis inconnues » pour Campuni, puis relance la mise à jour.", "permission");
                     return;
                 }
                 Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);

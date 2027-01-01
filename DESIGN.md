@@ -1,5 +1,5 @@
 ---
-name: eCampus web
+name: Campuni web
 description: Un outil calme, cartes blanches, verre dépoli, une seule couleur d'action par thème (Béton et son bleu par défaut).
 colors:
   concrete: "#eceae6"
@@ -207,13 +207,13 @@ components:
     height: "64px"
 ---
 
-# Design System: eCampus web
+# Design System: Campuni web
 
 ## Overview
 
 **Creative North Star: "Béton et verre"**
 
-Le tableau de bord web de eCampus reprend le système de l'appli Android : un outil calme comme une salle de cours du plateau de Saclay. Fond teinté (béton chaud #eceae6 par défaut), cartes blanches à grands rayons, deux cartes en tête pour ce qui compte maintenant (le prochain devoir, le prochain cours) et une seule couleur d'action par thème (le bleu #2450b8 en Béton) réservée à l'action, à la sélection et à l'onglet actif. L'interface se lit en deux secondes : l'échéance la plus proche, puis le prochain cours, puis la liste. Cinq thèmes au choix (Béton, Lagon, Lavande, Rose, Encre), chacun en clair et en sombre ; le sombre de Béton est un graphite chaud, jamais un noir bleuté. Les valeurs hexadécimales de ce document sont celles de Béton, sauf mention d'un autre thème.
+Le tableau de bord web de Campuni reprend le système de l'appli Android : un outil calme comme une salle de cours du plateau de Saclay. Fond teinté (béton chaud #eceae6 par défaut), cartes blanches à grands rayons, deux cartes en tête pour ce qui compte maintenant (le prochain devoir, le prochain cours) et une seule couleur d'action par thème (le bleu #2450b8 en Béton) réservée à l'action, à la sélection et à l'onglet actif. L'interface se lit en deux secondes : l'échéance la plus proche, puis le prochain cours, puis la liste. Cinq thèmes au choix (Béton, Lagon, Lavande, Rose, Encre), chacun en clair et en sombre ; le sombre de Béton est un graphite chaud, jamais un noir bleuté. Les valeurs hexadécimales de ce document sont celles de Béton, sauf mention d'un autre thème.
 
 Le web ajoute à l'appli de quoi faire tourner une installation : connexion par mot de passe d'appli, bulletin ScoDoc, réglages des notifications Web Push, renouvellement du token, bandeaux de mise à jour et mise à jour en un clic. Ces fonctions prennent la même matière que le reste (lignes dans des cartes blanches, feuilles, boutons texte) : aucune n'a de composant à part.
 

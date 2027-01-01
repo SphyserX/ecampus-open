@@ -1,4 +1,6 @@
-# ecampus-open
+# Campuni
+
+*Pour eCampus (Moodle).*
 
 **Tes devoirs, ton emploi du temps, tes cours et tes notes. Une seule appli.**
 
@@ -62,7 +64,7 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 - **Absences et retards** sous la moyenne (avec les notes activées, si ton IUT les publie), et une alerte quand une absence est à justifier.
 - **Agenda** (emploi du temps + échéances), **cours** (fichiers et liens), **annonces** des profs, **notes** (bulletin, facultatif) et **notes perso** sur chaque devoir.
 - **Tâches perso** à côté des devoirs (« relire le chapitre 3 »), avec échéance et matière facultatives, rappels compris. Elles restent dans l'appli : rien n'est envoyé à eCampus. Notes et tâches perso s'exportent dans un fichier.
-- **Sur l'appli Android seulement** : un widget d'écran d'accueil (prochaines échéances et prochain cours) et « Partager vers eCampus » depuis une autre appli, qui ajoute un fichier au dépôt préparé d'un devoir sans rien envoyer.
+- **Sur l'appli Android seulement** : un widget d'écran d'accueil (prochaines échéances et prochain cours) et « Partager vers Campuni » depuis une autre appli, qui ajoute un fichier au dépôt préparé d'un devoir sans rien envoyer.
 - **Application installable** sur Android et iPhone. Elle s'ouvre tout de suite et reste lisible sans réseau.
 - **Un seul utilisateur par installation** : chacun déploie la sienne (Cloudflare ou Docker), avec son propre token.
 

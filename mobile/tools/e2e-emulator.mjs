@@ -519,7 +519,7 @@ const CASES = {
     } finally { adb('shell', 'appops', 'set', PKG, 'SCHEDULE_EXACT_ALARM', 'allow'); }
   },
   async partage() {
-    console.log('== Partager vers eCampus : un et plusieurs fichiers, abandon, fichier disparu, rotation');
+    console.log('== Partager vers Campuni : un et plusieurs fichiers, abandon, fichier disparu, rotation');
     const stamp = Date.now();
     const [a, b] = [`partage-a-${stamp}.pdf`, `partage-b-${stamp}.pdf`];
     pushDownloads({ [a]: 'un', [b]: 'deux' });

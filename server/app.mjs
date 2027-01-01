@@ -259,7 +259,7 @@ export function createApp() {
     try { addSubscription(sub); } catch (e) { return err(c, 400, e.message); }
     // Réenregistrement d'un appareil déjà abonné : pas de notification.
     if (sub.silent === true) return c.json({ ok: true });
-    const r = await pushOne(sub, { title: 'eCampus', body: 'Notifications activées sur cet appareil.', url: '/', tag: 'test' });
+    const r = await pushOne(sub, { title: 'Campuni', body: 'Notifications activées sur cet appareil.', url: '/', tag: 'test' });
     return r.ok ? c.json({ ok: true }) : err(c, 502, `le service push refuse l’abonnement (${r.status ?? 'erreur'} : ${r.detail})`);
   });
   app.post('/api/push/unsubscribe', async (c) => { removeSubscription(String((await body(c)).endpoint ?? '')); return c.json({ ok: true }); });
@@ -270,7 +270,7 @@ export function createApp() {
     console.warn(`push-trace ${clean(t.step)} ${clean(t.detail)}`);
     return c.json({ ok: true });
   });
-  app.post('/api/push/test', async (c) => c.json({ sent: await pushAll({ title: 'eCampus', body: 'Les notifications fonctionnent.', url: '/', tag: 'test' }) }));
+  app.post('/api/push/test', async (c) => c.json({ sent: await pushAll({ title: 'Campuni', body: 'Les notifications fonctionnent.', url: '/', tag: 'test' }) }));
   // Recherche d'une nouvelle version, à la demande (Réglages).
   app.post('/api/update/check', async (c) => c.json(await searchUpdate()));
   // Canal de mise à jour : stable ou dev.
