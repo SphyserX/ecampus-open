@@ -52,7 +52,8 @@ Les deux ont les mêmes écrans et le même fonctionnement. **La suite de cette 
 15. [Limites connues](#limites-connues)
 16. [Sécurité : qui stocke quoi](#sécurité--qui-stocke-quoi)
 17. [Développement](#développement)
-18. [Licence](#licence)
+18. [Crédits](#crédits)
+19. [Licence](#licence)
 
 ## Ce que tu as
 
@@ -507,6 +508,13 @@ Le cœur ne connaît ni le web ni Android : ce qui diffère lui est fourni par l
 **Publier un message.** Modifier `announcements.json` à la racine, sur la branche `main` : les installations le relisent dans les 6 heures (le cache de GitHub peut ajouter quelques minutes). Format : `{ "messages": [ { "id": "sondage-2027", "title": "Ton avis sur l'appli", "body": "Deux minutes pour répondre.", "link": "https://…", "linkLabel": "Répondre", "until": "2027-01-31", "notify": true } ] }`. Seuls `id` (lettres, chiffres, tirets, 64 au plus, jamais réutilisé) et `title` (120 caractères au plus) sont obligatoires ; `body` (1000 au plus, texte brut), `link` (`https://` seulement), `linkLabel` (40 au plus), `until` (dernier jour affiché, `AAAA-MM-JJ`) et `notify` (une notification, une seule fois) sont facultatifs. Une entrée invalide est ignorée, les autres restent ; 10 messages au plus. Retirer un message de la liste le retire de toutes les installations. Rien ne remonte : pour recueillir des réponses, mettre un lien vers un formulaire externe.
 
 `node/` sert l'appli avec SQLite sur disque, `worker/` avec un Durable Object (SQLite intégré à Cloudflare). La synchro est une file de tâches reprenable (`core/sync.mjs`) : sur Cloudflare, chaque tranche reste sous le plafond d'appels sortants d'une exécution. Une intégration continue construit et lance l'image Docker à chaque envoi.
+
+## Crédits
+
+- [Scodoc_Notes](https://github.com/SebL68/Scodoc_Notes), de SebL68 : la passerelle qui publie les bulletins ScoDoc aux étudiants dans de nombreux IUT. L'onglet **Notes** de Campuni lit les notes et les absences sur le site des bulletins qu'elle fait tourner.
+- [ScoDoc](https://scodoc.org) : le logiciel de suivi de la scolarité d'où viennent ces notes, et dont le simulateur reprend la formule de calcul.
+
+Campuni est un projet indépendant : il n'est ni affilié à ces deux projets, ni approuvé par leurs auteurs.
 
 ## Licence
 

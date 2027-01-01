@@ -7,6 +7,7 @@
   import { pull } from './pull.js';
   import { dayLabel, time } from './format.js';
   import GradeSpread from './GradeSpread.svelte';
+  import GithubPill from './GithubPill.svelte';
   import { absenceDays, absenceHours, amount, toJustify } from '../core/absences.mjs';
   import { simulate, parseNote, parseCoef } from '../core/simulate.mjs';
   import { tick } from 'svelte';
@@ -309,6 +310,7 @@
       {/each}
       {#if sim}<p class="glegend">« simulation » : calculé par l'appli avec tes notes saisies, d'après la formule de ScoDoc. Le jury seul fait foi. Une note ajoutée compte dans toutes les compétences de sa ressource.</p>{/if}
       <p class="glegend">« promo » : moyenne de ta promotion. « moyenne indicative » : calculée par l'appli avec les coefficients, ScoDoc n'en donne pas pour les ressources.{touch ? ' Tire vers le bas pour relire le bulletin.' : ''}</p>
+      <p class="glegend gcredit"><span>Notes lues via Scodoc_Notes, de SebL68</span><GithubPill href="https://github.com/SebL68/Scodoc_Notes" name="Scodoc_Notes sur GitHub" /></p>
     {:else if !data.status.error}
       <div class="empty"><Icon name="grade" /><b>Pas encore de bulletin</b><span>Il apparaît ici après la prochaine synchronisation.{touch ? ' Tire vers le bas pour le lire tout de suite.' : ''}</span></div>
     {/if}

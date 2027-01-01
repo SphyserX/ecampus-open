@@ -2,6 +2,11 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.9.1
+
+### Nouveautés
+- **Crédits.** En bas de l'onglet Notes, un lien mène au GitHub de Scodoc_Notes, le projet de SebL68 qui fait tourner le site des bulletins. Le code de Campuni est dans Réglages, Appli.
+
 ## 1.9.0
 
 ### Nouveautés

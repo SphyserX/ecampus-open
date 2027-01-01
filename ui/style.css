@@ -671,6 +671,14 @@ summary.geval:active { background: var(--press); }
 .item .t .chipx.new, .geval .main span .chipx.new { margin-left: 8px; vertical-align: 1px; }
 .glegend { margin: 18px 28px 0; font-size: 13px; line-height: 1.45; color: var(--mu); max-width: 60ch; }
 .glegend + .glegend { margin-top: 8px; }
+/* Crédit : la pastille suit le texte, ou passe dessous alignée à gauche quand l'écran est trop étroit. */
+.gcredit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* Pastille GitHub dans une ligne de texte : même corps que la phrase, zone tactile agrandie sans pousser les lignes. */
+.ghpill { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border-radius: 999px; background: var(--surf); color: var(--tx); font-size: inherit; font-weight: 600; line-height: 1.45; text-decoration: none; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line2); }
+.ghpill svg { width: 1.15em; height: 1.15em; fill: currentColor; stroke: none; flex: none; }
+.ghpill::after { content: ""; position: absolute; inset: -11px -4px; }
+.ghpill:active { background: var(--press); }
+.setrow .ghpill { flex: none; margin-right: 4px; background: var(--raise); font-size: 14px; }
 /* Simulateur de moyenne : bandeau collé sous la barre, champs à la place des notes. */
 .simgo { grid-column: 1 / -1; margin-top: 12px; justify-self: start; }
 .simbar { position: sticky; top: calc(var(--bar) + var(--st)); z-index: 5; padding: 0 12px 8px; background: var(--bg); }
