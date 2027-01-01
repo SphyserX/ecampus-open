@@ -2,6 +2,11 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.9.2
+
+### Corrections
+- **Notes.** L'étiquette « Nouveau » reste à côté du nom de l'évaluation, au lieu de s'étirer sur toute la largeur.
+
 ## 1.9.1
 
 ### Nouveautés

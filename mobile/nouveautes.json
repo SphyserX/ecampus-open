@@ -1,4 +1,7 @@
 {
+  "1.3.2": [
+    "Dans Notes, l'étiquette « Nouveau » reste à côté du nom de l'évaluation, au lieu de s'étirer sur toute la largeur."
+  ],
   "1.3.1": [
     "En bas de Notes, un lien vers Scodoc_Notes, le projet de SebL68 qui fait tourner le site des bulletins. Le code de Campuni est dans Réglages, Appli."
   ],
