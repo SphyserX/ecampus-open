@@ -605,7 +605,7 @@ function spyWs(hook) {
   rt.net.ws = (site, fn, ...rest) => hook(fn, () => ws(site, fn, ...rest));
   return () => { rt.net.ws = ws; };
 }
-const cut = () => { throw Object.assign(new Error('délai'), { code: 'timeout' }); };
+const cut = (code = 'network') => { throw Object.assign(new Error('coupé'), { code }); };
 
 test('fichier ajouté sur le site juste avant le retrait : refusé, rien d\'effacé', async () => {
   for (const [id, opts, text, last] of [[1010, '', '', 'core_webservice_get_site_info'], [1021, 'text=1', '<p>Ma réponse</p>', 'core_files_get_unused_draft_itemid']]) {
@@ -655,6 +655,26 @@ test('réponse perdue sans retrait : fichiers toujours là, dit ainsi', async ()
   assert.equal(sent.status, 502);
   assert.match(sent.error, /toujours sur eCampus/);
   assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending.state, 'erreur');
+});
+
+test('eCampus trop lent, fichiers encore là : le retrait peut aboutir plus tard, donc à vérifier', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  const restore = spyWs((fn, next) => (fn === 'mod_assign_remove_submission' ? cut('timeout') : next()));
+  const sent = await send();
+  restore();
+  assert.match(sent.error, /peut encore aboutir/);
+  assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending.state, 'interrompu');
+  const resumed = await req('POST', `/api/assignments/${id}/deposit/resume`);
+  assert.equal(resumed.ok, false);
+  assert.match((await req('GET', `/api/assignments/${id}/deposit`)).pending.error, /toujours sur eCampus/);
+});
+
+test('déconnexion : un retrait préparé est effacé du téléphone comme les autres dépôts', async () => {
+  await withdrawAll(1010);
+  await req('POST', '/api/assignments/1020/deposit/files', { files: [await pick(1020, 'a.pdf')] });
+  await req('POST', '/api/auth/logout');
+  assert.deepEqual([await rt.db.all('SELECT * FROM pending_deposits'), await rt.db.all('SELECT * FROM pending_files')], [[], []]);
 });
 
 test('réseau coupé pendant le retrait : issue inconnue, à vérifier ; la vérification hors ligne n\'affirme rien', async () => {

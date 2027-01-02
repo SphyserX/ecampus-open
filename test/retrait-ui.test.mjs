@@ -19,7 +19,7 @@ test('retrait : brouillon, échéance passée et devoir noté changent la phrase
   assert.doesNotMatch(withdrawNotes({ draft: true }), /rendu/);
   assert.match(withdrawNotes({ duedate: 100, now: 200 }), /échéance est passée.*en retard/);
   assert.doesNotMatch(withdrawNotes({ duedate: 300, now: 200 }), /retard/);
-  assert.match(withdrawNotes({ graded: true }), /déjà noté/);
+  for (const more of [{}, { keepsText: true }, { draft: true }]) assert.match(withdrawNotes({ graded: true, ...more }), /déjà noté/);
   assert.doesNotMatch(withdrawNotes({ graded: true }), /ne comptera plus/);
 });
 test('retrait fait : le résultat reprend le mot du bouton', () => {

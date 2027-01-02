@@ -10,7 +10,7 @@ import { depositRoute } from '../../core/deposit.mjs';
 import { clearScodoc } from '../../core/scodoc.mjs';
 import { fetchFile, courseState, startCourse, deleteFiles, usage, setWifiOnly, OfflineError } from './offline.mjs';
 import { planReminders } from './reminders.mjs';
-import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds, depositTargets } from './deposit.mjs';
+import { getDeposit, addFiles, removeFile, setKeep, cancelDeposit, checkDeposit, sendDeposit, resumeInterrupted, pendingIds, clearDeposits, depositTargets } from './deposit.mjs';
 import { connect } from './auth.mjs';
 import { credentialsState, notesAvailable } from './scodoc.mjs';
 import { VERSION } from './version.mjs';
@@ -59,7 +59,7 @@ export function createApi() {
     await rt.net.clearToken();
     await rt.net.forgetCredentials().catch(() => {});
     await deleteFiles().catch(() => {});
-    for (const id of await pendingIds()) await cancelDeposit(id).catch(() => {});
+    await clearDeposits();
     await rt.db.tx(function* (t) {
       for (const table of ['submissions', 'notes', 'assignments', 'course_contents', 'calendar_events', 'announcements',
         'notifications', 'timetable', 'course_alias', 'notif_log', 'offline_files', 'courses', 'scodoc', 'quizzes', 'done_marks', 'personal_tasks']) yield t.exec(`DELETE FROM ${table}`);

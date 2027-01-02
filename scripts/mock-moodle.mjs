@@ -98,7 +98,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     },
     mod_assign_get_submission_status: (p) => {
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
-      const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 14, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: now() }));
+      const files = (saved?.files ?? []).map((name) => ({ filename: name, filesize: 14, fileurl: `${state.base}/pluginfile.php/1/mod_assign/submission_files/1/${name}`, timemodified: (saved.at ??= now()) }));
       const fb = state.feedback.get(Number(p.assignid));
       return { lastattempt: { canedit: true, extensionduedate: state.assign.get(Number(p.assignid))?.extension ?? null, submission: { status: saved?.files.length ? 'submitted' : 'new', timemodified: now(), plugins: [{ type: 'file', fileareas: [{ files }] }] } },
         ...(fb ? { feedback: feedbackBlock(state.base, Number(p.assignid), fb) } : {}) };

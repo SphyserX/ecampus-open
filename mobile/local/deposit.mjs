@@ -85,6 +85,11 @@ export async function cancelDeposit(id) {
   return getDeposit(id);
 }
 
+// Déconnexion : tout ce qui est préparé est effacé, retraits et fichiers copiés compris.
+export async function clearDeposits() {
+  for (const r of await rt.db.all('SELECT assign_id FROM pending_deposits UNION SELECT assign_id FROM pending_files')) await cancelDeposit(r.assign_id).catch(() => {});
+}
+
 // Relit eCampus et dit si l'envoi peut partir tel quel. Rien n'est envoyé ici.
 export async function checkDeposit(id) {
   const a = await assignment(id);
@@ -122,6 +127,8 @@ export async function sendDeposit(id, { seen, withdraw: asked = false, keepsText
   if (check.problems.length) throw new DepositError(check.problems.join(' '));
   if (check.withdraw !== asked || (asked && check.keepsText !== keepsText)) throw new DepositError(WITHDRAW_CHANGED, 409, { conflict: true, check });
   const { pending, server } = await getDeposit(id);
+  // Une synchro a pu passer depuis le contrôle : on n'efface que la liste confirmée.
+  if (asked && JSON.stringify(server.map(({ name, size }) => ({ name, size }))) !== JSON.stringify(check.server)) throw new DepositError(WITHDRAW_CHANGED, 409, { conflict: true });
   const kept = server.filter((f) => pending.keep.includes(f.name));
   const files = await rt.db.all('SELECT id, name, path, size FROM pending_files WHERE assign_id = ? ORDER BY id', id);
   sending.add(id);

@@ -136,6 +136,7 @@ export async function withdraw(a, seen) {
     if (!LOST.has(e.errorcode)) throw transferError(e, 'du retrait');
     r = await verify(a.id, []);
     if (!r.verified) throw new DepositError("La connexion a coupé pendant le retrait : on ne sait pas si eCampus a supprimé tes fichiers. Vérifie quand le réseau sera revenu.", 502, { unsure: true });
+    if (!r.ok && e.errorcode === 'timeout') throw new DepositError('eCampus met trop de temps à répondre : le retrait peut encore aboutir. Vérifie dans quelques minutes.', 502, { unsure: true });
     if (!r.ok) throw new DepositError(`Échec du retrait : ${reason(e.errorcode)}. Tes fichiers sont toujours sur eCampus.`, 502);
   }
   r ??= await verify(a.id, []);

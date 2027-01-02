@@ -164,7 +164,7 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
       const a = findAssign(Number(p.assignid));
       const files = (saved?.files ?? []).map((f) => ({ filename: f.name, filepath: '/', filesize: f.bytes.length, mimetype: 'application/octet-stream', isexternalfile: false,
-        fileurl: `${state.base}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/${saved.area}/${encodeURIComponent(f.name)}`, timemodified: now() }));
+        fileurl: `${state.base}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/${saved.area}/${encodeURIComponent(f.name)}`, timemodified: (saved.at ??= now()) }));
       const status = !saved || saved.removed ? 'new' : a?.submissiondrafts && !state.submitted.includes(Number(p.assignid)) ? 'draft' : 'submitted';
       const extensionduedate = state.assign.get(Number(p.assignid))?.extension ?? null;
       const closed = a?.cutoffdate && Math.max(a.cutoffdate, extensionduedate) < now();

@@ -46,7 +46,7 @@
   // Fichiers sur eCampus après l'envoi : ceux gardés, plus ceux ajoutés.
   const finalNames = $derived([...server.filter((f) => keep.includes(f.name)).map((f) => f.name), ...(pending?.files ?? []).map((f) => f.name)]);
   // Plus aucun fichier : tout le dépôt est retiré d'eCampus, avec sa propre confirmation.
-  const withdraw = $derived(!!pending && server.length > 0 && !finalNames.length);
+  const withdraw = $derived(!!pending && !finalNames.length && (server.length > 0 || pending.state === 'interrompu'));
   const keepsText = $derived(!!d.submission.text);
 
   async function run(fn) {
@@ -90,7 +90,7 @@
   const resume = () => run(async () => {
     const r = await api('/resume', 'POST');
     if (r.status >= 400) throw new Error(r.error ?? 'Vérification impossible (réseau ?).');
-    await load(); onsaved();
+    result = null; await load(); onsaved();
     toast(r.ok && !r.expected.length ? withdrawDone(keepsText) : r.ok ? 'eCampus contient bien ton dépôt.' : r.expected.length ? "Rien d'enregistré sur eCampus : tu peux renvoyer." : 'Tes fichiers sont toujours sur eCampus.');
   });
   const finalize = () => run(async () => {
