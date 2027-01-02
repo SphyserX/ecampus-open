@@ -410,9 +410,9 @@ test('l\'annonce suit « latest » : une release publiée par erreur puis retir�
   reply.body = release('v9.0.0');
   await checkUpdate(1);
   assert.equal(updateInfo().latest, '9.0.0');
-  reply.body = release('v1.9.5'); // 9.0.0 supprimée : GitHub désigne maintenant 1.9.5
+  reply.body = release('v8.9.5'); // 9.0.0 supprimée : GitHub désigne maintenant 8.9.5
   await checkUpdate(1 + DAY);
-  assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-6)], ['1.9.5', 'v1.9.5']);
+  assert.deepEqual([updateInfo().latest, updateInfo().url.slice(-6)], ['8.9.5', 'v8.9.5']);
 });
 
 test('notes de version : la section de la version disponible est jointe à updateInfo', async () => {

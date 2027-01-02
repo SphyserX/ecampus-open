@@ -1,7 +1,7 @@
 // Dépôt préparé sur le téléphone (possible hors ligne), puis envoyé par core/deposit.mjs : il ne part que sur demande explicite,
 // jamais tout seul, et jamais si eCampus a changé depuis la préparation sans que l'utilisateur ait revu et confirmé.
 import { rt } from '../../core/runtime.mjs';
-import { DepositError, sameNames, assignment, serverFiles, readServer, problems, transfer, checkCopy, transferError, verify } from '../../core/deposit.mjs';
+import { DepositError, sameNames, assignment, serverFiles, readServer, problems, transfer, withdraw, WITHDRAW_CHANGED, afterWithdraw, checkCopy, transferError, verify } from '../../core/deposit.mjs';
 import { uploadName, uniqueName } from '../../core/moodlefile.mjs';
 import { myAssignments } from '../../core/assignments.mjs';
 import { courseLabels } from '../../core/names.mjs';
@@ -88,7 +88,7 @@ export async function cancelDeposit(id) {
 // Relit eCampus et dit si l'envoi peut partir tel quel. Rien n'est envoyé ici.
 export async function checkDeposit(id) {
   const a = await assignment(id);
-  const { locked, team, keepsText } = await readServer(id, { kept: KEPT });
+  const read = await readServer(id, { kept: KEPT });
   const { pending, server } = await getDeposit(id);
   if (!pending) throw new DepositError('Aucun dépôt préparé.');
   const names = server.map((f) => f.name);
@@ -96,20 +96,21 @@ export async function checkDeposit(id) {
   const final = [...kept, ...pending.files.map((f) => f.name)];
   const removed = pending.base.filter((n) => names.includes(n) && !kept.includes(n));
   return {
-    locked,
+    locked: read.locked,
     conflict: !sameNames(pending.base, names),
     server: server.map((f) => ({ name: f.name, size: f.size })),
     base: pending.base, removed, added: server.filter((f) => !pending.base.includes(f.name)).map((f) => f.name),
     missingKeep: [],
-    final, problems: problems(a, final, pending.files, { server, team }),
+    final, problems: problems(a, final, pending.files, read),
     // Plus aucun fichier : retrait, à confirmer comme tel.
-    withdraw: !final.length && server.length > 0, keepsText,
+    withdraw: !final.length && server.length > 0, keepsText: read.keepsText, graded: read.graded,
   };
 }
 
 // Envoi, sur demande explicite. `seen` : les fichiers d'eCampus que l'utilisateur a vus en confirmant ; si eCampus a changé
-// entre-temps, refus (409) avec le nouvel état, pour qu'il revoie avant de remplacer quoi que ce soit.
-export async function sendDeposit(id, { seen }) {
+// entre-temps, refus (409) avec le nouvel état, pour qu'il revoie avant de remplacer quoi que ce soit. `asked` et `keepsText` : la
+// confirmation montrait un retrait de tous les fichiers, et le texte en ligne y restait ou non.
+export async function sendDeposit(id, { seen, withdraw: asked = false, keepsText = false }) {
   const a = await assignment(id);
   if (sending.has(id)) throw new DepositError('Envoi déjà en cours.', 409);
   const check = await checkDeposit(id);
@@ -119,14 +120,17 @@ export async function sendDeposit(id, { seen }) {
   }
   if (check.missingKeep.length) throw new DepositError(`Un fichier à garder n'est plus sur eCampus : ${check.missingKeep.join(', ')}.`, 409, { conflict: true, check });
   if (check.problems.length) throw new DepositError(check.problems.join(' '));
+  if (check.withdraw !== asked || (asked && check.keepsText !== keepsText)) throw new DepositError(WITHDRAW_CHANGED, 409, { conflict: true, check });
   const { pending, server } = await getDeposit(id);
   const kept = server.filter((f) => pending.keep.includes(f.name));
   const files = await rt.db.all('SELECT id, name, path, size FROM pending_files WHERE assign_id = ? ORDER BY id', id);
   sending.add(id);
   await rt.db.run("UPDATE pending_deposits SET state = 'envoi', error = NULL, base_json = ?, updated_at = ? WHERE assign_id = ?", JSON.stringify(check.server.map((f) => f.name)), nowSec(), id);
   const tmp = [];
+  let withdrawn = null;
   try {
-    await transfer(a, {
+    if (asked) withdrawn = await withdraw(a, { files: server, keepsText });
+    else await transfer(a, {
       kept, added: files,
       async copyKept(f, itemid) {
         // Copie temporaire nommée sans le nom du fichier : un nom accepté par Moodle (255 caractères) dépasserait la limite
@@ -139,21 +143,23 @@ export async function sendDeposit(id, { seen }) {
       sendNew: async (f, itemid) => (await rt.net.upload(f.path, f.name, itemid)).itemid,
     });
   } catch (e) {
+    if (e.unsure) throw e; // l'état « envoi » reste : sans envoi actif, il se lit « interrompu » et se vérifie
     const shown = transferError(e);
     const msg = e instanceof DepositError ? shown.message : `${shown.message}${KEPT}`;
     await rt.db.run("UPDATE pending_deposits SET state = 'erreur', error = ?, updated_at = ? WHERE assign_id = ?", msg, nowSec(), id);
-    throw new DepositError(msg, shown.status);
+    throw new DepositError(msg, shown.status, { conflict: shown.conflict });
   } finally {
     sending.delete(id);
     for (const p of tmp) await rt.net.deleteFile(p).catch(() => {});
   }
-  return verifyDeposit(id, [...kept.map((f) => f.name), ...files.map((f) => f.name)]);
+  if (withdrawn) return settle(id, withdrawn);
+  return settle(id, await verify(id, [...kept.map((f) => f.name), ...files.map((f) => f.name)]));
 }
 
 // Vérification : ce qu'eCampus contient vraiment. Si c'est exactement le dépôt prévu, le dépôt préparé est effacé du
-// téléphone ; sinon il est gardé, avec l'écart signalé.
-async function verifyDeposit(id, expected) {
-  const r = await verify(id, expected);
+// téléphone ; sinon il est gardé, avec l'écart signalé. eCampus pas relu : rien n'est conclu, l'envoi reste à vérifier.
+async function settle(id, r) {
+  if (!r.verified) return r;
   if (r.ok) await cancelDeposit(id);
   else await rt.db.run("UPDATE pending_deposits SET state = 'ecart', error = ?, updated_at = ? WHERE assign_id = ?", `eCampus contient : ${r.actual.map((f) => f.name).join(', ') || 'aucun fichier'}.`, nowSec(), id);
   return r;
@@ -164,8 +170,10 @@ export async function resumeInterrupted(id) {
   const { pending } = await getDeposit(id);
   if (!pending || pending.state !== 'interrompu') return { ok: false };
   const expected = [...pending.keep, ...pending.files.map((f) => f.name)];
-  const r = await verifyDeposit(id, expected);
-  if (!r.ok) await rt.db.run("UPDATE pending_deposits SET state = 'pret', error = ?, updated_at = ? WHERE assign_id = ?", "Envoi interrompu : rien n'a été enregistré sur eCampus. Tu peux renvoyer.", nowSec(), id);
+  const r = await settle(id, await verify(id, expected));
+  if (!r.verified) throw new DepositError("Vérification impossible : eCampus n'a pas pu être relu. Réessaie quand le réseau sera revenu.", 502);
+  if (r.ok && !expected.length) await afterWithdraw(id);
+  if (!r.ok) await rt.db.run("UPDATE pending_deposits SET state = 'pret', error = ?, updated_at = ? WHERE assign_id = ?", expected.length ? "Envoi interrompu : rien n'a été enregistré sur eCampus. Tu peux renvoyer." : 'Retrait interrompu : tes fichiers sont toujours sur eCampus.', nowSec(), id);
   return r;
 }
 
@@ -182,4 +190,6 @@ export async function depositTargets(now = nowSec()) {
   return { assignments };
 }
 
-export const pendingIds = async () => (await rt.db.all('SELECT assign_id FROM pending_deposits')).map((r) => r.assign_id);
+// Dépôts préparés qui ont quelque chose à envoyer. Un retrait préparé n'en est pas un : le devoir est toujours rendu, le rappeler comme
+// « pas encore rendu » pousserait à confirmer la suppression. Même règle dans Deadlines.kt.
+export const pendingIds = async () => (await rt.db.all("SELECT assign_id FROM pending_deposits p WHERE p.keep_json <> '[]' OR EXISTS (SELECT 1 FROM pending_files f WHERE f.assign_id = p.assign_id)")).map((r) => r.assign_id);

@@ -11,7 +11,7 @@ import { depositRoute } from '../core/deposit.mjs';
 import { extractToken } from '../core/token.mjs';
 import { getMeta, setMeta } from './db.mjs';
 import { serveFile } from './files.mjs';
-import { deposit, maxUploadBytes, tooBig } from './deposit.mjs';
+import { deposit, checkWithdraw, maxUploadBytes, tooBig } from './deposit.mjs';
 import { tokenFromCredentials, SsoError, SsoRefusedError } from './sso.mjs';
 import { saveCredentials, clearCredentials, disableNotes, hasStoredCredentials, notesEnabled, storedCredentials, query as scodocQuery, CredentialsRefused, HostChanged } from './scodoc.mjs';
 import { renewEnabled, renewState } from './renew.mjs';
@@ -249,6 +249,7 @@ export function createApp() {
   });
 
   app.post('/api/assignments/:id/deposit', depositRoute(deposit));
+  app.post('/api/assignments/:id/withdraw/check', depositRoute(checkWithdraw));
 
   // ---- Notifications Web Push ----
   app.get('/api/push/key', async (c) => c.json({ publicKey: await publicKey(), subscribers: subscriptionCount() }));

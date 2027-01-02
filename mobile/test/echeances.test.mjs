@@ -27,7 +27,7 @@ beforeEach(async () => {
 const req = async (method, path, b) => (await api.fetch(new Request(`http://app${path}`, { method, body: b === undefined ? undefined : JSON.stringify(b) }))).json();
 const sync = async () => { await runSync('test'); const last = JSON.parse(await getMeta('sync_last')); assert.equal(last.errors, 0, JSON.stringify(last)); assert.deepEqual(mock.state.invalid, []); };
 const listed = async (id) => (await req('GET', '/api/overview')).assignments.find((a) => a.id === id);
-const prepare = (id) => rt.db.run('INSERT INTO pending_deposits(assign_id, created_at, updated_at) VALUES(?,1,1)', id);
+const prepare = (id) => rt.db.run('INSERT INTO pending_deposits(assign_id, keep_json, created_at, updated_at) VALUES(?,\'["a.pdf"]\',1,1)', id);
 
 test('devoir retiré avec un dépôt préparé : il reste visible jusqu’à l’abandon du dépôt', async () => {
   await sync();

@@ -38,6 +38,7 @@ object Deadlines {
         FROM assignments a LEFT JOIN courses c ON c.id = a.course_id
             LEFT JOIN course_alias al ON al.course_id = a.course_id LEFT JOIN submissions s ON s.assign_id = a.id
             LEFT JOIN pending_deposits p ON p.assign_id = a.id
+                AND (p.keep_json <> '[]' OR EXISTS (SELECT 1 FROM pending_files f WHERE f.assign_id = a.id))
             LEFT JOIN done_marks m ON m.kind = 'assign' AND m.ref = a.id
         WHERE a.mine = 1"""
 

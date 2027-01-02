@@ -1,4 +1,8 @@
 {
+  "1.4.0": [
+    "Tu peux retirer tous tes fichiers d'un devoir déjà rendu. Quand il n'en reste aucun, « Envoyer » devient « Retirer mon dépôt », avec une confirmation.",
+    "Un texte en ligne rendu avec les fichiers est gardé. Le dépôt d'une équipe se retire sur eCampus."
+  ],
   "1.3.2": [
     "Dans Notes, l'étiquette « Nouveau » reste à côté du nom de l'évaluation, au lieu de s'étirer sur toute la largeur."
   ],

@@ -170,6 +170,8 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const closed = a?.cutoffdate && Math.max(a.cutoffdate, extensionduedate) < now();
       const plugins = [{ type: 'file', name: 'File submissions', fileareas: [{ area: 'submission_files', files }] }];
       if (a?.configs.some((c) => c.plugin === 'onlinetext' && c.value === '1')) plugins.push({ type: 'onlinetext', name: 'Online text', editorfields: [{ name: 'onlinetext', text: saved?.text ?? '', format: 1 }] });
+      if (state.opts.get(Number(p.assignid))?.audio) plugins.push({ type: 'onlineaudio', name: 'Enregistrement audio' });
+      plugins.push({ type: 'comments', name: 'Submission comments' });
       const submission = { status, timemodified: now(), plugins };
       const fb = state.feedback.get(Number(p.assignid));
       const feedback = fb ? { feedback: feedbackBlock(state.base, Number(p.assignid), fb) } : {};
@@ -377,9 +379,9 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     // /__slow?ms=N : chaque réponse attend N ms (réseau très lent) ; /__badsig?on=1 : signature de connexion fausse.
     // /__setsub?assign=ID&files=a.pdf,b.pdf : dépôt fait ailleurs (site web), pour tester les conflits.
     if (url.pathname === '/__evil') { state.evil = url.searchParams.get('on') === '1'; return Response.json({ ok: true, evil: state.evil }); }
-    // /__assignopts?assign=ID&text=1&team=1 : texte en ligne activé, devoir rendu en équipe.
+    // /__assignopts?assign=ID&text=1&team=1&audio=1 : texte en ligne activé, devoir rendu en équipe, module de remise d'un tiers.
     if (url.pathname === '/__assignopts') {
-      state.opts.set(Number(url.searchParams.get('assign')), { text: url.searchParams.get('text') === '1', team: url.searchParams.get('team') === '1' });
+      state.opts.set(Number(url.searchParams.get('assign')), { text: url.searchParams.get('text') === '1', team: url.searchParams.get('team') === '1', audio: url.searchParams.get('audio') === '1' });
       return Response.json({ ok: true });
     }
     // /__prof?assign=ID&due=H&ext=H&removed=1 : échéance et prolongation dans H heures (H négatif : passées ; ext=0 : retirée), devoir retiré ;

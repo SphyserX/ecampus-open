@@ -101,7 +101,7 @@ export function createApi() {
   app.put('/api/assignments/:id/deposit', depositRoute(async (id, c) => setKeep(id, (await body(c)).keep)));
   app.delete('/api/assignments/:id/deposit', depositRoute((id) => cancelDeposit(id)));
   app.post('/api/assignments/:id/deposit/check', depositRoute((id) => checkDeposit(id)));
-  app.post('/api/assignments/:id/deposit/send', depositRoute(async (id, c) => sendDeposit(id, { seen: (await body(c)).seen })));
+  app.post('/api/assignments/:id/deposit/send', depositRoute(async (id, c) => { const { seen, withdraw, keepsText } = await body(c); return sendDeposit(id, { seen, withdraw: withdraw === true, keepsText: keepsText === true }); }));
   app.post('/api/assignments/:id/deposit/resume', depositRoute((id) => resumeInterrupted(id)));
 
   app.get('/api/reminders', async (c) => c.json(await planReminders()));

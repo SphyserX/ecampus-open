@@ -543,7 +543,7 @@ async function withdrawAll(id, { opts = '', text = '' } = {}) {
   const prepared = await req('PUT', `/api/assignments/${id}/deposit`, { keep: [] });
   assert.deepEqual(prepared.pending.keep, []);
   const check = await req('POST', `/api/assignments/${id}/deposit/check`);
-  return { check, send: () => req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name) }) };
+  return { check, send: (more = {}) => req('POST', `/api/assignments/${id}/deposit/send`, { seen: check.server.map((f) => f.name), withdraw: check.withdraw, keepsText: check.keepsText, ...more }) };
 }
 const onServer = (id) => mock.state.saved.filter((s) => s.assign === id).at(-1);
 
@@ -597,6 +597,117 @@ test('retirer tous les fichiers, refusé par eCampus : expliqué, rien d\'effac�
   assert.match(sent.error, /depuis le site d'eCampus/);
   assert.equal(onServer(id).files.length, 2);
   assert.ok((await req('GET', `/api/assignments/${id}/deposit`)).pending);
+});
+
+// Passe par `hook` les appels web service : hook(fonction, suite) rend la réponse, ou lève l'erreur voulue.
+function spyWs(hook) {
+  const { ws } = rt.net;
+  rt.net.ws = (site, fn, ...rest) => hook(fn, () => ws(site, fn, ...rest));
+  return () => { rt.net.ws = ws; };
+}
+const cut = () => { throw Object.assign(new Error('délai'), { code: 'timeout' }); };
+
+test('fichier ajouté sur le site juste avant le retrait : refusé, rien d\'effacé', async () => {
+  for (const [id, opts, text, last] of [[1010, '', '', 'core_webservice_get_site_info'], [1021, 'text=1', '<p>Ma réponse</p>', 'core_files_get_unused_draft_itemid']]) {
+    const { send } = await withdrawAll(id, { opts, text });
+    const restore = spyWs(async (fn, next) => { const out = await next(); if (fn === last) await mockFetch(`${SITE}/__setsub?assign=${id}&files=a.pdf,b.pdf,c.pdf&text=${encodeURIComponent(text)}`); return out; });
+    const sent = await send();
+    restore();
+    assert.equal(sent.status, 409, JSON.stringify(sent));
+    assert.match(sent.error, /a changé sur eCampus/);
+    assert.deepEqual(onServer(id).files.map((f) => f.name), ['a.pdf', 'b.pdf', 'c.pdf']);
+  }
+});
+
+test('retrait impossible sans abîmer autre chose (module d\'un tiers, texte avec images) : dit avant de confirmer', async () => {
+  const audio = await withdrawAll(1010, { opts: 'audio=1' });
+  assert.match(audio.check.problems.join(' '), /autre chose.*eCampus/);
+  assert.equal((await audio.send()).status, 400);
+  assert.equal(onServer(1010).files.length, 2);
+  const images = await withdrawAll(1021, { opts: 'text=1', text: `<p>Vu</p><img src="${SITE}/webservice/pluginfile.php/1/a.png">` });
+  assert.match(images.check.problems.join(' '), /images.*eCampus/);
+  assert.equal(onServer(1021).files.length, 2);
+});
+
+test('retrait : envoyé seulement si la confirmation montrait bien un retrait, et le même sort du texte', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  for (const more of [{ withdraw: undefined, keepsText: undefined }, { keepsText: true }]) assert.equal((await send(more)).status, 409);
+  assert.equal(onServer(id).files.length, 2);
+});
+
+test('retrait fait mais réponse perdue : eCampus relu, retrait constaté', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  const restore = spyWs(async (fn, next) => { const out = await next(); return fn === 'mod_assign_remove_submission' ? cut() : out; });
+  const sent = await send();
+  restore();
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.equal((await req('GET', `/api/assignments/${id}`)).state, 'non_rendu');
+});
+
+test('réponse perdue sans retrait : fichiers toujours là, dit ainsi', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  const restore = spyWs((fn, next) => (fn === 'mod_assign_remove_submission' ? cut() : next()));
+  const sent = await send();
+  restore();
+  assert.equal(sent.status, 502);
+  assert.match(sent.error, /toujours sur eCampus/);
+  assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending.state, 'erreur');
+});
+
+test('réseau coupé pendant le retrait : issue inconnue, à vérifier ; la vérification hors ligne n\'affirme rien', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  let off = false;
+  const restore = spyWs(async (fn, next) => { if (off) cut(); const out = await next(); if (fn === 'mod_assign_remove_submission') { off = true; cut(); } return out; });
+  const sent = await send();
+  assert.equal(sent.status, 502);
+  assert.match(sent.error, /on ne sait pas/);
+  const state = async () => (await req('GET', `/api/assignments/${id}/deposit`)).pending?.state;
+  assert.equal(await state(), 'interrompu');
+  const resumed = await req('POST', `/api/assignments/${id}/deposit/resume`);
+  assert.equal(resumed.status, 502);
+  assert.match(resumed.error, /Vérification impossible/);
+  assert.equal(await state(), 'interrompu');
+  restore();
+  assert.equal((await req('POST', `/api/assignments/${id}/deposit/resume`)).ok, true);
+  assert.equal(await state(), undefined);
+  assert.equal((await req('GET', `/api/assignments/${id}`)).state, 'non_rendu');
+});
+
+test('retrait confirmé par eCampus mais pas relu : pas annoncé comme vérifié', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  let off = false;
+  const restore = spyWs(async (fn, next) => { if (off) cut(); const out = await next(); if (fn === 'mod_assign_remove_submission') off = true; return out; });
+  const sent = await send();
+  restore();
+  assert.deepEqual([sent.ok, sent.verified], [false, false]);
+  assert.equal((await req('GET', `/api/assignments/${id}/deposit`)).pending.state, 'interrompu');
+});
+
+test('retrait préparé : aucun rappel « PAS ENCORE RENDU » ; retrait fait : rappels refaits, marque « fait » ôtée', async () => {
+  const id = 1010;
+  const { send } = await withdrawAll(id);
+  await rt.db.run("INSERT INTO done_marks(kind, ref, done_at) VALUES('assign', ?, 1)", id);
+  const plan = async () => (await planReminders()).filter((r) => r.assignId === id);
+  assert.deepEqual(await plan(), []);
+  assert.ok(!(await get('/api/overview')).assignments.find((a) => a.id === id).pending);
+  let scheduled = null;
+  rt.notify = { cancel: async () => {}, schedule: async (list) => { scheduled = list; }, show: async () => {} };
+  assert.equal((await send()).ok, true);
+  assert.equal((await req('GET', `/api/assignments/${id}`)).state, 'non_rendu');
+  assert.ok(scheduled?.some((r) => r.assignId === id && !r.pending), JSON.stringify(scheduled?.length));
+});
+
+test('retrait d\'un devoir déjà noté : dit avant de confirmer', async () => {
+  const id = 1010;
+  assert.equal((await withdrawAll(id)).check.graded, false);
+  mock.state.feedback.set(id, { grade: '14,00 / 20,00' });
+  await req('DELETE', `/api/assignments/${id}/deposit`);
+  assert.equal((await withdrawAll(id)).check.graded, true);
 });
 
 test('dépôt préparé sans aucun fichier, rien sur eCampus : rien à envoyer', async () => {

@@ -219,7 +219,7 @@ async function scenarios() {
   const withdraw = async (a) => {
     await req('PUT', `/api/assignments/${a}/deposit`, { keep: [] });
     const c = await req('POST', `/api/assignments/${a}/deposit/check`);
-    return { c, sent: await req('POST', `/api/assignments/${a}/deposit/send`, { seen: c.server.map((f) => f.name) }), after: await req('GET', `/api/assignments/${a}`) };
+    return { c, sent: await req('POST', `/api/assignments/${a}/deposit/send`, { seen: c.server.map((f) => f.name), withdraw: c.withdraw, keepsText: c.keepsText }), after: await req('GET', `/api/assignments/${a}`) };
   };
   const put = async (a, name) => {
     await req('POST', `/api/assignments/${a}/deposit/files`, { files: [await pick(a, name)] });
@@ -237,6 +237,7 @@ async function scenarios() {
   check('déjà soumis pour évaluation : verrouillé, rien d\'effacé', w.c.locked === true && w.after.submission.files.length > 0, JSON.stringify(w).slice(0, 400));
   await req('DELETE', `/api/assignments/${byName('Brouillon puis soumission')}/deposit`);
   const both = byName('Fichiers et texte');
+  check('devoir « Fichiers et texte » présent sur le site de test', !!both, 'absent : les contrôles du texte gardé ne tournent pas');
   if (both) {
     await put(both, 'seul.pdf');
     w = await withdraw(both);

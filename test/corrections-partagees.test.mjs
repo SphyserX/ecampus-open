@@ -20,11 +20,11 @@ beforeEach(async () => {
 });
 const hit = (path) => mock.handle(new Request(`${SITE}${path}`));
 const get = async (path) => (await app.request(`http://127.0.0.1${path}`)).json();
-const deposit = async (id, names, { keep = [], base = [], withdraw = false } = {}) => {
+const deposit = async (id, names, { keep = [], base = [], withdraw = '' } = {}) => {
   const form = new FormData();
-  form.set('keep', JSON.stringify(keep)); form.set('base', JSON.stringify(base));
+  form.set('keep', JSON.stringify(keep)); if (base) form.set('base', JSON.stringify(base));
   for (const n of names) form.append('file', new Blob(['mon travail']), n);
-  if (withdraw) form.set('withdraw', '1');
+  if (withdraw) form.set('withdraw', withdraw);
   const r = await app.request(`http://127.0.0.1/api/assignments/${id}/deposit`, { method: 'POST', body: form });
   return { http: r.status, ...(await r.json()) };
 };
@@ -66,7 +66,7 @@ const onServer = (id) => mock.state.saved.filter((s) => s.assign === id).at(-1);
 test('retirer tous les fichiers : remise effacée, devoir « non rendu »', async () => {
   await hit('/__setsub?assign=1010&files=a.pdf,b.pdf');
   await syncAll();
-  const r = await deposit(1010, [], { base: ['a.pdf', 'b.pdf'], withdraw: true });
+  const r = await deposit(1010, [], { base: ['a.pdf', 'b.pdf'], withdraw: 'tout' });
   assert.deepEqual([r.http, r.ok, r.actual], [200, true, []], JSON.stringify(r));
   assert.equal(onServer(1010).removed, true);
   assert.equal((await get('/api/assignments/1010')).state, 'non_rendu');
@@ -76,19 +76,44 @@ test('envoi vide sans demande de retrait, ou dépôt changé entre-temps : rien 
   await hit('/__setsub?assign=1010&files=a.pdf,b.pdf');
   await syncAll();
   assert.equal((await deposit(1010, [], { base: ['a.pdf', 'b.pdf'] })).http, 400);
-  assert.equal((await deposit(1010, [], { base: ['a.pdf'], withdraw: true })).http, 409);
-  assert.equal((await deposit(1010, ['c.pdf'], { base: ['a.pdf', 'b.pdf'], withdraw: true })).http, 400, 'retrait demandé avec des fichiers');
+  assert.equal((await deposit(1010, [], { base: ['a.pdf'], withdraw: 'tout' })).http, 409);
+  assert.equal((await deposit(1010, ['c.pdf'], { base: ['a.pdf', 'b.pdf'], withdraw: 'tout' })).http, 400, 'retrait demandé avec des fichiers');
+  assert.equal((await deposit(1010, [], { base: null, withdraw: 'tout' })).http, 400, 'sans la liste affichée');
+  assert.equal((await deposit(1010, [], { base: ['a.pdf', 'b.pdf'], withdraw: 'fichiers' })).http, 409, 'un texte gardé était annoncé, il n’y en a pas');
   assert.equal(onServer(1010).files.length, 2);
+});
+
+test('confirmation d’un retrait : eCampus relu, texte gardé, note et équipe dits avant', async () => {
+  const check = async (id) => (await app.request(`http://127.0.0.1/api/assignments/${id}/withdraw/check`, { method: 'POST' })).json();
+  await hit('/__setsub?assign=1010&files=a.pdf');
+  await hit('/__assignopts?assign=1021&text=1'); await hit(`/__setsub?assign=1021&files=a.pdf&text=${encodeURIComponent('<p>Ma réponse</p>')}`);
+  await hit('/__assignopts?assign=1011&team=1'); await hit('/__setsub?assign=1011&files=a.pdf');
+  await syncAll();
+  await hit('/__setsub?assign=1010&files=a.pdf,b.pdf');
+  mock.state.feedback.set(1010, { grade: '14,00 / 20,00' });
+  assert.deepEqual(await check(1010), { server: ['a.pdf', 'b.pdf'], keepsText: false, graded: true, problems: [] });
+  assert.deepEqual(await check(1021), { server: ['a.pdf'], keepsText: true, graded: false, problems: [] });
+  assert.match((await check(1011)).problems.join(' '), /équipe/);
+});
+
+test('fichier ajouté sur le site juste avant le retrait : refusé, rien d’effacé', async () => {
+  await hit('/__setsub?assign=1010&files=a.pdf');
+  await syncAll();
+  const before = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { const out = await before(url, init); if (/wsfunction=core_webservice_get_site_info/.test(String(init?.body))) await hit('/__setsub?assign=1010&files=a.pdf,nouveau.pdf'); return out; };
+  const r = await deposit(1010, [], { base: ['a.pdf'], withdraw: 'tout' });
+  assert.equal(r.http, 409, JSON.stringify(r));
+  assert.deepEqual(onServer(1010).files.map((f) => f.name), ['a.pdf', 'nouveau.pdf']);
 });
 
 test('retirer tous les fichiers : le texte en ligne reste, un dépôt d’équipe est refusé', async () => {
   await hit('/__assignopts?assign=1021&text=1'); await hit(`/__setsub?assign=1021&files=a.pdf&text=${encodeURIComponent('<p>Ma réponse</p>')}`);
   await hit('/__assignopts?assign=1011&team=1'); await hit('/__setsub?assign=1011&files=a.pdf');
   await syncAll();
-  const r = await deposit(1021, [], { base: ['a.pdf'], withdraw: true });
+  const r = await deposit(1021, [], { base: ['a.pdf'], withdraw: 'fichiers' });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual([onServer(1021).files, onServer(1021).text], [[], '<p>Ma réponse</p>']);
-  const team = await deposit(1011, [], { base: ['a.pdf'], withdraw: true });
+  const team = await deposit(1011, [], { base: ['a.pdf'], withdraw: 'tout' });
   assert.equal(team.http, 400);
   assert.match(team.error, /équipe/);
   assert.equal(onServer(1011).files.length, 1);
