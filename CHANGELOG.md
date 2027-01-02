@@ -2,6 +2,17 @@
 
 Chaque version a sa section `## X.Y.Z`. L'appli affiche la section de la version disponible avant la mise à jour, puis celle de la version installée juste après ; `npm run release` en fait les notes de la release GitHub.
 
+## 1.10.0
+
+### Nouveautés
+- **Retirer un dépôt.** Tu peux retirer tous tes fichiers d'un devoir déjà rendu. Quand il n'en reste aucun, le bouton devient « Retirer mon dépôt ». L'appli relit eCampus, te dit ce qui va se passer et attend ta confirmation.
+
+### À savoir
+- Un texte en ligne rendu avec les fichiers est gardé. Le dépôt d'une équipe se retire sur eCampus, car il est commun à tous ses membres.
+
+### Corrections
+- **Dépôt.** Si eCampus ne peut pas être relu après un envoi, l'appli le dit au lieu d'annoncer un écart.
+
 ## 1.9.2
 
 ### Corrections

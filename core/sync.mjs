@@ -372,6 +372,7 @@ export function runSync(reason) {
 // vide), sinon la sienne.
 export const submissionOf = (st) => st.lastattempt?.teamsubmission ?? st.lastattempt?.submission;
 export const pluginOf = (sub, type) => sub?.plugins?.find((p) => p.type === type);
+export const submittedFiles = (sub) => (pluginOf(sub, 'file')?.fileareas?.[0]?.files || []).map((f) => ({ name: f.filename, size: f.filesize, url: f.fileurl, time: f.timemodified }));
 
 // Android ne relit pas une ligne de plus de 2 Mo (image collée dans le commentaire).
 const MAX_COMMENT = 200000;
@@ -397,13 +398,12 @@ function feedbackOf(st) {
   return { grade, date: f.gradeddate || f.grade?.timemodified || null, attempt, ...(retry ? { retry } : {}), comment: comment && comment.slice(0, MAX_COMMENT), files };
 }
 
-// Relit un seul devoir (utilisé aussi avant et après un dépôt).
+// Relit un seul devoir (utilisé aussi avant et après un dépôt). Rend la réponse d'eCampus.
 export async function syncSubmission(assignId, now = nowSec()) {
   const st = await call('mod_assign_get_submission_status', { assignid: assignId });
   const sub = submissionOf(st);
-  const plug = (t) => pluginOf(sub, t);
-  const files = (plug('file')?.fileareas?.[0]?.files || []).map((f) => ({ name: f.filename, size: f.filesize, url: f.fileurl, time: f.timemodified }));
-  const txt = plug('onlinetext')?.editorfields?.[0]?.text ?? null;
+  const files = submittedFiles(sub);
+  const txt = pluginOf(sub, 'onlinetext')?.editorfields?.[0]?.text ?? null;
   const feedback = feedbackOf(st);
   // Première lecture du retour (ligne neuve, ou base d'avant cette colonne) : la note déjà là est notée comme connue, sans alerte.
   if (feedback?.grade && (await rt.db.get('SELECT feedback_json FROM submissions WHERE assign_id = ?', assignId))?.feedback_json == null) {
@@ -415,6 +415,7 @@ export async function syncSubmission(assignId, now = nowSec()) {
   assignId, sub?.status ?? 'new', st.lastattempt?.canedit ? 1 : 0, sub?.timemodified ?? null, JSON.stringify(files), txt, now, JSON.stringify(feedback));
   // Prolongation propre à l'étudiant (0 : aucune ; NULL en base : jamais lue).
   await rt.db.run('UPDATE assignments SET extension = ? WHERE id = ?', Number(st.lastattempt?.extensionduedate) || 0, assignId);
+  return st;
 }
 
 export const lastSync = async () => ({ finished: Number(await getMeta('sync_finished')) || null, error: (await getMeta('sync_error')) || null });

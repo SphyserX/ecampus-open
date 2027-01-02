@@ -122,6 +122,8 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     message_popup_get_popup_notifications: { required: [['useridto', 'i']], optional: [['newestfirst', 'b'], ['limit', 'i'], ['offset', 'i']] },
     mod_assign_save_submission: { required: [['assignmentid', 'i']], optional: [['plugindata[files_filemanager]', 'i'], [/^plugindata\[onlinetext_editor\]\[(text|format|itemid)\]$/, 's']] },
     mod_assign_submit_for_grading: { required: [['assignmentid', 'i'], ['acceptsubmissionstatement', 'b']] },
+    mod_assign_remove_submission: { required: [['userid', 'i'], ['assignid', 'i']] },
+    core_files_get_unused_draft_itemid: {},
   };
   const TYPE_OK = { i: (v) => /^-?\d+$/.test(v), s: () => true, b: (v) => /^(0|1|true|false)$/.test(v) };
   function invalidParams(fn, p) {
@@ -162,12 +164,14 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       const saved = state.saved.filter((s) => s.assign === Number(p.assignid)).at(-1);
       const a = findAssign(Number(p.assignid));
       const files = (saved?.files ?? []).map((f) => ({ filename: f.name, filepath: '/', filesize: f.bytes.length, mimetype: 'application/octet-stream', isexternalfile: false,
-        fileurl: `${state.base}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/${saved.area}/${encodeURIComponent(f.name)}`, timemodified: now() }));
-      const status = !saved ? 'new' : a?.submissiondrafts && !state.submitted.includes(Number(p.assignid)) ? 'draft' : 'submitted';
+        fileurl: `${state.base}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/${saved.area}/${encodeURIComponent(f.name)}`, timemodified: (saved.at ??= now()) }));
+      const status = !saved || saved.removed ? 'new' : a?.submissiondrafts && !state.submitted.includes(Number(p.assignid)) ? 'draft' : 'submitted';
       const extensionduedate = state.assign.get(Number(p.assignid))?.extension ?? null;
       const closed = a?.cutoffdate && Math.max(a.cutoffdate, extensionduedate) < now();
       const plugins = [{ type: 'file', name: 'File submissions', fileareas: [{ area: 'submission_files', files }] }];
       if (a?.configs.some((c) => c.plugin === 'onlinetext' && c.value === '1')) plugins.push({ type: 'onlinetext', name: 'Online text', editorfields: [{ name: 'onlinetext', text: saved?.text ?? '', format: 1 }] });
+      if (state.opts.get(Number(p.assignid))?.audio) plugins.push({ type: 'onlineaudio', name: 'Enregistrement audio' });
+      plugins.push({ type: 'comments', name: 'Submission comments' });
       const submission = { status, timemodified: now(), plugins };
       const fb = state.feedback.get(Number(p.assignid));
       const feedback = fb ? { feedback: feedbackBlock(state.base, Number(p.assignid), fb) } : {};
@@ -196,7 +200,8 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     // Comme Moodle : la soumission prend les fichiers de la seule zone de brouillon indiquée (files_filemanager).
     mod_assign_save_submission: (p) => {
       const area = Number(p['plugindata[files_filemanager]']);
-      const files = state.drafts.get(area);
+      // Zone 0 : Moodle laisse les fichiers déjà déposés en place (file_postupdate_standard_filemanager).
+      const files = area ? state.drafts.get(area) : state.saved.filter((s) => s.assign === Number(p.assignmentid)).at(-1)?.files ?? [];
       if (!files) return { exception: 'moodle_exception', errorcode: 'invaliddraftitemid', message: 'zone de brouillon inconnue' };
       const a = findAssign(Number(p.assignmentid));
       const cfg = (name) => a?.configs.find((c) => c.plugin === 'file' && c.name === name)?.value;
@@ -210,11 +215,30 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
       // Texte en ligne activé : Moodle enregistre aussi le texte, et échoue en base quand l'éditeur n'est pas envoyé.
       const text = a?.configs.some((c) => c.plugin === 'onlinetext' && c.value === '1');
       if (text && p['plugindata[onlinetext_editor][format]'] == null) return { exception: 'dml_write_exception', errorcode: 'dmlwriteexception', message: 'Error writing to database' };
+      // Ni fichier ni texte dans l'envoi : refusé, le dépôt déjà fait reste.
+      if (!(area && files.length) && !/[^\s]/.test((p['plugindata[onlinetext_editor][text]'] ?? '').replace(/<[^>]*>/g, ''))) return warn('Rien n\'a été remis.');
       state.drafts.delete(area);
       state.saved.push({ assign: Number(p.assignmentid), area, files, text: text ? p['plugindata[onlinetext_editor][text]'] ?? '' : undefined });
       return [];
     },
     mod_assign_submit_for_grading: (p) => { state.submitted.push(Number(p.assignmentid)); return []; },
+    core_files_get_unused_draft_itemid: () => {
+      const itemid = 100000 + Math.floor(Math.random() * 899999999);
+      state.drafts.set(itemid, []);
+      return { component: 'user', contextid: 5, userid: 42, filearea: 'draft', itemid, warnings: [] };
+    },
+    // Comme Moodle 4.5 et suivants : efface toute la remise, fichiers et texte, et le devoir redevient « nouveau ». state.noRemove :
+    // site où la fonction n'est pas ouverte.
+    mod_assign_remove_submission: (p) => {
+      if (state.noRemove) return { exception: 'webservice_access_exception', errorcode: 'accessexception', message: 'Exception - Access to the function mod_assign_remove_submission() is not allowed.' };
+      const id = Number(p.assignid), a = findAssign(id), saved = state.saved.filter((s) => s.assign === id).at(-1);
+      const refused = (warningcode) => ({ status: false, warnings: [{ item: 'assign', itemid: id, warningcode, message: 'Refus fictif' }] });
+      if (Number(p.userid) !== 42) return refused('couldnotremovesubmission');
+      if (!saved || saved.removed) return refused('submissionnotfoundtoremove');
+      if ((a?.cutoffdate && a.cutoffdate < now()) || (a?.submissiondrafts && state.submitted.includes(id))) return refused('couldnotremovesubmission');
+      state.saved.push({ assign: id, area: 0, files: [], removed: true });
+      return { status: true, warnings: [] };
+    },
   };
 
   async function handle(request) {
@@ -355,9 +379,9 @@ export function mockMoodle({ courses = 6, assignmentsPerCourse = 3, token = MOCK
     // /__slow?ms=N : chaque réponse attend N ms (réseau très lent) ; /__badsig?on=1 : signature de connexion fausse.
     // /__setsub?assign=ID&files=a.pdf,b.pdf : dépôt fait ailleurs (site web), pour tester les conflits.
     if (url.pathname === '/__evil') { state.evil = url.searchParams.get('on') === '1'; return Response.json({ ok: true, evil: state.evil }); }
-    // /__assignopts?assign=ID&text=1&team=1 : texte en ligne activé, devoir rendu en équipe.
+    // /__assignopts?assign=ID&text=1&team=1&audio=1 : texte en ligne activé, devoir rendu en équipe, module de remise d'un tiers.
     if (url.pathname === '/__assignopts') {
-      state.opts.set(Number(url.searchParams.get('assign')), { text: url.searchParams.get('text') === '1', team: url.searchParams.get('team') === '1' });
+      state.opts.set(Number(url.searchParams.get('assign')), { text: url.searchParams.get('text') === '1', team: url.searchParams.get('team') === '1', audio: url.searchParams.get('audio') === '1' });
       return Response.json({ ok: true });
     }
     // /__prof?assign=ID&due=H&ext=H&removed=1 : échéance et prolongation dans H heures (H négatif : passées ; ext=0 : retirée), devoir retiré ;

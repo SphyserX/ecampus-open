@@ -781,6 +781,50 @@ const CASES = {
     check(`fichier gardé retéléchargé puis renvoyé avec le nouveau (${JSON.stringify(rec2)})`, /bien reçu/.test(ok) && JSON.stringify(rec2) === JSON.stringify([['Capture décran.pdf', 7], [long, 8]].sort()), `${ok} ${JSON.stringify(rec2)}`);
     p.close();
   },
+  // Retirer tous les fichiers, par l'interface : annulé d'abord, puis confirmé ; l'effet est relu sur le faux eCampus.
+  async retrait() {
+    console.log('== Retirer tous les fichiers : bouton rouge, confirmation, remise effacée ; texte gardé, équipe refusée');
+    const last = async (id) => (await (await fetch(`${MOCK}/__saved`)).json()).filter((x) => x.assign === id).at(-1);
+    await fetch(`${MOCK}/__setsub?assign=1051&files=rapport.pdf,annexe.pdf`);
+    await fetch(`${MOCK}/__assignopts?assign=1041&text=1`); await fetch(`${MOCK}/__setsub?assign=1041&files=rapport.pdf&text=${encodeURIComponent('<p>Ma réponse</p>')}`);
+    await fetch(`${MOCK}/__assignopts?assign=1031&team=1`); await fetch(`${MOCK}/__setsub?assign=1031&files=equipe.pdf`);
+    const p = await launch(); await settled(p);
+    for (const id of [1051, 1041, 1031]) await p.js(`fetch("/api/assignments/${id}/deposit",{method:"DELETE"})`);
+    await syncNow(p); await settled(p);
+    const sheet = () => p.js('document.querySelector("dialog.sheet[open]")?.innerText ?? ""');
+    // Ouvre le devoir, touche « Retirer » sur chaque fichier puis le bouton du bas ; rend le texte de la feuille.
+    const prepare = async (id, names, label) => {
+      await openAssignment(p, id);
+      for (const n of names) { check(`« Retirer ${n} » touché`, await p.tap(sel(`button[aria-label="Retirer ${n}"]`)), 'absent'); await sleep(1200); }
+      check(`« ${label} » touché`, await p.tap(button(`/^${label}$/`)), 'absent');
+      let t = ''; for (let i = 0; i < 30 && !/Sur eCampus maintenant/.test(t); i++) { await sleep(500); t = await sheet(); }
+      return t;
+    };
+    const confirm = async () => {
+      check('« Retirer » confirmé', await p.tap(button('/^Retirer$/')), 'absent');
+      let t = ''; for (let i = 0; i < 40 && !t; i++) { await sleep(500); t = await p.js('document.querySelector(".okbox")?.innerText ?? ""'); }
+      return t;
+    };
+    let t = await prepare(1051, ['rapport.pdf', 'annexe.pdf'], 'Retirer mon dépôt');
+    check('confirmation : fichiers supprimés, devoir plus compté comme rendu', /supprimés d'eCampus/.test(t) && /ne comptera plus comme rendu/.test(t), t.replace(/\s+/g, ' ').slice(0, 300));
+    check('« Annuler » touché', await p.tap(button('/^Annuler$/')), 'absent'); await sleep(1000);
+    check('annulé : rien d\'effacé', (await last(1051)).files.length === 2, JSON.stringify(await last(1051)));
+    check('« Retirer mon dépôt » touché de nouveau', await p.tap(button('/^Retirer mon dépôt$/')), 'absent');
+    for (let i = 0; i < 30 && !/Sur eCampus maintenant/.test(await sheet()); i++) await sleep(500);
+    t = await confirm();
+    check(`résultat affiché (« ${t.trim()} »)`, /retiré d'eCampus/.test(t), t);
+    check('faux eCampus : plus aucun fichier', (await last(1051)).files.length === 0, JSON.stringify(await last(1051)));
+    const a = await p.js('fetch("/api/assignments/1051").then(r=>r.json()).then(d=>({state:d.state,n:d.submission.files.length}))');
+    check(`devoir « non rendu » (${JSON.stringify(a)})`, a.state === 'non_rendu' && a.n === 0, JSON.stringify(a));
+    await prepare(1041, ['rapport.pdf'], 'Retirer mes fichiers'); await confirm();
+    const b = await p.js('fetch("/api/assignments/1041").then(r=>r.json()).then(d=>({state:d.state,n:d.submission.files.length,text:d.submission.text}))');
+    check(`texte en ligne gardé (${JSON.stringify(b)})`, b.state === 'rendu' && b.n === 0 && /Ma réponse/.test(b.text ?? ''), JSON.stringify(b));
+    t = await prepare(1031, ['equipe.pdf'], 'Retirer mon dépôt');
+    check('équipe : expliqué, bouton inactif', /équipe/.test(t) && !(await p.js(`!!${button('/^Retirer$/')}`)), t.replace(/\s+/g, ' ').slice(0, 300));
+    check('équipe : fichier intact', (await last(1031)).files.length === 1, JSON.stringify(await last(1031)));
+    await p.js('fetch("/api/assignments/1031/deposit",{method:"DELETE"})');
+    p.close();
+  },
   // ---- Par l'interface, comme un humain : chaque méthode du pont natif déclenchée par un geste.
   // login, setToken, hasToken, clearToken, ws : déconnexion puis connexion par les boutons et la page de connexion.
   async connexionui() {

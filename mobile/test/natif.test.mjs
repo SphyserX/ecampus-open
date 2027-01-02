@@ -58,9 +58,14 @@ before(async () => {
   for (const [id, status, retry] of [[19, 'reopened', {}], [20, 'draft', { retry: true }]]) await db.run('INSERT INTO submissions(assign_id,status,feedback_json,synced_at) VALUES(?,?,?,0)', id, status, JSON.stringify({ grade: '06,00 / 20,00', date: null, attempt: 0, ...retry, comment: null, files: [] }));
   await db.exec("INSERT INTO submissions(assign_id,status,synced_at) VALUES (21,'submitted',0)");
   await db.exec("INSERT INTO done_marks(kind,ref,done_at) VALUES ('assign',21,1)");
-  await db.exec('INSERT INTO pending_deposits(assign_id,created_at,updated_at) VALUES (17,1,1), (21,1,1)');
+  await db.exec('INSERT INTO pending_deposits(assign_id,keep_json,created_at,updated_at) VALUES (17,\'["a.pdf"]\',1,1), (21,\'["a.pdf"]\',1,1)');
   await db.exec("INSERT INTO done_marks(kind,ref,done_at) VALUES ('assign',8,1), ('quiz',72,1), ('quiz',9,1)");
   await db.exec('INSERT INTO pending_deposits(assign_id,created_at,updated_at) VALUES (4,1,1)');
+  await db.exec("INSERT INTO pending_files(assign_id,name,path,size,added_at) VALUES (4,'a.pdf','depots/4/a',1,1)");
+  // 22 : rendu, retrait de tous ses fichiers préparé mais pas confirmé : toujours rendu, rien à rappeler.
+  await add(22, 3, now + 2 * D);
+  await db.exec("INSERT INTO submissions(assign_id,status,synced_at) VALUES (22,'submitted',0)");
+  await db.exec('INSERT INTO pending_deposits(assign_id,created_at,updated_at) VALUES (22,1,1)');
   await db.exec(`INSERT INTO quizzes(cmid,course_id,name,closes,url,todo,synced_at) VALUES (71,1,'QCM',${now + 4 * D},NULL,1,0), (72,1,'Fait',${now + 4 * D},NULL,1,0), (73,1,'Terminé',${now + 4 * D},NULL,0,0), (74,NULL,'Sans cours',${now + 2 * D},NULL,1,0)`);
   const task = (id, title, due, course) => db.run('INSERT INTO personal_tasks(id,uid,title,due,course_id,updated_at) VALUES(?,?,?,?,?,0)', id, `uid-${id}`, title, due, course);
   await task(1, 'Relire le chapitre 3', now + 5 * D, 3);
@@ -80,7 +85,7 @@ test('natif : la requête des devoirs donne ce que donne le cœur', async () => 
   const core = (await myAssignments(now)).map((a) => ({
     id: a.id, name: a.name, due: a.duedate ?? 0, known: a.due_known, gone: !!a.gone_at, end: a.course_end ?? 0, submitted: a.status === 'submitted', done: !!a.done_at, pending: a.pending, course: label(a.course_id, a.course_full), graded: a.gradedOnly,
   }));
-  assert.equal(native.length, 20);
+  assert.equal(native.length, 21);
   assert.deepEqual(native, core);
 });
 
@@ -93,6 +98,7 @@ test('natif : noté sans dépôt, rendu et sans rappel ; dépôt préparé visib
   // Rouverts pour une nouvelle tentative : de nouveau à rendre. Fait, puis rendu, puis nouveau dépôt préparé : rappelé.
   assert.deepEqual([19, 20].map((id) => all.get(id).state), ['non_rendu', 'brouillon']);
   assert.deepEqual([19, 20, 21].map((id) => reminded.has(id)), [true, true, true]);
+  assert.deepEqual([all.get(22).pending, reminded.has(22)], [false, false]);
 });
 
 test('natif : les requêtes des tests et le journal des échéances valent celles du cœur', async () => {

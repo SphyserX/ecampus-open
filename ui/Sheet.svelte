@@ -1,7 +1,8 @@
 <script>
   // Feuille modale en bas d'écran (dialogue natif : focus piégé, Échap, fond inerte).
   // La poignée suit le doigt 1:1 ; au lâcher, l'élan projeté décide : fermer, ou revenir en place depuis la position courante.
-  let { open = false, title = '', wide = false, onclose, children } = $props();
+  // onclosed : feuille fermée pour de bon ; avant, le dialogue garde le focus.
+  let { open = false, title = '', wide = false, onclose, onclosed, children } = $props();
   let el = $state();
   let body = $state();
   let anim = null;
@@ -35,6 +36,7 @@
       el.close();
       el.classList.remove('closing');
       body.style.transition = ''; body.style.removeProperty('transform');
+      onclosed?.();
     };
     body.style.transition = 'none';
     const a = body.animate?.(frames, { duration: reduce ? 160 : wide ? 180 : 260, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
